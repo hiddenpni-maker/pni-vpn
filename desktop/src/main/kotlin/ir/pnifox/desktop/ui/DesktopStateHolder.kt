@@ -640,7 +640,7 @@ class DesktopStateHolder {
         }
         tmpCfg.writeText(jsonCfg, Charsets.UTF_8)
         var proc: Process? = null
-        return try {
+        try {
             val pb = ProcessBuilder(bin.absolutePath, "run", "-c", tmpCfg.absolutePath)
                 .directory(bin.parentFile)
                 .redirectErrorStream(true)

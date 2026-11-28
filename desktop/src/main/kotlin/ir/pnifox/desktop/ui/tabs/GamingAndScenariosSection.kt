@@ -1,4 +1,4 @@
-﻿package ir.pnifox.desktop.ui.tabs
+package ir.pnifox.desktop.ui.tabs
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

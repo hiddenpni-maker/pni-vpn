@@ -65,7 +65,7 @@ class TProxyService(private val context: Context) {
             appendLine("socks5:")
             appendLine("  port: $socksPort")
             appendLine("  address: 127.0.0.1")
-            appendLine(if (enableUdp) "  udp: 'udp'" else "  udp: 'tcp'")
+            appendLine("  udp: 'udp'")
             if (useMapDns) {
                 appendLine("mapdns:")
                 appendLine("  address: $mapDnsAddress")

@@ -386,7 +386,7 @@ class HomeViewModel @Inject constructor(
                         masqueTransport = MasqueTransport.HTTP2,
                         psiphonEnabled = true,
                         psiphonMode = PsiphonChainMode.STANDALONE_CDN,
-                        psiphonCdnSets = current.psiphonCdnSets.ifBlank { "psiphon-akamai" },
+                        psiphonCdnSets = current.psiphonCdnSets,
                         torEnabled = false,
                     )
                     OneTapPreset.WG_OVER_MASQUE -> current.copy(

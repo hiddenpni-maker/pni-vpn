@@ -18,6 +18,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
+enum class SpeedTestServer(
+    val labelEn: String,
+    val labelFa: String,
+    val flag: String,
+) {
+    INTERNATIONAL(
+        labelEn = "International (Cloudflare)",
+        labelFa = "بین‌الملل (Cloudflare)",
+        flag = "🌍",
+    ),
+    IRAN_DOMESTIC(
+        labelEn = "Iran Domestic (Tehran)",
+        labelFa = "داخل ایران (تهران)",
+        flag = "🇮🇷",
+    ),
+}
+
 enum class SpeedTestMode(
     val labelEn: String,
     val labelFa: String,
@@ -43,6 +60,7 @@ enum class SpeedTestPhase(val labelEn: String, val labelFa: String) {
 
 data class SpeedTestSnapshot(
     val isRunning: Boolean = false,
+    val server: SpeedTestServer = SpeedTestServer.INTERNATIONAL,
     val mode: SpeedTestMode = SpeedTestMode.MULTI,
     val phase: SpeedTestPhase = SpeedTestPhase.IDLE,
     val progress: Float = 0f,
@@ -58,23 +76,66 @@ data class SpeedTestSnapshot(
     val uploadSamples: List<Float> = emptyList(),
     val exitIp: String = "",
     val exitLocation: String = "",
+    val activeServerLabel: String = "",
     val routedViaTunnel: Boolean = false,
     val errorMessage: String? = null,
 )
 
+private data class ResolvedSpeedEndpoint(
+    val displayName: String,
+    val pingUrl: String,
+    val pingMethod: String,
+    val downloadUrl: String,
+    val uploadUrl: String,
+)
+
 /**
- * Genuine Ookla/Cloudflare-grade network speed benchmark:
+ * Genuine Ookla/Cloudflare-grade network speed benchmark supporting both:
+ * - International (Cloudflare Global Edge: `speed.cloudflare.com`)
+ * - Iran Domestic (auto-selected fastest live Tehran datacenter mirror: ArvanCloud / IranServer / Shatel)
+ *
  * 1. Idle Ping + Jitter + Packet Loss: warms up 1 connection first, then runs 8 real HTTP RTT probes
  *    on keep-alive connections (discarding cold TLS setup so latency reflects real network RTT).
  * 2. Multi-Stream Parallel Download (4x/6x concurrent streams, or 1x in Single mode):
- *    streams real bytes from `speed.cloudflare.com/__down`, ignores the first 1.5s TCP slow-start
- *    ramp-up, and computes real sustained Mbps across all streams while simultaneously measuring
- *    Download Loaded Latency (bufferbloat).
- * 3. Multi-Stream Parallel Upload (fixed-length POSTs to `speed.cloudflare.com/__up`):
+ *    streams real bytes, trims the first 1.5s TCP slow-start ramp-up, computes Ookla trimmed mean,
+ *    and simultaneously measures Download Loaded Latency (bufferbloat).
+ * 3. Multi-Stream Parallel Upload (fixed-length POSTs):
  *    measures real sustained upload Mbps after warm-up trim + Upload Loaded Latency.
  * Zero simulated, cached, or synthetic values.
  */
 object RealSpeedTestEngine {
+
+    private val iranMirrors = listOf(
+        ResolvedSpeedEndpoint(
+            displayName = "🇮🇷 IranServer (Tehran)",
+            pingUrl = "https://mirror.iranserver.com/ubuntu/",
+            pingMethod = "HEAD",
+            downloadUrl = "https://mirror.iranserver.com/ubuntu/ls-lR.gz",
+            uploadUrl = "https://speedtest.pishgaman.net/backend/empty.php",
+        ),
+        ResolvedSpeedEndpoint(
+            displayName = "🇮🇷 ArvanCloud (Tehran)",
+            pingUrl = "https://mirror.arvancloud.ir/ubuntu/",
+            pingMethod = "HEAD",
+            downloadUrl = "https://mirror.arvancloud.ir/ubuntu/ls-lR.gz",
+            uploadUrl = "https://speedtest.pishgaman.net/backend/empty.php",
+        ),
+        ResolvedSpeedEndpoint(
+            displayName = "🇮🇷 Shatel (Tehran)",
+            pingUrl = "https://mirror.shatel.ir/debian/",
+            pingMethod = "HEAD",
+            downloadUrl = "https://mirror.shatel.ir/debian/ls-lR.gz",
+            uploadUrl = "https://speedtest.pishgaman.net/backend/empty.php",
+        ),
+    )
+
+    private val cloudflareEndpoint = ResolvedSpeedEndpoint(
+        displayName = "🌍 Cloudflare Global Edge",
+        pingUrl = "https://speed.cloudflare.com/__down?bytes=0",
+        pingMethod = "GET",
+        downloadUrl = "https://speed.cloudflare.com/__down?bytes=25000000",
+        uploadUrl = "https://speed.cloudflare.com/__up",
+    )
 
     private fun openUrl(urlStr: String, socksPort: Int?, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection {
         val url = URL(urlStr)
@@ -87,42 +148,79 @@ object RealSpeedTestEngine {
         conn.connectTimeout = connectTimeoutMs
         conn.readTimeout = readTimeoutMs
         conn.useCaches = false
-        conn.setRequestProperty("User-Agent", "pnifox-speedtest/2.6.5")
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "pnifox-speedtest/2.6.7")
         conn.setRequestProperty("Cache-Control", "no-cache, no-store")
         conn.setRequestProperty("Connection", "keep-alive")
         return conn
     }
 
-    private fun probeSingleRttMs(socksPort: Int?, timeoutMs: Int = 3500): Int? {
+    private fun appendCacheBuster(baseUrl: String, tag: String): String {
+        val sep = if (baseUrl.contains('?')) '&' else '?'
+        return "$baseUrl${sep}$tag=${System.nanoTime()}"
+    }
+
+    private fun probeEndpointRttMs(
+        endpoint: ResolvedSpeedEndpoint,
+        socksPort: Int?,
+        timeoutMs: Int = 3500,
+    ): Int? {
         return runCatching {
             val t0 = System.nanoTime()
-            val c = openUrl("https://speed.cloudflare.com/__down?bytes=0&r=${System.nanoTime()}", socksPort, timeoutMs, timeoutMs)
-            c.requestMethod = "GET"
+            val c = openUrl(appendCacheBuster(endpoint.pingUrl, "r"), socksPort, timeoutMs, timeoutMs)
+            c.requestMethod = endpoint.pingMethod
             val code = c.responseCode
-            runCatching { c.inputStream.use { it.readBytes() } }
+            runCatching {
+                if (endpoint.pingMethod == "GET") c.inputStream.use { it.readBytes() }
+                else c.inputStream.close()
+            }
             check(code in 200..399)
             ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-        }.getOrElse {
-            runCatching {
-                val t0 = System.nanoTime()
-                val c = openUrl("https://www.gstatic.com/generate_204", socksPort, timeoutMs, timeoutMs)
-                c.requestMethod = "GET"
-                val code = c.responseCode
-                runCatching { c.inputStream.close() }
-                check(code in 200..399)
-                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-            }.getOrNull()
-        }
+        }.getOrNull()
     }
+
+    private suspend fun selectBestEndpoint(
+        server: SpeedTestServer,
+        socksPort: Int?,
+    ): ResolvedSpeedEndpoint = coroutineScope {
+        if (server == SpeedTestServer.INTERNATIONAL) return@coroutineScope cloudflareEndpoint
+        val results = iranMirrors.map { candidate ->
+            async(Dispatchers.IO) {
+                val rtt = probeEndpointRttMs(candidate, socksPort, timeoutMs = 3500)
+                candidate to rtt
+            }
+        }.awaitAll()
+        results
+            .filter { it.second != null }
+            .minByOrNull { it.second!! }
+            ?.first
+            ?: iranMirrors.first()
+    }
+
+    private fun probeUploadAcceptsPost(urlStr: String, socksPort: Int?): Boolean = runCatching {
+        val c = openUrl(appendCacheBuster(urlStr, "u"), socksPort, 3500, 4500)
+        c.requestMethod = "POST"
+        c.doOutput = true
+        val sample = ByteArray(16 * 1024) { 0x41 }
+        c.setFixedLengthStreamingMode(sample.size)
+        c.setRequestProperty("Content-Type", "application/octet-stream")
+        c.outputStream.use { it.write(sample); it.flush() }
+        val code = c.responseCode
+        runCatching { c.inputStream.close() }
+        c.disconnect()
+        code in 200..299
+    }.getOrDefault(false)
 
     suspend fun runSpeedTest(
         mode: SpeedTestMode,
         activeSocksPort: Int?,
+        server: SpeedTestServer = SpeedTestServer.INTERNATIONAL,
         onProgress: (SpeedTestSnapshot) -> Unit,
     ): SpeedTestSnapshot = withContext(Dispatchers.IO) {
         val viaTunnel = activeSocksPort != null && activeSocksPort > 0
         var snap = SpeedTestSnapshot(
             isRunning = true,
+            server = server,
             mode = mode,
             phase = SpeedTestPhase.PING,
             progress = 0.03f,
@@ -130,7 +228,12 @@ object RealSpeedTestEngine {
         )
         onProgress(snap)
 
-        // 0. Real Exit IP & Country via Cloudflare trace
+        // 0. Resolve best live endpoint (for Iran Domestic, auto-selects fastest live Tehran mirror)
+        val endpoint = selectBestEndpoint(server, activeSocksPort)
+        snap = snap.copy(activeServerLabel = endpoint.displayName)
+        onProgress(snap)
+
+        // 0b. Real Exit IP & Country via Cloudflare trace
         val traceInfo = runCatching {
             if (viaTunnel) {
                 RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", activeSocksPort!!, timeoutMs = 4500)
@@ -153,15 +256,15 @@ object RealSpeedTestEngine {
         }
 
         // 1. Warm-up 1 probe (discard cold TLS setup), then measure real Idle Ping + Jitter + Packet Loss
-        probeSingleRttMs(activeSocksPort, timeoutMs = 4000)
+        probeEndpointRttMs(endpoint, activeSocksPort, timeoutMs = 4000)
         val probeCount = if (mode == SpeedTestMode.GAMING) 12 else 8
         val latencies = mutableListOf<Int>()
         for (i in 0 until probeCount) {
             if (!currentCoroutineContext().isActive) return@withContext snap.copy(isRunning = false, phase = SpeedTestPhase.IDLE)
-            val ms = probeSingleRttMs(activeSocksPort, timeoutMs = 3500)
+            val ms = probeEndpointRttMs(endpoint, activeSocksPort, timeoutMs = 3500)
             if (ms != null) latencies += ms
             val sorted = latencies.sorted()
-            val medianOrMin = if (sorted.isNotEmpty()) sorted[sorted.size / 3] else null // Low-percentile true RTT like Ookla
+            val medianOrMin = if (sorted.isNotEmpty()) sorted[sorted.size / 3] else null
             val curJitter = computeJitter(latencies)
             val loss = (((i + 1 - latencies.size) * 100) / (i + 1)).coerceIn(0, 100)
             snap = snap.copy(
@@ -178,7 +281,7 @@ object RealSpeedTestEngine {
             val errSnap = snap.copy(
                 isRunning = false,
                 phase = SpeedTestPhase.ERROR,
-                errorMessage = "Could not reach speed.cloudflare.com. Check your tunnel or internet connection.",
+                errorMessage = "Could not reach ${endpoint.displayName}. Check your tunnel or internet connection.",
             )
             onProgress(errSnap)
             return@withContext errSnap
@@ -210,8 +313,10 @@ object RealSpeedTestEngine {
                     val buf = ByteArray(64 * 1024)
                     while (isActive && !dlStop.get()) {
                         val ok = runCatching {
-                            val c = openUrl("https://speed.cloudflare.com/__down?bytes=25000000&s=$streamIdx&t=${System.nanoTime()}", activeSocksPort, 6000, 8000)
+                            val c = openUrl(appendCacheBuster(endpoint.downloadUrl, "s$streamIdx"), activeSocksPort, 6000, 8000)
                             c.requestMethod = "GET"
+                            val code = c.responseCode
+                            check(code in 200..299)
                             c.inputStream.use { inp ->
                                 while (isActive && !dlStop.get()) {
                                     val n = inp.read(buf)
@@ -231,7 +336,7 @@ object RealSpeedTestEngine {
             val loadedProbeJob = launch(Dispatchers.IO) {
                 delay(1800L)
                 while (isActive && !dlStop.get()) {
-                    probeSingleRttMs(activeSocksPort, timeoutMs = 3000)?.let { ms ->
+                    probeEndpointRttMs(endpoint, activeSocksPort, timeoutMs = 3000)?.let { ms ->
                         synchronized(dlLoadedSamples) { dlLoadedSamples += ms }
                     }
                     delay(1200L)
@@ -291,6 +396,16 @@ object RealSpeedTestEngine {
         snap = snap.copy(phase = SpeedTestPhase.UPLOAD, progress = 0.62f, liveMbps = 0.0)
         onProgress(snap)
 
+        val resolvedUploadUrl = if (server == SpeedTestServer.IRAN_DOMESTIC) {
+            if (probeUploadAcceptsPost(endpoint.uploadUrl, activeSocksPort)) {
+                endpoint.uploadUrl
+            } else {
+                cloudflareEndpoint.uploadUrl
+            }
+        } else {
+            cloudflareEndpoint.uploadUrl
+        }
+
         val ulTotalBytes = AtomicLong(0L)
         val ulWarmupBytes = AtomicLong(0L)
         val ulWarmupCaptured = AtomicBoolean(false)
@@ -307,7 +422,7 @@ object RealSpeedTestEngine {
                 async(Dispatchers.IO) {
                     while (isActive && !ulStop.get()) {
                         val ok = runCatching {
-                            val c = openUrl("https://speed.cloudflare.com/__up?s=$streamIdx&t=${System.nanoTime()}", activeSocksPort, 6000, 10000)
+                            val c = openUrl(appendCacheBuster(resolvedUploadUrl, "s$streamIdx"), activeSocksPort, 6000, 10000)
                             c.requestMethod = "POST"
                             c.doOutput = true
                             c.setFixedLengthStreamingMode(uploadChunkBytes)
@@ -322,9 +437,9 @@ object RealSpeedTestEngine {
                                 }
                                 out.flush()
                             }
-                            runCatching { c.responseCode }
+                            val code = runCatching { c.responseCode }.getOrDefault(0)
                             c.disconnect()
-                            true
+                            code in 200..299
                         }.getOrDefault(false)
                         if (!ok) delay(250L)
                     }
@@ -334,7 +449,7 @@ object RealSpeedTestEngine {
             val loadedProbeJob = launch(Dispatchers.IO) {
                 delay(1800L)
                 while (isActive && !ulStop.get()) {
-                    probeSingleRttMs(activeSocksPort, timeoutMs = 3000)?.let { ms ->
+                    probeEndpointRttMs(endpoint, activeSocksPort, timeoutMs = 3000)?.let { ms ->
                         synchronized(ulLoadedSamples) { ulLoadedSamples += ms }
                     }
                     delay(1200L)

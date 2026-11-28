@@ -283,7 +283,7 @@ class WindowsVpnController(
                             aether = aether,
                             coreSocksPort = internalSocksPort,
                             onStage = { en, fa ->
-                                _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                if (_tunnelState.value is TunnelState.Connecting) _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
                             },
                             onDiscovered = { ip, port ->
                                 bypassIps += ip
@@ -343,7 +343,7 @@ class WindowsVpnController(
                                     aether = tuned,
                                     coreSocksPort = internalSocksPort,
                                     onStage = { en, fa ->
-                                        _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                        if (_tunnelState.value is TunnelState.Connecting) _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
                                     },
                                     onDiscovered = { ip, port ->
                                         bypassIps += ip

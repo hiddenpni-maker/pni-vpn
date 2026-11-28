@@ -247,14 +247,16 @@ class VpnController @Inject constructor(
                 var discoveredExitIp = ""
                 var discoveredExitLoc = ""
                 val onStage: (String, String) -> Unit = { stageEn, stageFa ->
-                    stateHolder.updateState(
-                        TunnelState.Connecting(
-                            section = section,
-                            stageLabelEn = stageEn,
-                            stageLabelFa = stageFa,
-                            targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
-                        ),
-                    )
+                    if (stateHolder.tunnelState.value is TunnelState.Connecting) {
+                        stateHolder.updateState(
+                            TunnelState.Connecting(
+                                section = section,
+                                stageLabelEn = stageEn,
+                                stageLabelFa = stageFa,
+                                targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
+                            ),
+                        )
+                    }
                 }
                 val onDiscovered: (String, Int) -> Unit = { ip, port ->
                     discoveredIp = ip

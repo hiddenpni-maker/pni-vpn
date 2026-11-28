@@ -391,6 +391,7 @@ fun main() = application {
                                     ir.pnifox.desktop.ui.DesktopSpeedTestCard(
                                         snap = state.speedTest,
                                         onSelectMode = holder::selectSpeedTestMode,
+                                        onSelectServer = holder::selectSpeedTestServer,
                                         onToggleRun = holder::startOrStopSpeedTest,
                                     )
                                     DesktopCard {

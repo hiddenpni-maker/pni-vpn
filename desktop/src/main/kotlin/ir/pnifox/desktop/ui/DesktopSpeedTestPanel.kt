@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.CountryFlagHelper
 import ir.pnifox.core.vpn.SpeedTestMode
+import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestPhase
 import ir.pnifox.core.vpn.SpeedTestSnapshot
 import java.util.Locale
@@ -70,6 +71,7 @@ private val DeskAmber = Color(0xFFFBBF24)
 fun DesktopSpeedTestCard(
     snap: SpeedTestSnapshot,
     onSelectMode: (SpeedTestMode) -> Unit,
+    onSelectServer: (SpeedTestServer) -> Unit = {},
     onToggleRun: () -> Unit,
 ) {
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
@@ -161,7 +163,7 @@ fun DesktopSpeedTestCard(
                             drawLine(needleColor, Offset(cx, cy), Offset(cx + (cos(angleRad) * needleLen).toFloat(), cy + (sin(angleRad) * needleLen).toFloat()), 3.5.dp.toPx(), StrokeCap.Round)
                             drawCircle(needleColor, 5.dp.toPx(), Offset(cx, cy))
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 56.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 84.dp)) {
                             Text(String.format(Locale.US, "%.1f", snap.liveMbps), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
                             Text("Mbps", color = needleColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
@@ -187,6 +189,27 @@ fun DesktopSpeedTestCard(
                             fp.lineTo(size.width, size.height); fp.close()
                             drawPath(fp, Brush.verticalGradient(listOf(col.copy(alpha = 0.30f), Color.Transparent)))
                             drawPath(lp, col, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SpeedTestServer.entries.forEach { srv ->
+                            val selected = snap.server == srv
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) DeskCyan.copy(alpha = 0.16f) else DeskSpeedCard,
+                                border = BorderStroke(1.dp, if (selected) DeskCyan else Color(0xFF2E3256)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !snap.isRunning) { onSelectServer(srv) },
+                            ) {
+                                Text(
+                                    text = "${srv.flag} ${if (isFa) srv.labelFa else srv.labelEn}",
+                                    color = if (selected) DeskCyan else Color(0xFFCBD5E1),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -215,14 +238,21 @@ fun DesktopSpeedTestCard(
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
-                    if (snap.exitIp.isNotBlank()) {
-                        Text(
-                            text = CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                    Text(
+                        text = buildString {
+                            val srvLabel = snap.activeServerLabel.ifBlank {
+                                "${snap.server.flag} ${if (isFa) snap.server.labelFa else snap.server.labelEn}"
+                            }
+                            append(srvLabel)
+                            if (snap.exitIp.isNotBlank()) {
+                                append("  •  ")
+                                append(CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation))
+                            }
+                        },
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
                     if (!snap.errorMessage.isNullOrBlank()) {
                         Text(snap.errorMessage.orEmpty(), style = MaterialTheme.typography.labelSmall, color = Color(0xFFF87171))
                     }

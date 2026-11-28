@@ -104,7 +104,7 @@ data class DesktopUiState(
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
-    val appVersion: String = "2.6.5",
+    val appVersion: String = "2.6.6",
 )
 
 private data class RuntimeUiFlags(
@@ -729,6 +729,11 @@ class DesktopStateHolder {
         flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(mode = mode))
     }
 
+    fun selectSpeedTestServer(server: ir.pnifox.core.vpn.SpeedTestServer) {
+        if (flags.value.speedTest.isRunning) return
+        flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(server = server))
+    }
+
     fun startOrStopSpeedTest() {
         if (flags.value.speedTest.isRunning) {
             speedTestJob?.cancel()
@@ -738,12 +743,14 @@ class DesktopStateHolder {
             return
         }
         val mode = flags.value.speedTest.mode
+        val server = flags.value.speedTest.server
         val connected = controller.tunnelState.value as? TunnelState.Connected
         val socksPort = connected?.localSocksPort
         speedTestJob = scope.launch {
             ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
                 mode = mode,
                 activeSocksPort = socksPort,
+                server = server,
                 onProgress = { snap -> flags.value = flags.value.copy(speedTest = snap) },
             )
         }

@@ -190,9 +190,7 @@ class AetherArgBuilder @Inject constructor() {
                 add("--psiphon-cdn-ips")
                 add(cleanCdnIps)
             }
-            val cleanCdnSni = normalizeCliCsvTokens(aether.psiphonCdnSniHostnames).ifBlank {
-                if (psiphonStandalone) "pypi.org,files.pythonhosted.org,www.akamai.com,fastly.net,cdn.jsdelivr.net" else ""
-            }
+            val cleanCdnSni = normalizeCliCsvTokens(aether.psiphonCdnSniHostnames)
             if (cleanCdnSni.isNotBlank()) {
                 add("--psiphon-cdn-sni")
                 add(cleanCdnSni)

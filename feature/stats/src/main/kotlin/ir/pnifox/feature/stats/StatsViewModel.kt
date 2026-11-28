@@ -9,6 +9,7 @@ import ir.pnifox.core.model.TrafficTimeframe
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.vpn.RealSpeedTestEngine
 import ir.pnifox.core.vpn.SpeedTestMode
+import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestPhase
 import ir.pnifox.core.vpn.SpeedTestSnapshot
 import ir.pnifox.core.vpn.VpnController
@@ -80,6 +81,11 @@ class StatsViewModel @Inject constructor(
         speedTestFlow.value = speedTestFlow.value.copy(mode = mode)
     }
 
+    fun selectSpeedTestServer(server: SpeedTestServer) {
+        if (speedTestFlow.value.isRunning) return
+        speedTestFlow.value = speedTestFlow.value.copy(server = server)
+    }
+
     fun startOrStopSpeedTest() {
         if (speedTestFlow.value.isRunning) {
             speedTestJob?.cancel()
@@ -87,12 +93,14 @@ class StatsViewModel @Inject constructor(
             return
         }
         val mode = speedTestFlow.value.mode
+        val server = speedTestFlow.value.server
         val connected = stateHolder.tunnelState.value as? TunnelState.Connected
         val socksPort = connected?.localSocksPort
         speedTestJob = viewModelScope.launch {
             RealSpeedTestEngine.runSpeedTest(
                 mode = mode,
                 activeSocksPort = socksPort,
+                server = server,
                 onProgress = { snap -> speedTestFlow.value = snap },
             )
         }

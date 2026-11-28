@@ -71,6 +71,7 @@ import ir.pnifox.core.ui.formatSpeedBps
 import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
 import ir.pnifox.core.vpn.SpeedTestMode
+import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestPhase
 import ir.pnifox.core.vpn.SpeedTestSnapshot
 import java.util.Locale
@@ -124,6 +125,7 @@ fun StatsRoute(
                     snap = state.speedTest,
                     isFa = isFa,
                     onSelectMode = viewModel::selectSpeedTestMode,
+                    onSelectServer = viewModel::selectSpeedTestServer,
                     onToggleRun = viewModel::startOrStopSpeedTest,
                 )
             }
@@ -191,6 +193,7 @@ private fun OoklaStyleSpeedTestCard(
     snap: SpeedTestSnapshot,
     isFa: Boolean,
     onSelectMode: (SpeedTestMode) -> Unit,
+    onSelectServer: (SpeedTestServer) -> Unit,
     onToggleRun: () -> Unit,
 ) {
     val isIdle = !snap.isRunning && snap.phase == SpeedTestPhase.IDLE && snap.downloadMbps == null && snap.pingMs == null
@@ -388,7 +391,7 @@ private fun OoklaStyleSpeedTestCard(
                         drawCircle(color = SpeedStageBg, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 64.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 92.dp)) {
                         Text(
                             text = String.format(Locale.US, "%.1f", snap.liveMbps),
                             color = Color.White,
@@ -438,6 +441,36 @@ private fun OoklaStyleSpeedTestCard(
             }
 
             Spacer(Modifier.height(12.dp))
+            // Server Selector: International (Cloudflare) vs Iran Domestic (Tehran)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SpeedTestServer.entries.forEach { srv ->
+                    val selected = snap.server == srv
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) SpeedCyan.copy(alpha = 0.16f) else SpeedCardBg,
+                        border = BorderStroke(1.dp, if (selected) SpeedCyan else Color(0xFF2E3256)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !snap.isRunning) { onSelectServer(srv) },
+                    ) {
+                        Text(
+                            text = "${srv.flag} ${if (isFa) srv.labelFa else srv.labelEn}",
+                            color = if (selected) SpeedCyan else Color(0xFFCBD5E1),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
             // Test Mode Selector
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(SpeedTestMode.entries) { m ->
@@ -464,10 +497,15 @@ private fun OoklaStyleSpeedTestCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (snap.exitIp.isNotBlank()) {
-                                CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation)
-                            } else {
-                                tr("Cloudflare Edge Server", "سرور لبه Cloudflare")
+                            text = buildString {
+                                val srvLabel = snap.activeServerLabel.ifBlank {
+                                    "${snap.server.flag} ${if (isFa) snap.server.labelFa else snap.server.labelEn}"
+                                }
+                                append(srvLabel)
+                                if (snap.exitIp.isNotBlank()) {
+                                    append("  •  ")
+                                    append(CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation))
+                                }
                             },
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,

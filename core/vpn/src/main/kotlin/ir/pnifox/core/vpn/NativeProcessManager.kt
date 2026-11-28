@@ -332,7 +332,8 @@ class NativeProcessManager @Inject constructor(
                 "Rules active (BypassIran=${appSettings.bypassIranEnabled}, Private=${appSettings.bypassPrivateLanEnabled}, AdBlock=${appSettings.blockAdsEnabled})",
             )
         }
-        val effectiveAether = if (aether.echEnabled && aether.smartEchBootstrap && aether.echBase64Override.isBlank()) {
+        val isStandaloneCdn = appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN || aether.psiphonMode.isStandalone
+        val effectiveAether = if (!isStandaloneCdn && aether.echEnabled && aether.smartEchBootstrap && aether.echBase64Override.isBlank()) {
             onStageUpdate("Bootstrapping Smart ECH (DoH/DoT/53)...", "در حال دریافت هوشمند کلید ECH...")
             val res = EchBootstrapResolver.resolveEchConfig(
                 targetDomain = aether.echDomain.ifBlank { "cloudflare-ech.com" },

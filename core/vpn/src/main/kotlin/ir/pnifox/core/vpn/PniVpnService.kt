@@ -253,14 +253,16 @@ class PniVpnService : VpnService() {
             var discoveredExitIp = ""
             var discoveredExitLoc = ""
             val onStageUpdate: (String, String) -> Unit = { stageEn, stageFa ->
-                vpnStateHolder.updateState(
-                    TunnelState.Connecting(
-                        section = section,
-                        stageLabelEn = stageEn,
-                        stageLabelFa = stageFa,
-                        targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
-                    ),
-                )
+                if (vpnStateHolder.tunnelState.value is TunnelState.Connecting) {
+                    vpnStateHolder.updateState(
+                        TunnelState.Connecting(
+                            section = section,
+                            stageLabelEn = stageEn,
+                            stageLabelFa = stageFa,
+                            targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
+                        ),
+                    )
+                }
                 updateForegroundNotification(
                     title = getString(R.string.pnifox_notif_title),
                     contentText = if (notifIsFa) stageFa else stageEn,

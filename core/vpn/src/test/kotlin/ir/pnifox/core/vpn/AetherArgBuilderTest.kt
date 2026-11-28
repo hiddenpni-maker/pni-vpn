@@ -284,7 +284,7 @@ class AetherArgBuilderTest {
             nativeDir = "/data/app/lib/arm64",
             workDir = File("/data/local/aether"),
         )
-        assertEquals("psiphon-akamai", autoAkamaiArgs[autoAkamaiArgs.indexOf("--psiphon-cdn-sets") + 1])
+        assertTrue(!autoAkamaiArgs.contains("--psiphon-cdn-sets"))
 
         val reverseArgs = builder.buildRunArgs(
             appSettings = AppSettings(),

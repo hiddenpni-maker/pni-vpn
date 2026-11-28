@@ -1,0 +1,1143 @@
+package ir.pnifox.desktop.ui
+
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.AetherIdentityTarget
+import ir.pnifox.core.model.AetherSettings
+import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.AppSettings
+import ir.pnifox.core.model.AppUpdateInfo
+import ir.pnifox.core.model.DnsTunnelSettings
+import ir.pnifox.core.model.ExitNode
+import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.LogEntry
+import ir.pnifox.core.model.LogLevel
+import ir.pnifox.core.model.MasqueTransport
+import ir.pnifox.core.model.MhrDefaultSniPool
+import ir.pnifox.core.model.MhrMode
+import ir.pnifox.core.model.MhrSettings
+import ir.pnifox.core.model.MhrSniTestResult
+import ir.pnifox.core.model.OneTapPreset
+import ir.pnifox.core.model.ProxyProfile
+import ir.pnifox.core.model.ProxyProtocol
+import ir.pnifox.core.model.PsiphonChainMode
+import ir.pnifox.core.model.ScenarioGoalId
+import ir.pnifox.core.model.ScenarioProfile
+import ir.pnifox.core.model.SubscriptionGroup
+import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.model.UpdateCheckState
+import ir.pnifox.core.network.AppUpdateChecker
+import ir.pnifox.core.network.MhrShareCodec
+import ir.pnifox.core.network.ShareLinkParser
+import ir.pnifox.core.vpn.DnsE2EResult
+import ir.pnifox.core.vpn.EchBootstrapResolver
+import ir.pnifox.core.vpn.JvmScanCandidateResult
+import ir.pnifox.core.vpn.JvmScanProgress
+import ir.pnifox.core.vpn.LanNetworkHelper
+import ir.pnifox.core.vpn.LogRingBuffer
+import ir.pnifox.core.vpn.RealDelaySocketProber
+import ir.pnifox.desktop.core.WindowsPrivilegeHelper
+import ir.pnifox.desktop.core.WindowsSecurityHelper
+import ir.pnifox.desktop.core.WindowsSubscriptionFetcher
+import ir.pnifox.desktop.core.WindowsVpnController
+import ir.pnifox.desktop.model.DesktopPersistedState
+import ir.pnifox.desktop.model.DesktopTab
+import ir.pnifox.desktop.model.WindowsBinaryStatus
+import ir.pnifox.desktop.model.WindowsTunnelMode
+import ir.pnifox.desktop.storage.WindowsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+data class DesktopUiState(
+    val selectedTab: DesktopTab = DesktopTab.AETHER,
+    val persisted: DesktopPersistedState = DesktopPersistedState(),
+    val tunnelState: TunnelState = TunnelState.Disconnected,
+    val rxSpeedBps: Long = 0L,
+    val txSpeedBps: Long = 0L,
+    val sessionRxBytes: Long = 0L,
+    val sessionTxBytes: Long = 0L,
+    val isAdmin: Boolean = false,
+    val isMhrCaInstalled: Boolean = false,
+    val isCaActionRunning: Boolean = false,
+    val binaries: List<WindowsBinaryStatus> = emptyList(),
+    val logs: List<LogEntry> = emptyList(),
+    val statusBanner: String? = null,
+    val isRegisteringWarp: Boolean = false,
+    val isSyncingSubs: Boolean = false,
+    val isTestingPing: Boolean = false,
+    val isTestingAllServers: Boolean = false,
+    val isScanning: Boolean = false,
+    val scanProgressText: String = "",
+    val scanResults: List<JvmScanCandidateResult> = emptyList(),
+    val isProbingDns: Boolean = false,
+    val dnsProbeStatus: String = "",
+    val sniTestResults: Map<String, MhrSniTestResult> = emptyMap(),
+    val testingSniHost: String? = null,
+    val isTestingAllSnis: Boolean = false,
+    val isDetectingGoogleIp: Boolean = false,
+    val lanIps: List<String> = emptyList(),
+    val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val startupUpdateModal: AppUpdateInfo? = null,
+    val dnsE2eResults: List<DnsE2EResult> = emptyList(),
+    val isScanningDnsE2e: Boolean = false,
+    val dnsE2eProgressText: String = "",
+    val gamingPingResults: Map<String, Int?> = emptyMap(),
+    val isRunningDnsSpy: Boolean = false,
+    val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
+    val isProbingGames: Boolean = false,
+    val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
+    val isVerifyingActiveDns: Boolean = false,
+    val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
+    val isTestingGamingPings: Boolean = false,
+    val isFetchingEch: Boolean = false,
+    val appVersion: String = "2.6.5",
+)
+
+private data class RuntimeUiFlags(
+    val selectedTab: DesktopTab = DesktopTab.AETHER,
+    val statusBanner: String? = null,
+    val isRegisteringWarp: Boolean = false,
+    val isSyncingSubs: Boolean = false,
+    val isCaActionRunning: Boolean = false,
+    val isTestingPing: Boolean = false,
+    val isTestingAllServers: Boolean = false,
+    val isScanning: Boolean = false,
+    val scanProgressText: String = "",
+    val scanResults: List<JvmScanCandidateResult> = emptyList(),
+    val isProbingDns: Boolean = false,
+    val dnsProbeStatus: String = "",
+    val sniTestResults: Map<String, MhrSniTestResult> = emptyMap(),
+    val testingSniHost: String? = null,
+    val isTestingAllSnis: Boolean = false,
+    val isDetectingGoogleIp: Boolean = false,
+    val lanIps: List<String> = emptyList(),
+    val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val startupUpdateModal: AppUpdateInfo? = null,
+    val dnsE2eResults: List<DnsE2EResult> = emptyList(),
+    val isScanningDnsE2e: Boolean = false,
+    val dnsE2eProgressText: String = "",
+    val gamingPingResults: Map<String, Int?> = emptyMap(),
+    val isTestingGamingPings: Boolean = false,
+    val isRunningDnsSpy: Boolean = false,
+    val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
+    val isProbingGames: Boolean = false,
+    val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
+    val isVerifyingActiveDns: Boolean = false,
+    val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
+    val isFetchingEch: Boolean = false,
+)
+
+class DesktopStateHolder {
+    val store = WindowsStore()
+    val logs = LogRingBuffer()
+    val controller = WindowsVpnController(store = store, logs = logs)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val httpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private val subscriptionFetcher = WindowsSubscriptionFetcher(httpClient, logs)
+    private val updateChecker = AppUpdateChecker()
+
+    private val flags = MutableStateFlow(RuntimeUiFlags(lanIps = LanNetworkHelper.detectLocalIpv4Addresses()))
+    private var scanJob: Job? = null
+    private var speedTestJob: Job? = null
+
+    private val trafficFlow = combine(
+        controller.rxSpeedBps,
+        controller.txSpeedBps,
+        controller.sessionRxBytes,
+        controller.sessionTxBytes,
+    ) { rx, tx, sRx, sTx -> listOf(rx, tx, sRx, sTx) }
+
+    private val envFlow = combine(
+        controller.isAdmin,
+        controller.binaries,
+        controller.isMhrCaInstalled,
+    ) { admin, bins, caInstalled -> Triple(admin, bins, caInstalled) }
+
+    val uiState: StateFlow<DesktopUiState> = combine(
+        flags,
+        store.stateFlow,
+        controller.tunnelState,
+        trafficFlow,
+        envFlow,
+        logs.logsFlow,
+    ) { values ->
+        val f = values[0] as RuntimeUiFlags
+        val persisted = values[1] as DesktopPersistedState
+        val tunnel = values[2] as TunnelState
+        @Suppress("UNCHECKED_CAST")
+        val traffic = values[3] as List<Long>
+        @Suppress("UNCHECKED_CAST")
+        val env = values[4] as Triple<Boolean, List<WindowsBinaryStatus>, Boolean>
+        @Suppress("UNCHECKED_CAST")
+        val logList = values[5] as List<LogEntry>
+
+        DesktopUiState(
+            selectedTab = f.selectedTab,
+            persisted = persisted,
+            tunnelState = tunnel,
+            rxSpeedBps = traffic[0],
+            txSpeedBps = traffic[1],
+            sessionRxBytes = traffic[2],
+            sessionTxBytes = traffic[3],
+            isAdmin = env.first,
+            binaries = env.second,
+            isMhrCaInstalled = env.third,
+            isCaActionRunning = f.isCaActionRunning,
+            logs = logList,
+            statusBanner = f.statusBanner,
+            isRegisteringWarp = f.isRegisteringWarp,
+            isSyncingSubs = f.isSyncingSubs,
+            isTestingPing = f.isTestingPing,
+            isTestingAllServers = f.isTestingAllServers,
+            isScanning = f.isScanning,
+            scanProgressText = f.scanProgressText,
+            scanResults = f.scanResults,
+            isProbingDns = f.isProbingDns,
+            dnsProbeStatus = f.dnsProbeStatus,
+            sniTestResults = f.sniTestResults,
+            testingSniHost = f.testingSniHost,
+            isTestingAllSnis = f.isTestingAllSnis,
+            isDetectingGoogleIp = f.isDetectingGoogleIp,
+            lanIps = f.lanIps,
+            updateState = f.updateState,
+            startupUpdateModal = f.startupUpdateModal,
+            dnsE2eResults = f.dnsE2eResults,
+            isScanningDnsE2e = f.isScanningDnsE2e,
+            dnsE2eProgressText = f.dnsE2eProgressText,
+            gamingPingResults = f.gamingPingResults,
+            isRunningDnsSpy = f.isRunningDnsSpy,
+            dnsSpyResults = f.dnsSpyResults,
+            isProbingGames = f.isProbingGames,
+            gameCatalogResults = f.gameCatalogResults,
+            isVerifyingActiveDns = f.isVerifyingActiveDns,
+            activeDnsReport = f.activeDnsReport,
+            speedTest = f.speedTest,
+            isTestingGamingPings = f.isTestingGamingPings,
+            isFetchingEch = f.isFetchingEch,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
+
+    init {
+        if (store.stateFlow.value.appSettings.autoCheckUpdates) {
+            scope.launch {
+                val res = updateChecker.checkLatestRelease("2.3.0")
+                flags.value = flags.value.copy(updateState = res)
+                if (res is UpdateCheckState.UpdateAvailable &&
+                    res.info.latestTag != store.stateFlow.value.appSettings.lastDismissedUpdateTag
+                ) {
+                    flags.value = flags.value.copy(startupUpdateModal = res.info)
+                }
+            }
+        }
+    }
+
+    fun selectTab(tab: DesktopTab) {
+        flags.value = flags.value.copy(selectedTab = tab)
+    }
+
+    fun dismissBanner() {
+        flags.value = flags.value.copy(statusBanner = null)
+    }
+
+    fun applyRecoveryAction(action: ir.pnifox.core.model.RecoveryAction) {
+        when (action) {
+            ir.pnifox.core.model.RecoveryAction.RESCAN_FRESH_ENDPOINT -> {
+                store.updateAetherSettings {
+                    it.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true)
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.ENABLE_FRAGMENT -> {
+                store.updateAetherSettings { it.copy(fragmentEnabled = true) }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.SWITCH_AKAMAI_CDN -> {
+                store.updateAppSettings {
+                    it.copy(
+                        activePreset = OneTapPreset.PSIPHON_AKAMAI_CDN,
+                        exitNode = ExitNode.PSIPHON,
+                    )
+                }
+                store.updateAetherSettings {
+                    it.copy(
+                        psiphonEnabled = true,
+                        torEnabled = false,
+                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN,
+                    )
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.SWITCH_DIRECT_WARP -> {
+                store.updateAppSettings {
+                    it.copy(
+                        activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+                        exitNode = ExitNode.DEFAULT,
+                    )
+                }
+                store.updateAetherSettings {
+                    it.copy(
+                        protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
+                        masqueTransport = MasqueTransport.HTTP2,
+                        psiphonEnabled = false,
+                        torEnabled = false,
+                    )
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.SWITCH_WARP_PSIPHON -> {
+                store.updateAppSettings {
+                    it.copy(
+                        activePreset = OneTapPreset.WARP_TO_PSIPHON,
+                        exitNode = ExitNode.PSIPHON,
+                    )
+                }
+                store.updateAetherSettings {
+                    it.copy(
+                        protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
+                        masqueTransport = MasqueTransport.HTTP2,
+                        psiphonEnabled = true,
+                        torEnabled = false,
+                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
+                    )
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.OPEN_CLOUDFLARE_SCANNER -> selectTab(DesktopTab.SCANNER)
+            ir.pnifox.core.model.RecoveryAction.TRY_DNS_TUNNEL -> selectTab(DesktopTab.DNS)
+            ir.pnifox.core.model.RecoveryAction.RENEW_WARP_KEYS -> {
+                store.updateAetherSettings { it.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.OPEN_LOGS -> {
+                setBanner("Live logs are visible in the bottom panel.")
+            }
+        }
+    }
+
+    fun setBanner(msg: String) {
+        flags.value = flags.value.copy(statusBanner = msg)
+    }
+
+    fun updateApp(transform: (AppSettings) -> AppSettings) = store.updateAppSettings(transform)
+    fun updateAether(transform: (AetherSettings) -> AetherSettings) = store.updateAetherSettings(transform)
+    fun updateDns(transform: (DnsTunnelSettings) -> DnsTunnelSettings) = store.updateDnsSettings(transform)
+    fun updateMhr(transform: (MhrSettings) -> MhrSettings) = store.updateMhrSettings(transform)
+    fun updateGaming(transform: (GamingSettings) -> GamingSettings) = store.updateGamingSettings(transform)
+    fun setWindowsTunnelMode(mode: WindowsTunnelMode) = store.setWindowsTunnelMode(mode)
+
+    fun switchWindowsTunnelModeQuick(mode: WindowsTunnelMode) {
+        if (mode == WindowsTunnelMode.TUN_WINTUN && !controller.isAdmin.value) {
+            store.setWindowsTunnelMode(mode)
+            relaunchAsAdmin()
+            return
+        }
+        val wasConnected = controller.tunnelState.value is TunnelState.Connected
+        store.setWindowsTunnelMode(mode)
+        if (wasConnected) {
+            scope.launch { controller.reconnectActive() }
+        }
+    }
+
+    fun connectViaSystemProxyFallback(section: ActiveSectionEngine) {
+        store.setWindowsTunnelMode(WindowsTunnelMode.SYSTEM_PROXY)
+        scope.launch { controller.startConnection(section) }
+    }
+
+    fun enableTunAndReconnect(section: ActiveSectionEngine) {
+        store.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN)
+        if (!controller.isAdmin.value) {
+            relaunchAsAdmin()
+        } else {
+            scope.launch { controller.reconnectActive() }
+        }
+    }
+
+    fun dismissTunSuggestion() {
+        store.setTunPromptDismissed(true)
+    }
+
+    fun applyScenario(profile: ScenarioProfile, autoConnect: Boolean) {
+        store.setSelectedScenario(profile.id)
+        store.updateAppSettings {
+            it.copy(
+                activeSection = profile.recommendedSection,
+                activePreset = profile.recommendedAetherPreset,
+                exitNode = if (profile.recommendedPsiphon) ExitNode.PSIPHON else ExitNode.DEFAULT,
+            )
+        }
+        store.updateAetherSettings {
+            it.copy(
+                protocol = profile.recommendedAetherProtocol,
+                masqueTransport = if (profile.recommendedQuicV2) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
+                psiphonEnabled = profile.recommendedPsiphon,
+                psiphonMode = profile.recommendedPsiphonMode ?: it.psiphonMode,
+                psiphonCdnSets = if (profile.recommendedPsiphonMode == PsiphonChainMode.STANDALONE_CDN && it.psiphonCdnSets.isBlank()) {
+                    "psiphon-akamai"
+                } else {
+                    it.psiphonCdnSets
+                },
+                torEnabled = false,
+                noizeProfile = profile.recommendedNoiseProfile,
+                echEnabled = profile.recommendedEch,
+                quicV2Enabled = profile.recommendedQuicV2,
+            )
+        }
+        store.updateGamingSettings {
+            it.copy(mode = profile.recommendedGamingMode, preferQuicV2H3 = profile.recommendedQuicV2)
+        }
+        store.updateDnsSettings {
+            it.copy(engineType = profile.recommendedDnsEngine)
+        }
+        val targetTab = when (profile.recommendedSection) {
+            ActiveSectionEngine.AETHER -> DesktopTab.AETHER
+            ActiveSectionEngine.GAMING -> DesktopTab.GAMING
+            ActiveSectionEngine.SERVER -> DesktopTab.SERVERS
+            ActiveSectionEngine.MHR -> DesktopTab.MHR
+            ActiveSectionEngine.DNS -> DesktopTab.DNS
+        }
+        selectTab(targetTab)
+        val tunTip = if (profile.preferTunOnDesktop && store.stateFlow.value.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
+            " (Tip: Enable TUN Mode for PC games / non-proxy apps)"
+        } else {
+            ""
+        }
+        setBanner("Scenario '${profile.id.titleEn}' applied.$tunTip")
+        if (autoConnect) {
+            scope.launch { controller.startConnection(profile.recommendedSection) }
+        }
+    }
+
+    fun runDnsE2EScan(extraCsv: String = "") {
+        if (flags.value.isScanningDnsE2e) return
+        scope.launch {
+            flags.value = flags.value.copy(isScanningDnsE2e = true, dnsE2eProgressText = "Scanning Port-53 resolvers (No ICMP)...")
+            val results = controller.scanDnsE2E(extraCsv) { done, total ->
+                flags.value = flags.value.copy(dnsE2eProgressText = "Scanned $done/$total resolvers (UDP Port 53)...")
+            }
+            val clean = results.count { it.isReachable && !it.isPoisoned }
+            val poisoned = results.count { it.isPoisoned }
+            flags.value = flags.value.copy(
+                isScanningDnsE2e = false,
+                dnsE2eResults = results,
+                dnsE2eProgressText = "Done: $clean clean, $poisoned poisoned (10.10.34.x)",
+            )
+        }
+    }
+
+    fun testGamingPings() {
+        if (flags.value.isTestingGamingPings) return
+        scope.launch {
+            flags.value = flags.value.copy(isTestingGamingPings = true)
+            val targets = listOf("10.202.10.10", "185.55.226.26", "10.202.10.202", "178.22.122.100", "78.157.42.100", "1.1.1.1", "9.9.9.10")
+            val results = ir.pnifox.core.vpn.DnsE2EScanner.scanResolvers(
+                extraIpsCsv = targets.joinToString(","),
+                probeDomain = "google.com",
+            ).associate { res ->
+                res.ip to if (res.isReachable && !res.isPoisoned) res.latencyMs.toInt() else null
+            }
+            flags.value = flags.value.copy(isTestingGamingPings = false, gamingPingResults = results)
+        }
+    }
+
+    fun fetchEchConfigNow(domain: String = "cloudflare-ech.com") {
+        if (flags.value.isFetchingEch) return
+        scope.launch {
+            flags.value = flags.value.copy(isFetchingEch = true)
+            val echDns = store.stateFlow.value.aetherSettings.echDns
+            val res = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                EchBootstrapResolver.resolveEchConfig(domain, echDns) { msg ->
+                    logs.append("ECH", LogLevel.INFO, msg)
+                }
+            }
+            if (res != null) {
+                store.updateAetherSettings { it.copy(echEnabled = true, echBase64Override = res.echConfigBase64) }
+                setBanner("Smart ECH Bootstrap succeeded via ${res.sourceLabel} (${res.resolvedDomain})")
+            } else {
+                setBanner("ECH Bootstrap could not reach DoH/DoT/UDP 53; Aether will use --ech auto.")
+            }
+            flags.value = flags.value.copy(isFetchingEch = false)
+        }
+    }
+
+    fun clearAppliedEndpointIp() {
+        store.updateAetherSettings { it.copy(endpointIp = "", scanForEndpoint = true) }
+        setBanner("Cleared applied WARP endpoint IP (Auto-Scan active).")
+    }
+
+    fun clearAppliedCdnIps() {
+        store.updateAetherSettings { it.copy(psiphonCdnFrontingIps = "") }
+        setBanner("Cleared applied Akamai / CDN IPs.")
+    }
+
+    fun clearAllAppliedIps() {
+        store.updateAetherSettings { it.copy(endpointIp = "", scanForEndpoint = true, psiphonCdnFrontingIps = "") }
+        setBanner("Cleared all applied IPs.")
+    }
+
+    fun toggleConnect(section: ActiveSectionEngine) {
+        scope.launch { controller.connectOrToggle(section) }
+    }
+
+    fun reconnectActive() {
+        scope.launch { controller.reconnectActive() }
+    }
+
+    fun testActiveRealPing() {
+        if (flags.value.isTestingPing) return
+        scope.launch {
+            flags.value = flags.value.copy(isTestingPing = true)
+            controller.refreshActiveRealDelay()
+            flags.value = flags.value.copy(isTestingPing = false)
+        }
+    }
+
+    fun registerAetherKeys(target: AetherIdentityTarget = AetherIdentityTarget.ALL) {
+        if (flags.value.isRegisteringWarp) return
+        scope.launch {
+            flags.value = flags.value.copy(isRegisteringWarp = true, statusBanner = "Registering WARP identity via aether.exe...")
+            controller.registerAetherKeys(target)
+                .onSuccess {
+                    flags.value = flags.value.copy(isRegisteringWarp = false, statusBanner = "WARP account registered successfully ✓")
+                }
+                .onFailure { err ->
+                    flags.value = flags.value.copy(isRegisteringWarp = false, statusBanner = "WARP registration failed: ${err.message}")
+                }
+        }
+    }
+
+    fun clearAetherCache() {
+        controller.clearAetherCache()
+            .onSuccess { setBanner("Cleared AETHER Psiphon & Tor caches.") }
+            .onFailure { setBanner("Cache cleanup error: ${it.message}") }
+    }
+
+    fun importServerConfigs(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) {
+            setBanner("Paste config URI, Base64, JSON, Clash YAML, or https:// subscription link.")
+            return
+        }
+        val parsed = ShareLinkParser.parseBatch(trimmed)
+        if (parsed.isNotEmpty()) {
+            store.saveProfiles(parsed)
+            if (store.stateFlow.value.appSettings.activeProfileId == null) {
+                store.updateAppSettings { it.copy(activeProfileId = parsed.first().id) }
+            }
+            setBanner("Imported ${parsed.size} server profile(s).")
+            return
+        }
+
+        // If user pasted subscription URL(s) in the Import box, automatically subscribe & sync!
+        val urls = trimmed.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            .toList()
+        if (urls.isNotEmpty()) {
+            urls.forEachIndexed { idx, u ->
+                addSubscription("Sub ${store.stateFlow.value.subscriptions.size + idx + 1}", u)
+            }
+            return
+        }
+
+        setBanner("No valid URI, Base64, Clash YAML, or Xray/Sing-box/MASQUE JSON found.")
+    }
+
+    fun addSubscription(name: String, url: String) {
+        val clean = url.trim()
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            setBanner("Subscription URL must start with http:// or https://")
+            return
+        }
+        scope.launch {
+            val existing = store.stateFlow.value.subscriptions.firstOrNull { it.url.equals(clean, ignoreCase = true) }
+            val sub = existing ?: SubscriptionGroup(
+                id = UUID.randomUUID().toString(),
+                name = name.trim().ifBlank { "Subscription ${store.stateFlow.value.subscriptions.size + 1}" },
+                url = clean,
+                lastUpdatedEpochMs = System.currentTimeMillis(),
+            )
+            store.saveSubscription(sub)
+            flags.value = flags.value.copy(isSyncingSubs = true, statusBanner = "Fetching '${sub.name}'...")
+            syncSubscription(sub)
+            flags.value = flags.value.copy(isSyncingSubs = false)
+        }
+    }
+
+    fun syncSingleSubscription(sub: SubscriptionGroup) {
+        if (flags.value.isSyncingSubs) return
+        scope.launch {
+            flags.value = flags.value.copy(isSyncingSubs = true, statusBanner = "Syncing '${sub.name}'...")
+            syncSubscription(sub)
+            flags.value = flags.value.copy(isSyncingSubs = false)
+        }
+    }
+
+    fun deleteSubscription(subId: String) {
+        store.deleteSubscription(subId)
+        setBanner("Subscription removed.")
+    }
+
+    fun refreshAllSubscriptions() {
+        val subs = store.stateFlow.value.subscriptions
+        if (subs.isEmpty()) {
+            setBanner("No subscriptions added yet — click 'Add Subscription' first.")
+            return
+        }
+        if (flags.value.isSyncingSubs) return
+        scope.launch {
+            flags.value = flags.value.copy(isSyncingSubs = true, statusBanner = "Syncing ${subs.size} subscription(s)...")
+            subs.forEach { syncSubscription(it) }
+            flags.value = flags.value.copy(isSyncingSubs = false)
+        }
+    }
+
+    private suspend fun syncSubscription(sub: SubscriptionGroup) {
+        val (httpPort, socksPort) = controller.activeProxyPorts()
+        subscriptionFetcher.fetch(
+            url = sub.url,
+            groupId = sub.id,
+            activeHttpPort = httpPort,
+            activeSocksPort = socksPort,
+        )
+            .onSuccess { outcome ->
+                val list = outcome.profiles
+                if (list.isNotEmpty()) {
+                    store.deleteGroupProfiles(sub.id)
+                    store.saveProfiles(list)
+                    store.saveSubscription(sub.copy(profileCount = list.size, lastUpdatedEpochMs = System.currentTimeMillis()))
+                    if (store.stateFlow.value.appSettings.activeProfileId == null) {
+                        store.updateAppSettings { it.copy(activeProfileId = list.first().id) }
+                    }
+                    setBanner("Synced '${sub.name}': ${list.size} server(s) via ${outcome.transportUsed} ✓")
+                } else {
+                    setBanner("'${sub.name}' returned 0 valid servers.")
+                }
+            }
+            .onFailure { err ->
+                logs.append("Sub", LogLevel.ERROR, "Subscription '${sub.name}' failed: ${err.message}")
+                val hint = if (httpPort == null && socksPort == null) {
+                    " (Tip: Connect AETHER/MHR first or retry)"
+                } else {
+                    ""
+                }
+                setBanner("Subscription '${sub.name}' failed: ${err.message}$hint")
+            }
+    }
+
+    fun selectProfile(p: ProxyProfile) = store.updateAppSettings { it.copy(activeProfileId = p.id) }
+    fun togglePin(p: ProxyProfile) = store.saveProfiles(listOf(p.copy(isPinned = !p.isPinned)))
+    fun toggleSpoof(p: ProxyProfile) = store.saveProfiles(listOf(ShareLinkParser.toggleSoldierSniSpoof(p)))
+    fun deleteAllProfiles() {
+        val count = store.stateFlow.value.profiles.size
+        store.update { cur ->
+            cur.copy(
+                profiles = emptyList(),
+                appSettings = cur.appSettings.copy(activeProfileId = null),
+            )
+        }
+        setBanner("Deleted all $count server profile(s).")
+    }
+
+    fun importPublicFreeConfigs() {
+        if (flags.value.isSyncingSubs) return
+        scope.launch {
+            flags.value = flags.value.copy(isSyncingSubs = true, statusBanner = "Testing public servers & picking top 4 working nodes...")
+            val feeds = listOf(
+                "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
+                "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
+            )
+            val candidates = mutableListOf<ProxyProfile>()
+            for (url in feeds) {
+                runCatching {
+                    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 7000
+                    }
+                    val body = conn.inputStream.bufferedReader().readText()
+                    conn.disconnect()
+                    val decoded = runCatching {
+                        if (!body.contains("://")) String(java.util.Base64.getDecoder().decode(body.trim())) else body
+                    }.getOrDefault(body)
+                    candidates += ShareLinkParser.parseBatch(decoded)
+                }
+                if (candidates.size >= 30) break
+            }
+            val unique = candidates
+                .filter { it.address.isNotBlank() && it.port in 1..65535 }
+                .distinctBy { "${it.address}:${it.port}" }
+                .take(28)
+            val top4 = kotlinx.coroutines.coroutineScope {
+                unique.map { p ->
+                    kotlinx.coroutines.async {
+                        val ms = runCatching {
+                            val t0 = System.nanoTime()
+                            java.net.Socket().use { s ->
+                                s.connect(java.net.InetSocketAddress(p.address, p.port), 1800)
+                            }
+                            ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                        }.getOrNull()
+                        if (ms != null) p.copy(lastPingMs = ms) else null
+                    }
+                }.awaitAll().filterNotNull()
+            }.sortedBy { it.lastPingMs ?: Int.MAX_VALUE }.take(4)
+
+            if (top4.isEmpty()) {
+                flags.value = flags.value.copy(isSyncingSubs = false, statusBanner = "No responsive public servers found right now.")
+            } else {
+                store.update { cur ->
+                    val merged = (cur.profiles + top4).distinctBy { "${it.address}:${it.port}" }
+                    cur.copy(
+                        profiles = merged,
+                        appSettings = cur.appSettings.copy(activeProfileId = top4.first().id),
+                    )
+                }
+                flags.value = flags.value.copy(
+                    isSyncingSubs = false,
+                    statusBanner = "Added ${top4.size} verified working servers (fastest: ${top4.first().lastPingMs}ms).",
+                )
+            }
+        }
+    }
+
+    fun verifyActiveGamingDns() {
+        if (flags.value.isVerifyingActiveDns) return
+        scope.launch {
+            flags.value = flags.value.copy(isVerifyingActiveDns = true)
+            val rep = ir.pnifox.core.vpn.WhiteGameOptimizer.verifyActiveGamingDns()
+            flags.value = flags.value.copy(isVerifyingActiveDns = false, activeDnsReport = rep)
+        }
+    }
+
+    fun selectSpeedTestMode(mode: ir.pnifox.core.vpn.SpeedTestMode) {
+        if (flags.value.speedTest.isRunning) return
+        flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(mode = mode))
+    }
+
+    fun startOrStopSpeedTest() {
+        if (flags.value.speedTest.isRunning) {
+            speedTestJob?.cancel()
+            flags.value = flags.value.copy(
+                speedTest = flags.value.speedTest.copy(isRunning = false, phase = ir.pnifox.core.vpn.SpeedTestPhase.IDLE),
+            )
+            return
+        }
+        val mode = flags.value.speedTest.mode
+        val connected = controller.tunnelState.value as? TunnelState.Connected
+        val socksPort = connected?.localSocksPort
+        speedTestJob = scope.launch {
+            ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
+                mode = mode,
+                activeSocksPort = socksPort,
+                onProgress = { snap -> flags.value = flags.value.copy(speedTest = snap) },
+            )
+        }
+    }
+
+    fun deleteProfile(id: String) = store.deleteProfile(id)
+
+    fun saveQuickEdit(
+        existing: ProxyProfile,
+        name: String,
+        address: String,
+        port: Int,
+        secret: String,
+        sni: String,
+        transport: String,
+        pathOrServiceName: String,
+        tlsFingerprint: String,
+        realityPublicKey: String,
+        realityShortId: String,
+        fragmentEnabled: Boolean,
+        spoofLocalhost40443: Boolean,
+        spoofFakeSni: String,
+    ) {
+        val edited = ShareLinkParser.applyQuickEdit(
+            existing = existing,
+            name = name,
+            address = address,
+            port = port,
+            secret = secret,
+            sni = sni,
+            transport = transport,
+            pathOrServiceName = pathOrServiceName,
+            tlsFingerprint = tlsFingerprint,
+            realityPublicKey = realityPublicKey,
+            realityShortId = realityShortId,
+            fragmentEnabled = fragmentEnabled,
+            spoofLocalhost40443 = spoofLocalhost40443,
+            spoofFakeSni = spoofFakeSni,
+        )
+        store.saveProfiles(listOf(edited))
+        setBanner("Saved changes to '${edited.name}'.")
+    }
+
+    fun saveRawJsonEdit(existing: ProxyProfile, rawJsonText: String): Result<Unit> {
+        val res = ShareLinkParser.applyRawJsonEdit(existing, rawJsonText)
+        return res.map { updated ->
+            store.saveProfiles(listOf(updated))
+            setBanner("Updated raw JSON config '${updated.name}'.")
+        }
+    }
+
+    fun pingProfile(profile: ProxyProfile) {
+        scope.launch {
+            val ms = measureSingleProfileHttpDelay(profile)
+            store.saveProfiles(listOf(profile.copy(lastPingMs = ms ?: -1)))
+            setBanner(if (ms != null) "${profile.name}: ${ms}ms (HTTP 204)" else "${profile.name}: Timeout")
+        }
+    }
+
+    fun pingAllProfiles() {
+        if (flags.value.isTestingAllServers) return
+        scope.launch {
+            flags.value = flags.value.copy(isTestingAllServers = true)
+            val list = store.stateFlow.value.profiles
+            var ok = 0
+            for (p in list) {
+                val ms = measureSingleProfileHttpDelay(p)
+                if (ms != null) ok++
+                store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
+            }
+            flags.value = flags.value.copy(isTestingAllServers = false, statusBanner = "Real Delay probe finished: $ok/${list.size} reachable.")
+        }
+    }
+
+    private suspend fun measureSingleProfileHttpDelay(profile: ProxyProfile): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val freePort = runCatching { java.net.ServerSocket(0).use { it.localPort } }.getOrDefault(10845)
+        val app = store.stateFlow.value.appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false)
+        val tmpCfg = File(store.runtimeDir, "ping-${System.nanoTime()}.json")
+        val isRawJson = profile.rawUri.trimStart().startsWith("{")
+        val isSb = !isRawJson && (profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.WIREGUARD || profile.protocol == ProxyProtocol.TUIC || profile.protocol == ProxyProtocol.ANYTLS)
+        val bin = controller.coreLocator.binaryFile(if (isSb) "sing-box.exe" else "xray.exe")
+        if (!bin.exists()) return@withContext null
+        val jsonCfg = if (isSb) {
+            ir.pnifox.core.vpn.ConfigBuilders.buildSingBoxConfig(profile, app, socksPort = freePort)
+        } else {
+            ir.pnifox.core.vpn.ConfigBuilders.buildXrayConfig(profile, app, socksPort = freePort, hasGeoAssets = false)
+        }
+        tmpCfg.writeText(jsonCfg, Charsets.UTF_8)
+        var proc: Process? = null
+        try {
+            val pb = ProcessBuilder(bin.absolutePath, "run", "-c", tmpCfg.absolutePath)
+                .directory(bin.parentFile)
+                .redirectErrorStream(true)
+            pb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+            proc = pb.start()
+            val deadline = System.currentTimeMillis() + 5500L
+            var ready = false
+            while (System.currentTimeMillis() < deadline && proc.isAlive) {
+                val up = runCatching {
+                    java.net.Socket().use { s ->
+                        s.soTimeout = 300
+                        s.connect(java.net.InetSocketAddress("127.0.0.1", freePort), 250)
+                        s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                        s.getOutputStream().flush()
+                        val b0 = s.getInputStream().read()
+                        b0 == 0x05
+                    }
+                }.getOrDefault(false)
+                if (up) {
+                    ready = true
+                    break
+                }
+                kotlinx.coroutines.delay(120L)
+            }
+            if (!ready) return@withContext null
+            RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", freePort, timeoutMs = 6000)
+        } finally {
+            runCatching { proc?.destroyForcibly() }
+            WindowsSecurityHelper.secureWipeAndDelete(tmpCfg)
+        }
+    }
+
+    // MHR helpers
+    fun addMhrScriptIds(rawInput: String) {
+        val tokens = rawInput.split('\n', '\r', ' ', '\t', ',', ';')
+            .map { MhrDefaultSniPool.extractDeploymentId(it) }
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return
+        store.updateMhrSettings { cur -> cur.copy(scriptIds = (cur.scriptIds + tokens).distinct()) }
+    }
+
+    fun autoDetectGoogleIp() {
+        if (flags.value.isDetectingGoogleIp) return
+        val domain = store.stateFlow.value.mhrSettings.frontDomain
+        scope.launch {
+            flags.value = flags.value.copy(isDetectingGoogleIp = true)
+            val ip = controller.autoDetectGoogleIp(domain)
+            if (ip != null) {
+                store.updateMhrSettings { it.copy(googleIp = ip) }
+                flags.value = flags.value.copy(isDetectingGoogleIp = false, statusBanner = "Detected google_ip = $ip")
+            } else {
+                flags.value = flags.value.copy(isDetectingGoogleIp = false, statusBanner = "Auto-detect google_ip failed.")
+            }
+        }
+    }
+
+    fun testSingleSni(host: String) {
+        if (flags.value.testingSniHost != null) return
+        val ip = store.stateFlow.value.mhrSettings.googleIp
+        scope.launch {
+            flags.value = flags.value.copy(testingSniHost = host)
+            val res = controller.probeSni(ip, host)
+            flags.value = flags.value.copy(
+                testingSniHost = null,
+                sniTestResults = flags.value.sniTestResults + (host to res),
+            )
+        }
+    }
+
+    fun testAllSnis() {
+        if (flags.value.isTestingAllSnis) return
+        val mhr = store.stateFlow.value.mhrSettings
+        scope.launch {
+            flags.value = flags.value.copy(isTestingAllSnis = true)
+            for (sni in mhr.sniHosts) {
+                flags.value = flags.value.copy(testingSniHost = sni)
+                val res = controller.probeSni(mhr.googleIp, sni)
+                flags.value = flags.value.copy(sniTestResults = flags.value.sniTestResults + (sni to res))
+            }
+            flags.value = flags.value.copy(isTestingAllSnis = false, testingSniHost = null)
+        }
+    }
+
+    fun installMhrCaCert() {
+        if (flags.value.isCaActionRunning) return
+        scope.launch {
+            flags.value = flags.value.copy(isCaActionRunning = true)
+            controller.installMhrCaCert()
+                .onSuccess { msg -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = msg) }
+                .onFailure { err -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = "CA install failed: ${err.message}") }
+        }
+    }
+
+    fun removeMhrCaCert() {
+        if (flags.value.isCaActionRunning) return
+        scope.launch {
+            flags.value = flags.value.copy(isCaActionRunning = true)
+            controller.removeMhrCaCert()
+                .onSuccess { msg -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = msg) }
+                .onFailure { err -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = "CA removal note: ${err.message}") }
+        }
+    }
+
+    fun readMhrScript(fullTunnel: Boolean): String =
+        controller.coreLocator.readBundledResourceText(if (fullTunnel) "mhr/CodeFull.gs" else "mhr/Code.gs")
+
+    fun importMhrShareLink(raw: String) {
+        MhrShareCodec.decode(raw, store.stateFlow.value.mhrSettings)
+            .onSuccess { s ->
+                store.updateMhrSettings { s }
+                setBanner("Imported mhrv-rs:// config (${s.scriptIds.size} IDs)")
+            }
+            .onFailure { setBanner(it.message ?: "Invalid mhrv-rs:// link") }
+    }
+
+    fun exportMhrShareLink(): String = MhrShareCodec.encode(store.stateFlow.value.mhrSettings)
+
+    // DNS Probe
+    fun testPort53AndTxt() {
+        if (flags.value.isProbingDns) return
+        val dns = store.stateFlow.value.dnsSettings
+        scope.launch {
+            flags.value = flags.value.copy(isProbingDns = true, dnsProbeStatus = "Probing UDP/53 & TXT...")
+            val msg = controller.testUdpPort53AndTxt(dns.resolverAddress, dns.nameserver)
+            logs.append("DnsProbe", LogLevel.INFO, msg)
+            flags.value = flags.value.copy(isProbingDns = false, dnsProbeStatus = msg)
+        }
+    }
+
+    // CDN Scanner
+    fun startScan(
+        provider: String,
+        cidrFile: String,
+        customTargets: String,
+        sni: String,
+        sampleCount: Int,
+        style: ir.pnifox.core.model.ScanStyle = ir.pnifox.core.model.ScanStyle.TURBO_FAST,
+        gentleMode: Boolean = false,
+    ) {
+        if (flags.value.isScanning) return
+        scanJob = scope.launch {
+            flags.value = flags.value.copy(isScanning = true, scanResults = emptyList(), scanProgressText = "Sampling diverse $provider subnets (${style.labelEn})...")
+            val results = controller.runCdnScan(
+                provider = provider,
+                cidrResource = cidrFile,
+                customTargets = customTargets,
+                sni = sni,
+                count = sampleCount,
+                style = style,
+                gentleMode = gentleMode,
+                onProgress = { p ->
+                    flags.value = flags.value.copy(scanProgressText = "Probed ${p.tested}/${p.total} • Healthy: ${p.healthy}")
+                },
+                onResult = { res ->
+                    val merged = (flags.value.scanResults + res).sortedByDescending { it.score }
+                    flags.value = flags.value.copy(scanResults = merged)
+                },
+            )
+            flags.value = flags.value.copy(
+                isScanning = false,
+                scanResults = results,
+                scanProgressText = "Finished: ${results.size} diverse healthy IPs found.",
+            )
+        }
+    }
+
+    fun runDnsSpyOptimizer() {
+        if (flags.value.isRunningDnsSpy) return
+        scope.launch {
+            flags.value = flags.value.copy(isRunningDnsSpy = true)
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan()
+            flags.value = flags.value.copy(isRunningDnsSpy = false, dnsSpyResults = res)
+        }
+    }
+
+    fun runGameCatalogPing() {
+        if (flags.value.isProbingGames) return
+        scope.launch {
+            flags.value = flags.value.copy(isProbingGames = true)
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeGameCatalog()
+            flags.value = flags.value.copy(isProbingGames = false, gameCatalogResults = res)
+        }
+    }
+
+    fun stopScan() {
+        scanJob?.cancel()
+        scanJob = null
+        flags.value = flags.value.copy(isScanning = false)
+    }
+
+    fun applyScannedIp(ip: String, port: Int) {
+        store.updateAetherSettings {
+            it.copy(endpointIp = ip, endpointPort = port, scanForEndpoint = false)
+        }
+        setBanner("Applied clean endpoint $ip:$port to AETHER!")
+    }
+
+    fun applyScannedIpsToPsiphonCdn(ips: List<String>, provider: String) {
+        val cleaned = ips.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleaned.isEmpty()) return
+        val existing = store.stateFlow.value.aetherSettings.psiphonCdnFrontingIps
+            .split(',', ';', '\n', ' ')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val merged = (cleaned + existing).distinct().take(60).joinToString(", ")
+        store.updateAppSettings {
+            it.copy(
+                activeSection = ActiveSectionEngine.AETHER,
+                activePreset = OneTapPreset.PSIPHON_AKAMAI_CDN,
+                exitNode = ExitNode.PSIPHON,
+            )
+        }
+        store.updateAetherSettings {
+            it.copy(
+                psiphonEnabled = true,
+                psiphonMode = PsiphonChainMode.STANDALONE_CDN,
+                psiphonCdnFrontingIps = merged,
+                psiphonCdnSets = if (provider.equals("akamai", true)) "psiphon-akamai" else it.psiphonCdnSets,
+                torEnabled = false,
+            )
+        }
+        setBanner("Applied ${cleaned.size} $provider edge IP(s) to Akamai / CDN Fronting ✓")
+        selectTab(DesktopTab.AETHER)
+    }
+
+    fun testAndSortPsiphonCdnEdges() {
+        if (flags.value.isScanning) return
+        val aether = store.stateFlow.value.aetherSettings
+        val rawIps = aether.psiphonCdnFrontingIps
+        if (rawIps.isBlank()) {
+            setBanner("Enter Akamai / CDN edge IPs or CIDRs first (or enable 'psiphon-akamai' CDN set).")
+            return
+        }
+        scope.launch {
+            flags.value = flags.value.copy(isScanning = true, statusBanner = "Testing CDN edge IPs on TCP/TLS :443...")
+            val sni = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').firstOrNull { it.isNotBlank() }.orEmpty()
+            val expanded = ir.pnifox.core.vpn.JvmCdnScanner.expandCidrs(rawIps.split(',', ';', '\n', ' '), 60)
+            val results = ir.pnifox.core.vpn.JvmCdnScanner.scanIps(
+                ips = expanded,
+                port = 443,
+                provider = "psiphon-cdn",
+                sni = sni,
+                attempts = 2,
+                timeoutMs = 2200,
+                concurrency = 20,
+            )
+            flags.value = flags.value.copy(isScanning = false)
+            if (results.isEmpty()) {
+                setBanner("None of ${expanded.size} CDN edge IPs responded on :443. Built-in psiphon-akamai set will be used.")
+            } else {
+                val sortedList = results.sortedBy { it.latencyMs }.map { it.ip }.distinct()
+                store.updateAetherSettings { it.copy(psiphonCdnFrontingIps = sortedList.joinToString(", ")) }
+                setBanner("${results.size}/${expanded.size} CDN IPs reachable (fastest: ${sortedList.first()} @ ${results.minOf { it.latencyMs }}ms) ✓")
+            }
+        }
+    }
+
+    fun refreshLanIps() {
+        flags.value = flags.value.copy(lanIps = LanNetworkHelper.detectLocalIpv4Addresses())
+    }
+
+    fun checkForUpdates() {
+        if (flags.value.updateState is UpdateCheckState.Checking) return
+        scope.launch {
+            flags.value = flags.value.copy(updateState = UpdateCheckState.Checking)
+            val res = updateChecker.checkLatestRelease("2.3.0")
+            flags.value = flags.value.copy(updateState = res)
+        }
+    }
+
+    fun dismissStartupUpdate(tag: String?) {
+        flags.value = flags.value.copy(startupUpdateModal = null)
+        if (!tag.isNullOrBlank()) {
+            store.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
+        }
+    }
+
+    fun openTelegramChannel() {
+        val url = store.stateFlow.value.appSettings.telegramUrl.ifBlank { "https://t.me/otaqe_pni" }
+        WindowsSecurityHelper.openExternalUrl(url).onFailure { err ->
+            setBanner("Open Telegram failed: ${err.message} ($url)")
+        }
+    }
+
+    fun openExternal(url: String) {
+        WindowsSecurityHelper.openExternalUrl(url).onFailure { err ->
+            setBanner("Could not open link: ${err.message}")
+        }
+    }
+
+    fun relaunchAsAdmin() {
+        WindowsPrivilegeHelper.relaunchAsAdministrator()
+            .onSuccess {
+                controller.disconnectSync()
+                System.exit(0)
+            }
+            .onFailure { setBanner("Could not trigger UAC elevation: ${it.message}") }
+    }
+
+    fun pickFirstLaunchLanguage(lang: AppLanguage) {
+        store.updateAppSettings { it.copy(language = lang, hasSelectedLanguage = true) }
+    }
+
+    fun markTelegramPromptSeen() {
+        store.updateAppSettings { it.copy(hasPromptedTelegramJoin = true) }
+    }
+}

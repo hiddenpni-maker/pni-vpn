@@ -1,0 +1,420 @@
+package ir.pnifox.core.vpn
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
+
+enum class SpeedTestMode(
+    val labelEn: String,
+    val labelFa: String,
+    val streams: Int,
+    val downloadDurationMs: Long,
+    val uploadDurationMs: Long,
+    val includeThroughput: Boolean = true,
+) {
+    MULTI("Multi (4x Streams)", "چندکانکشن (۴ استریم - استاندارد)", 4, 9_000L, 8_000L, true),
+    SINGLE("Single (1x Stream)", "تک‌کانکشن (۱ استریم)", 1, 9_000L, 8_000L, true),
+    HEAVY("Stress (6x Streams)", "تست سنگین (۶ استریم)", 6, 12_000L, 10_000L, true),
+    GAMING("Gaming (Ping & Jitter)", "گیمینگ (پینگ، جیتر و پکت‌لاس)", 1, 0L, 0L, false),
+}
+
+enum class SpeedTestPhase(val labelEn: String, val labelFa: String) {
+    IDLE("Ready to measure real speed", "آماده تست واقعی شبکه"),
+    PING("Measuring Idle Ping & Jitter...", "اندازه‌گیری پینگ پایه و جیتر..."),
+    DOWNLOAD("Downloading (Multi-Stream)...", "تست واقعی دانلود (موازی)..."),
+    UPLOAD("Uploading (Multi-Stream)...", "تست واقعی آپلود (موازی)..."),
+    DONE("Speed Test Complete", "تست واقعی شبکه کامل شد"),
+    ERROR("Test Failed / No Response", "خطا در ارتباط با سرور تست"),
+}
+
+data class SpeedTestSnapshot(
+    val isRunning: Boolean = false,
+    val mode: SpeedTestMode = SpeedTestMode.MULTI,
+    val phase: SpeedTestPhase = SpeedTestPhase.IDLE,
+    val progress: Float = 0f,
+    val liveMbps: Double = 0.0,
+    val pingMs: Int? = null,
+    val jitterMs: Int? = null,
+    val downloadLoadedPingMs: Int? = null,
+    val uploadLoadedPingMs: Int? = null,
+    val packetLossPct: Int = 0,
+    val downloadMbps: Double? = null,
+    val uploadMbps: Double? = null,
+    val downloadSamples: List<Float> = emptyList(),
+    val uploadSamples: List<Float> = emptyList(),
+    val exitIp: String = "",
+    val exitLocation: String = "",
+    val routedViaTunnel: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+/**
+ * Genuine Ookla/Cloudflare-grade network speed benchmark:
+ * 1. Idle Ping + Jitter + Packet Loss: warms up 1 connection first, then runs 8 real HTTP RTT probes
+ *    on keep-alive connections (discarding cold TLS setup so latency reflects real network RTT).
+ * 2. Multi-Stream Parallel Download (4x/6x concurrent streams, or 1x in Single mode):
+ *    streams real bytes from `speed.cloudflare.com/__down`, ignores the first 1.5s TCP slow-start
+ *    ramp-up, and computes real sustained Mbps across all streams while simultaneously measuring
+ *    Download Loaded Latency (bufferbloat).
+ * 3. Multi-Stream Parallel Upload (fixed-length POSTs to `speed.cloudflare.com/__up`):
+ *    measures real sustained upload Mbps after warm-up trim + Upload Loaded Latency.
+ * Zero simulated, cached, or synthetic values.
+ */
+object RealSpeedTestEngine {
+
+    private fun openUrl(urlStr: String, socksPort: Int?, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection {
+        val url = URL(urlStr)
+        val conn = if (socksPort != null && socksPort > 0) {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
+            url.openConnection(proxy) as HttpURLConnection
+        } else {
+            url.openConnection() as HttpURLConnection
+        }
+        conn.connectTimeout = connectTimeoutMs
+        conn.readTimeout = readTimeoutMs
+        conn.useCaches = false
+        conn.setRequestProperty("User-Agent", "pnifox-speedtest/2.6.5")
+        conn.setRequestProperty("Cache-Control", "no-cache, no-store")
+        conn.setRequestProperty("Connection", "keep-alive")
+        return conn
+    }
+
+    private fun probeSingleRttMs(socksPort: Int?, timeoutMs: Int = 3500): Int? {
+        return runCatching {
+            val t0 = System.nanoTime()
+            val c = openUrl("https://speed.cloudflare.com/__down?bytes=0&r=${System.nanoTime()}", socksPort, timeoutMs, timeoutMs)
+            c.requestMethod = "GET"
+            val code = c.responseCode
+            runCatching { c.inputStream.use { it.readBytes() } }
+            check(code in 200..399)
+            ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+        }.getOrElse {
+            runCatching {
+                val t0 = System.nanoTime()
+                val c = openUrl("https://www.gstatic.com/generate_204", socksPort, timeoutMs, timeoutMs)
+                c.requestMethod = "GET"
+                val code = c.responseCode
+                runCatching { c.inputStream.close() }
+                check(code in 200..399)
+                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+            }.getOrNull()
+        }
+    }
+
+    suspend fun runSpeedTest(
+        mode: SpeedTestMode,
+        activeSocksPort: Int?,
+        onProgress: (SpeedTestSnapshot) -> Unit,
+    ): SpeedTestSnapshot = withContext(Dispatchers.IO) {
+        val viaTunnel = activeSocksPort != null && activeSocksPort > 0
+        var snap = SpeedTestSnapshot(
+            isRunning = true,
+            mode = mode,
+            phase = SpeedTestPhase.PING,
+            progress = 0.03f,
+            routedViaTunnel = viaTunnel,
+        )
+        onProgress(snap)
+
+        // 0. Real Exit IP & Country via Cloudflare trace
+        val traceInfo = runCatching {
+            if (viaTunnel) {
+                RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", activeSocksPort!!, timeoutMs = 4500)
+            } else {
+                val c = openUrl("https://1.1.1.1/cdn-cgi/trace", null, 3500, 3500)
+                val body = c.inputStream.bufferedReader().readText()
+                c.disconnect()
+                val map = body.lineSequence().mapNotNull {
+                    val idx = it.indexOf('=')
+                    if (idx > 0) it.substring(0, idx).trim() to it.substring(idx + 1).trim() else null
+                }.toMap()
+                val ip = map["ip"].orEmpty()
+                val loc = map["loc"].orEmpty()
+                if (ip.isNotBlank()) ip to loc else null
+            }
+        }.getOrNull()
+        if (traceInfo != null) {
+            snap = snap.copy(exitIp = traceInfo.first, exitLocation = traceInfo.second)
+            onProgress(snap)
+        }
+
+        // 1. Warm-up 1 probe (discard cold TLS setup), then measure real Idle Ping + Jitter + Packet Loss
+        probeSingleRttMs(activeSocksPort, timeoutMs = 4000)
+        val probeCount = if (mode == SpeedTestMode.GAMING) 12 else 8
+        val latencies = mutableListOf<Int>()
+        for (i in 0 until probeCount) {
+            if (!currentCoroutineContext().isActive) return@withContext snap.copy(isRunning = false, phase = SpeedTestPhase.IDLE)
+            val ms = probeSingleRttMs(activeSocksPort, timeoutMs = 3500)
+            if (ms != null) latencies += ms
+            val sorted = latencies.sorted()
+            val medianOrMin = if (sorted.isNotEmpty()) sorted[sorted.size / 3] else null // Low-percentile true RTT like Ookla
+            val curJitter = computeJitter(latencies)
+            val loss = (((i + 1 - latencies.size) * 100) / (i + 1)).coerceIn(0, 100)
+            snap = snap.copy(
+                pingMs = medianOrMin,
+                jitterMs = curJitter,
+                packetLossPct = loss,
+                progress = if (mode.includeThroughput) 0.04f + 0.14f * ((i + 1f) / probeCount) else ((i + 1f) / probeCount),
+            )
+            onProgress(snap)
+            delay(80L)
+        }
+
+        if (latencies.isEmpty()) {
+            val errSnap = snap.copy(
+                isRunning = false,
+                phase = SpeedTestPhase.ERROR,
+                errorMessage = "Could not reach speed.cloudflare.com. Check your tunnel or internet connection.",
+            )
+            onProgress(errSnap)
+            return@withContext errSnap
+        }
+
+        if (!mode.includeThroughput) {
+            val done = snap.copy(isRunning = false, phase = SpeedTestPhase.DONE, progress = 1f, liveMbps = 0.0)
+            onProgress(done)
+            return@withContext done
+        }
+
+        // 2. Multi-Stream Real Download Test + Download Loaded Latency (Bufferbloat)
+        snap = snap.copy(phase = SpeedTestPhase.DOWNLOAD, progress = 0.20f, liveMbps = 0.0)
+        onProgress(snap)
+
+        val dlTotalBytes = AtomicLong(0L)
+        val dlWarmupBytes = AtomicLong(0L)
+        val dlWarmupCaptured = AtomicBoolean(false)
+        val dlStop = AtomicBoolean(false)
+        val dlLoadedSamples = mutableListOf<Int>()
+        val dlWindowSamples = mutableListOf<Double>()
+
+        val dlStartMs = System.currentTimeMillis()
+        val warmupMs = 1_500L
+
+        coroutineScope {
+            val workers = (0 until mode.streams).map { streamIdx ->
+                async(Dispatchers.IO) {
+                    val buf = ByteArray(64 * 1024)
+                    while (isActive && !dlStop.get()) {
+                        val ok = runCatching {
+                            val c = openUrl("https://speed.cloudflare.com/__down?bytes=25000000&s=$streamIdx&t=${System.nanoTime()}", activeSocksPort, 6000, 8000)
+                            c.requestMethod = "GET"
+                            c.inputStream.use { inp ->
+                                while (isActive && !dlStop.get()) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    dlTotalBytes.addAndGet(n.toLong())
+                                }
+                            }
+                            c.disconnect()
+                            true
+                        }.getOrDefault(false)
+                        if (!ok) delay(250L)
+                    }
+                }
+            }
+
+            // Concurrent loaded latency probe during download
+            val loadedProbeJob = launch(Dispatchers.IO) {
+                delay(1800L)
+                while (isActive && !dlStop.get()) {
+                    probeSingleRttMs(activeSocksPort, timeoutMs = 3000)?.let { ms ->
+                        synchronized(dlLoadedSamples) { dlLoadedSamples += ms }
+                    }
+                    delay(1200L)
+                }
+            }
+
+            var prevBytes = 0L
+            var prevTime = System.nanoTime()
+            while (isActive) {
+                delay(220L)
+                val nowMs = System.currentTimeMillis()
+                val elapsedMs = nowMs - dlStartMs
+                val curBytes = dlTotalBytes.get()
+                if (!dlWarmupCaptured.get() && elapsedMs >= warmupMs) {
+                    dlWarmupBytes.set(curBytes)
+                    dlWarmupCaptured.set(true)
+                }
+                val nowNs = System.nanoTime()
+                val dtSec = ((nowNs - prevTime).coerceAtLeast(1L)) / 1_000_000_000.0
+                val instMbps = ((curBytes - prevBytes) * 8.0) / dtSec / 1_000_000.0
+                prevBytes = curBytes
+                prevTime = nowNs
+
+                if (elapsedMs >= warmupMs && instMbps > 0.0) {
+                    dlWindowSamples += instMbps
+                }
+                val sustainedMbps = if (dlWarmupCaptured.get() && elapsedMs > warmupMs + 200L) {
+                    val activeSec = (elapsedMs - warmupMs) / 1000.0
+                    ((curBytes - dlWarmupBytes.get()).coerceAtLeast(0L) * 8.0) / activeSec / 1_000_000.0
+                } else {
+                    instMbps
+                }
+                val loadedAvg = synchronized(dlLoadedSamples) {
+                    if (dlLoadedSamples.isNotEmpty()) dlLoadedSamples.average().toInt() else null
+                }
+                val frac = (elapsedMs.toFloat() / mode.downloadDurationMs.toFloat()).coerceIn(0f, 1f)
+                snap = snap.copy(
+                    liveMbps = sustainedMbps,
+                    downloadMbps = sustainedMbps,
+                    downloadLoadedPingMs = loadedAvg,
+                    downloadSamples = (snap.downloadSamples + instMbps.toFloat()).takeLast(48),
+                    progress = 0.20f + frac * 0.40f,
+                )
+                onProgress(snap)
+                if (elapsedMs >= mode.downloadDurationMs) break
+            }
+            dlStop.set(true)
+            loadedProbeJob.cancel()
+            workers.forEach { it.cancel() }
+        }
+
+        val finalDlMbps = trimmedMean(dlWindowSamples) ?: snap.downloadMbps?.takeIf { it > 0.0 }
+        snap = snap.copy(downloadMbps = finalDlMbps, liveMbps = finalDlMbps ?: 0.0, progress = 0.60f)
+        onProgress(snap)
+
+        // 3. Multi-Stream Real Upload Test + Upload Loaded Latency
+        snap = snap.copy(phase = SpeedTestPhase.UPLOAD, progress = 0.62f, liveMbps = 0.0)
+        onProgress(snap)
+
+        val ulTotalBytes = AtomicLong(0L)
+        val ulWarmupBytes = AtomicLong(0L)
+        val ulWarmupCaptured = AtomicBoolean(false)
+        val ulStop = AtomicBoolean(false)
+        val ulLoadedSamples = mutableListOf<Int>()
+        val ulWindowSamples = mutableListOf<Double>()
+
+        val ulStartMs = System.currentTimeMillis()
+        val uploadChunkBytes = 2 * 1024 * 1024 // 2 MB fixed-length POST blocks per stream
+        val payloadBuf = ByteArray(32 * 1024) { ((it * 31) and 0x7F).toByte() }
+
+        coroutineScope {
+            val workers = (0 until mode.streams).map { streamIdx ->
+                async(Dispatchers.IO) {
+                    while (isActive && !ulStop.get()) {
+                        val ok = runCatching {
+                            val c = openUrl("https://speed.cloudflare.com/__up?s=$streamIdx&t=${System.nanoTime()}", activeSocksPort, 6000, 10000)
+                            c.requestMethod = "POST"
+                            c.doOutput = true
+                            c.setFixedLengthStreamingMode(uploadChunkBytes)
+                            c.setRequestProperty("Content-Type", "application/octet-stream")
+                            var sent = 0
+                            c.outputStream.use { out: OutputStream ->
+                                while (sent < uploadChunkBytes && isActive && !ulStop.get()) {
+                                    val toWrite = minOf(payloadBuf.size, uploadChunkBytes - sent)
+                                    out.write(payloadBuf, 0, toWrite)
+                                    sent += toWrite
+                                    ulTotalBytes.addAndGet(toWrite.toLong())
+                                }
+                                out.flush()
+                            }
+                            runCatching { c.responseCode }
+                            c.disconnect()
+                            true
+                        }.getOrDefault(false)
+                        if (!ok) delay(250L)
+                    }
+                }
+            }
+
+            val loadedProbeJob = launch(Dispatchers.IO) {
+                delay(1800L)
+                while (isActive && !ulStop.get()) {
+                    probeSingleRttMs(activeSocksPort, timeoutMs = 3000)?.let { ms ->
+                        synchronized(ulLoadedSamples) { ulLoadedSamples += ms }
+                    }
+                    delay(1200L)
+                }
+            }
+
+            var prevBytes = 0L
+            var prevTime = System.nanoTime()
+            while (isActive) {
+                delay(220L)
+                val nowMs = System.currentTimeMillis()
+                val elapsedMs = nowMs - ulStartMs
+                val curBytes = ulTotalBytes.get()
+                if (!ulWarmupCaptured.get() && elapsedMs >= warmupMs) {
+                    ulWarmupBytes.set(curBytes)
+                    ulWarmupCaptured.set(true)
+                }
+                val nowNs = System.nanoTime()
+                val dtSec = ((nowNs - prevTime).coerceAtLeast(1L)) / 1_000_000_000.0
+                val instMbps = ((curBytes - prevBytes) * 8.0) / dtSec / 1_000_000.0
+                prevBytes = curBytes
+                prevTime = nowNs
+
+                if (elapsedMs >= warmupMs && instMbps > 0.0) {
+                    ulWindowSamples += instMbps
+                }
+                val sustainedMbps = if (ulWarmupCaptured.get() && elapsedMs > warmupMs + 200L) {
+                    val activeSec = (elapsedMs - warmupMs) / 1000.0
+                    ((curBytes - ulWarmupBytes.get()).coerceAtLeast(0L) * 8.0) / activeSec / 1_000_000.0
+                } else {
+                    instMbps
+                }
+                val loadedAvg = synchronized(ulLoadedSamples) {
+                    if (ulLoadedSamples.isNotEmpty()) ulLoadedSamples.average().toInt() else null
+                }
+                val frac = (elapsedMs.toFloat() / mode.uploadDurationMs.toFloat()).coerceIn(0f, 1f)
+                snap = snap.copy(
+                    liveMbps = sustainedMbps,
+                    uploadMbps = sustainedMbps,
+                    uploadLoadedPingMs = loadedAvg,
+                    uploadSamples = (snap.uploadSamples + instMbps.toFloat()).takeLast(48),
+                    progress = 0.62f + frac * 0.36f,
+                )
+                onProgress(snap)
+                if (elapsedMs >= mode.uploadDurationMs) break
+            }
+            ulStop.set(true)
+            loadedProbeJob.cancel()
+            workers.forEach { it.cancel() }
+        }
+
+        val finalUlMbps = trimmedMean(ulWindowSamples) ?: snap.uploadMbps?.takeIf { it > 0.0 }
+        val finalSnap = snap.copy(
+            isRunning = false,
+            phase = if (finalDlMbps == null && finalUlMbps == null) SpeedTestPhase.ERROR else SpeedTestPhase.DONE,
+            downloadMbps = finalDlMbps,
+            uploadMbps = finalUlMbps,
+            liveMbps = finalDlMbps ?: finalUlMbps ?: 0.0,
+            progress = 1f,
+        )
+        onProgress(finalSnap)
+        finalSnap
+    }
+
+    /** Ookla-style trimmed mean: drops top 10% and bottom 20% outlier samples for true sustained bandwidth. */
+    private fun trimmedMean(samples: List<Double>): Double? {
+        if (samples.isEmpty()) return null
+        if (samples.size < 4) return samples.average()
+        val sorted = samples.sorted()
+        val low = (sorted.size * 0.20).toInt()
+        val high = (sorted.size * 0.90).toInt().coerceAtLeast(low + 1)
+        return sorted.subList(low, high).average()
+    }
+
+    private fun computeJitter(samples: List<Int>): Int {
+        if (samples.size < 2) return 0
+        var sumDiff = 0
+        for (i in 1 until samples.size) {
+            sumDiff += abs(samples[i] - samples[i - 1])
+        }
+        return sumDiff / (samples.size - 1)
+    }
+}

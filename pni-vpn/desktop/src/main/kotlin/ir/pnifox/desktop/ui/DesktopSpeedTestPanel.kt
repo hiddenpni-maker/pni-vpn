@@ -1,0 +1,242 @@
+package ir.pnifox.desktop.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.CountryFlagHelper
+import ir.pnifox.core.vpn.SpeedTestMode
+import ir.pnifox.core.vpn.SpeedTestPhase
+import ir.pnifox.core.vpn.SpeedTestSnapshot
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.sin
+
+private val DeskSpeedBg = Color(0xFF141526)
+private val DeskSpeedCard = Color(0xFF1C1E36)
+private val DeskCyan = Color(0xFF00E5FF)
+private val DeskBlue = Color(0xFF2563EB)
+private val DeskPurple = Color(0xFFC084FC)
+private val DeskPink = Color(0xFFEC4899)
+private val DeskAmber = Color(0xFFFBBF24)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DesktopSpeedTestCard(
+    snap: SpeedTestSnapshot,
+    onSelectMode: (SpeedTestMode) -> Unit,
+    onToggleRun: () -> Unit,
+) {
+    val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
+    val isIdle = !snap.isRunning && snap.phase == SpeedTestPhase.IDLE && snap.downloadMbps == null && snap.pingMs == null
+    val isUpload = snap.phase == SpeedTestPhase.UPLOAD
+    val normSpeed = if (snap.liveMbps <= 0.0) 0f else (ln(1.0 + snap.liveMbps) / ln(251.0)).toFloat().coerceIn(0f, 1f)
+    val animatedSweep by animateFloatAsState(targetValue = normSpeed, animationSpec = tween(180))
+
+    val pulseTransition = rememberInfiniteTransition()
+    val pulsePhase by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+    )
+    val glowAlpha = 0.35f + 0.45f * (0.5f + 0.5f * sin(pulsePhase * 2.0 * PI).toFloat())
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = DeskSpeedBg,
+        border = BorderStroke(1.dp, Color(0xFF2A2D4D)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("SPEEDTEST", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (snap.routedViaTunnel) dtr("VPN TUNNEL", "از داخل VPN") else dtr("DIRECT ISP", "اینترنت مستقیم"),
+                    color = if (snap.routedViaTunnel) DeskCyan else Color(0xFF94A3B8),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            Surface(shape = RoundedCornerShape(12.dp), color = DeskSpeedCard, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    DeskOoklaMetric(dtr("PING ms", "پینگ ms"), snap.pingMs?.toString() ?: "—", DeskAmber, snap.phase == SpeedTestPhase.PING, Modifier.weight(1f))
+                    DeskOoklaMetric(dtr("↓ DOWNLOAD Mbps", "↓ دانلود Mbps"), snap.downloadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—", DeskCyan, snap.phase == SpeedTestPhase.DOWNLOAD, Modifier.weight(1f))
+                    DeskOoklaMetric(dtr("↑ UPLOAD Mbps", "↑ آپلود Mbps"), snap.uploadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—", DeskPurple, snap.phase == SpeedTestPhase.UPLOAD, Modifier.weight(1f))
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isIdle) {
+                    Box(
+                        modifier = Modifier.size(180.dp).clip(CircleShape).clickable { onToggleRun() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension / 2f
+                            drawCircle(brush = Brush.radialGradient(listOf(DeskCyan.copy(alpha = glowAlpha * 0.35f), Color.Transparent)), radius = r)
+                            drawCircle(brush = Brush.sweepGradient(listOf(DeskCyan, DeskBlue, DeskPurple, DeskCyan)), radius = r * 0.84f, style = Stroke(4.dp.toPx()))
+                            drawCircle(color = DeskSpeedCard, radius = r * 0.78f)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("GO", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                            Text(dtr("CLICK TO START", "شروع تست"), color = DeskCyan, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    val activeBrush = if (isUpload) Brush.sweepGradient(listOf(DeskPurple, DeskPink, DeskPurple)) else Brush.sweepGradient(listOf(DeskBlue, DeskCyan, DeskCyan))
+                    val needleColor = if (isUpload) DeskPurple else DeskCyan
+                    Box(modifier = Modifier.size(206.dp).clickable { onToggleRun() }, contentAlignment = Alignment.Center) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 13.dp.toPx()
+                            val pad = strokeW + 7.dp.toPx()
+                            val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                            val topLeft = Offset(pad, pad)
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val outerR = size.minDimension / 2f - 4.dp.toPx()
+                            for (t in 0..24) {
+                                val rad = Math.toRadians(140.0 + (260.0 * t / 24.0))
+                                val isMajor = t % 4 == 0
+                                val innerTick = outerR - (if (isMajor) 9.dp.toPx() else 4.dp.toPx())
+                                drawLine(
+                                    color = if (isMajor) Color(0xFF64748B) else Color(0xFF334155),
+                                    start = Offset(cx + (cos(rad) * innerTick).toFloat(), cy + (sin(rad) * innerTick).toFloat()),
+                                    end = Offset(cx + (cos(rad) * outerR).toFloat(), cy + (sin(rad) * outerR).toFloat()),
+                                    strokeWidth = if (isMajor) 2.dp.toPx() else 1.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                            drawArc(Color(0xFF262947), 140f, 260f, false, topLeft, arcSize, style = Stroke(strokeW, cap = StrokeCap.Round))
+                            if (animatedSweep > 0.005f) {
+                                drawArc(activeBrush, 140f, 260f * animatedSweep, false, topLeft, arcSize, style = Stroke(strokeW, cap = StrokeCap.Round))
+                            }
+                            val angleRad = Math.toRadians(140.0 + 260.0 * animatedSweep)
+                            val needleLen = (arcSize.minDimension / 2f) - 8.dp.toPx()
+                            drawLine(needleColor, Offset(cx, cy), Offset(cx + (cos(angleRad) * needleLen).toFloat(), cy + (sin(angleRad) * needleLen).toFloat()), 3.5.dp.toPx(), StrokeCap.Round)
+                            drawCircle(needleColor, 5.dp.toPx(), Offset(cx, cy))
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 56.dp)) {
+                            Text(String.format(Locale.US, "%.1f", snap.liveMbps), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                            Text("Mbps", color = needleColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (isFa) snap.phase.labelFa else snap.phase.labelEn, color = DeskCyan, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    val samples = if (isUpload && snap.uploadSamples.size >= 2) snap.uploadSamples else snap.downloadSamples
+                    if (samples.size >= 2) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                            val maxVal = (samples.maxOrNull() ?: 1f).coerceAtLeast(1f)
+                            val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
+                            val col = if (isUpload) DeskPurple else DeskCyan
+                            val lp = Path()
+                            val fp = Path()
+                            samples.forEachIndexed { idx, v ->
+                                val x = idx * stepX
+                                val y = size.height - ((v / maxVal).coerceIn(0f, 1f) * (size.height * 0.85f)) - size.height * 0.08f
+                                if (idx == 0) { lp.moveTo(x, y); fp.moveTo(x, size.height); fp.lineTo(x, y) }
+                                else { lp.lineTo(x, y); fp.lineTo(x, y) }
+                            }
+                            fp.lineTo(size.width, size.height); fp.close()
+                            drawPath(fp, Brush.verticalGradient(listOf(col.copy(alpha = 0.30f), Color.Transparent)))
+                            drawPath(lp, col, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SpeedTestMode.entries.forEach { m ->
+                            FilterChip(
+                                selected = snap.mode == m,
+                                onClick = { onSelectMode(m) },
+                                enabled = !snap.isRunning,
+                                label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!isIdle) {
+                            OutlinedButton(
+                                onClick = onToggleRun,
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(1.dp, if (snap.isRunning) Color(0xFFEF4444) else DeskCyan),
+                            ) {
+                                Text(if (snap.isRunning) dtr("STOP", "توقف") else dtr("TEST AGAIN", "تست مجدد"), color = if (snap.isRunning) Color(0xFFEF4444) else DeskCyan, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            text = "Jitter: ${snap.jitterMs?.let { "${it}ms" } ?: "—"} • Loss: ${snap.packetLossPct}% • ↓Load: ${snap.downloadLoadedPingMs?.let { "${it}ms" } ?: "—"} • ↑Load: ${snap.uploadLoadedPingMs?.let { "${it}ms" } ?: "—"}",
+                            color = Color(0xFF94A3B8),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    if (snap.exitIp.isNotBlank()) {
+                        Text(
+                            text = CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    if (!snap.errorMessage.isNullOrBlank()) {
+                        Text(snap.errorMessage.orEmpty(), style = MaterialTheme.typography.labelSmall, color = Color(0xFFF87171))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeskOoklaMetric(label: String, value: String, accent: Color, active: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = if (active) accent else Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        Text(value, color = if (value == "—") Color(0xFF64748B) else Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

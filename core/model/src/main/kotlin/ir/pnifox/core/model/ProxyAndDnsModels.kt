@@ -61,22 +61,22 @@ enum class DnsEngineType(
     val subtitleFa: String,
 ) {
     AUTO_TUNNEL(
-        labelEn = "One-Tap Auto Tunnel",
-        labelFa = "اتصال خودکار (بدون کلید)",
-        subtitleEn = "Uses built-in AETHER core + selected DNS (no VPS keys needed)",
-        subtitleFa = "اتصال فوری با هسته داخلی و DNS انتخابی بدون نیاز به سرور دستی",
-    ),
-    DNS_CHANGER(
-        labelEn = "Anti-Sanction DNS",
-        labelFa = "فقط تغییر DNS (ضدتحریم)",
-        subtitleEn = "Lightweight DoH / DoT / Shecan DNS VPN without proxy slowdown",
-        subtitleFa = "تغییر DNS رمزنگاری‌شده بدون افت سرعت گیم و دانلود",
+        labelEn = "DNS Censorship Bypass (1-Tap Auto)",
+        labelFa = "عبور از فیلترینگ با DNS (اتصال خودکار بدون سرور)",
+        subtitleEn = "Bypasses filtering automatically using built-in tunnel + selected DNS (no VPS needed)",
+        subtitleFa = "رفع فیلتر کامل با هسته داخلی و DNS انتخابی بدون نیاز به سرور یا کلید دستی",
     ),
     CUSTOM_DNSTT(
-        labelEn = "Custom SlowDNS",
-        labelFa = "DNSTT اختصاصی",
-        subtitleEn = "Requires your own VPS Nameserver & Server Public Key",
-        subtitleFa = "نیازمند دامنه Nameserver و کلید عمومی سرور شخصی",
+        labelEn = "DNS Tunnel Bypass (DNSTT — Low Speed, Anti-Blackout)",
+        labelFa = "تونل ضدقطعی DNS (DNSTT — عبور از فیلترینگ شدید با سرعت پایین)",
+        subtitleEn = "Tunnels traffic through UDP Port 53 / DoH / DoT to bypass severe filtering (low speed)",
+        subtitleFa = "عبور از فیلترینگ شدید از طریق پورت ۵۳ / DoH / DoT با سرعت پایین (نیازمند Nameserver و کلید سرور)",
+    ),
+    DNS_CHANGER(
+        labelEn = "Anti-Sanction DNS Only (Gaming)",
+        labelFa = "فقط تغییر DNS ضدتحریم (مناسب گیم، بدون رفع فیلتر)",
+        subtitleEn = "Changes DNS only for sanctioned games/apps with zero proxy slowdown",
+        subtitleFa = "فقط DNS را برای رفع تحریم بازی‌ها تغییر می‌دهد (بدون عبور از فیلترینگ وب)",
     ),
 }
 
@@ -226,9 +226,9 @@ data class AppSettings(
     val activeSection: ActiveSectionEngine = ActiveSectionEngine.AETHER,
     val connectionMode: ConnectionMode = ConnectionMode.VPN,
     val transportMode: TransportMode = TransportMode.NORMAL,
-    val exitNode: ExitNode = ExitNode.DEFAULT,
+    val exitNode: ExitNode = ExitNode.PSIPHON,
     val regionCode: String = "AUTO",
-    val activePreset: OneTapPreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+    val activePreset: OneTapPreset = OneTapPreset.WARP_TO_PSIPHON,
     val activeProfileId: String? = null,
     val themeMode: ThemeModePref = ThemeModePref.DARK,
     val accentColor: AccentColorPref = AccentColorPref.FOX_ORANGE,

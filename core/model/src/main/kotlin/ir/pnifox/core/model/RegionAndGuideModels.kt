@@ -110,7 +110,7 @@ object PnifoxUsageGuideCatalog {
             whenToUseEn = "For personal VPN servers/subscriptions OR strict firewall emergencies.",
             whenToUseFa = "مناسب کانفیگ‌های شخصی یا شرایط محدودیت شدید اینترنت.",
             howToUseEn = "• Servers Tab: Import your own VLESS/Reality/VMess/Trojan/Hysteria2 subscription for fixed-IP stability and heavy downloads.\n• DNS Tab: Emergency fallback using DNSTT when HTTPS/UDP protocols fail.",
-            howToUseFa = "• تب سرورها: اگر کانفیگ شخصی VLESS / Reality / VMess / Trojan یا لینک ساب دارید از این تب وصل شوید (پایدارترین گزینه برای دانلود سنگین).\n• تب DNS (سبک AM Tunnel): فقط در شرایط اختلال شدید شبکه که هیچ روشی وصل نمی‌شود برای چت و پیام‌رسان استفاده کنید.",
+            howToUseFa = "• تب سرورها: اگر کانفیگ شخصی VLESS / Reality / VMess / Trojan یا لینک ساب دارید از این تب وصل شوید (پایدارترین گزینه برای دانلود سنگین).\n• تب تونل DNS (DNSTT): فقط در شرایط اختلال شدید شبکه که هیچ روشی وصل نمی‌شود برای چت و پیام‌رسان استفاده کنید.",
         ),
         UsageGuideCard(
             badgeEn = "TROUBLESHOOTING",

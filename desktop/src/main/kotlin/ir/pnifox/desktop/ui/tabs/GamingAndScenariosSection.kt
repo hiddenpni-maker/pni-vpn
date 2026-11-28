@@ -271,6 +271,97 @@ fun GamingDesktopTab(
                 )
             }
         }
+        // 4. DNS Spy & Hijack Guard (36+ DNS) + Live Game Ping Catalog
+        item {
+            DesktopCard {
+                Text(
+                    text = dtr("DNS Spy & Game Ping Optimizer (36+ DNS)", "بهینه‌ساز DNS Spy و تست زنده بازی‌ها (۳۶+ DNS)"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { holder.runDnsSpyOptimizer() },
+                        enabled = !state.isRunningDnsSpy,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (state.isRunningDnsSpy) dtr("Scanning 36 DNS...", "در حال اسکن ۳۶ DNS...") else dtr("Run DNS Spy Scan", "اسکن DNS Spy"), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { holder.runGameCatalogPing() },
+                        enabled = !state.isProbingGames,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (state.isProbingGames) dtr("Testing Games...", "در حال تست بازی‌ها...") else dtr("Test Game Servers", "تست پینگ بازی‌ها"), maxLines = 1)
+                    }
+                }
+                if (state.dnsSpyResults.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        state.dnsSpyResults.take(18).forEach { r ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = if (isFa) r.statusNoteFa else r.statusNoteEn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (r.hijacked || r.latencyMs == null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color(0xFF10B981),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (!r.hijacked && r.latencyMs != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                holder.updateGaming { it.copy(selectedDnsIp = r.resolver.ip) }
+                                                holder.setBanner(dtr("Applied ${r.resolver.ip} to Gaming DNS.", "DNS ${r.resolver.ip} اعمال شد."))
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            Text(dtr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.gameCatalogResults.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        state.gameCatalogResults.forEach { g ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(g.game.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text("${g.game.genre} • ${g.game.region}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                    Text(
+                                        text = g.latencyMs?.let { "${it}ms • Loss ${g.lossPct}%" } ?: dtr("Unreachable", "غیرقابل دسترس"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (g.isGoodForGaming) androidx.compose.ui.graphics.Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

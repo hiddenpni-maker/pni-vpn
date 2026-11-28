@@ -29,6 +29,7 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:shared"))
 
     implementation(platform(libs.androidx.compose.bom))
     api(libs.androidx.compose.ui)

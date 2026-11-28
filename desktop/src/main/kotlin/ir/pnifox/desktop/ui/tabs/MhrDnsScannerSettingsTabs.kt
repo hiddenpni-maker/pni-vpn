@@ -486,33 +486,32 @@ fun DnsDesktopTab(
             DesktopCard {
                 Text(dtr("DNS Resolver Presets", "پیش‌تنظیم‌های سرور DNS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IranPresetsCatalog.dnsPresets.forEach { preset ->
-                        FilterChip(
-                            selected = dns.selectedPresetId == preset.id,
-                            onClick = {
-                                holder.updateDns {
-                                    it.copy(
-                                        selectedPresetId = preset.id,
-                                        mode = preset.mode,
-                                        resolverAddress = preset.address,
-                                    )
-                                }
-                            },
-                            label = { Text(if (isFa) preset.titleFa else preset.titleEn) },
-                        )
-                    }
-                }
+                val activePreset = IranPresetsCatalog.dnsPresets.firstOrNull { it.id == dns.selectedPresetId } ?: IranPresetsCatalog.dnsPresets.first()
+                DesktopDropdownButton(
+                    label = dtr("DNS Server List", "لیست سرورهای DNS"),
+                    selectedText = "${if (isFa) activePreset.titleFa else activePreset.titleEn} (${activePreset.address})",
+                    options = IranPresetsCatalog.dnsPresets,
+                    selectedItem = activePreset,
+                    optionLabel = { p -> "${if (isFa) p.titleFa else p.titleEn} (${p.address})" },
+                    onSelect = { preset ->
+                        holder.updateDns {
+                            it.copy(
+                                selectedPresetId = preset.id,
+                                mode = preset.mode,
+                                resolverAddress = preset.address,
+                            )
+                        }
+                    },
+                )
                 Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DnsTunnelMode.entries.forEach { m ->
-                        FilterChip(
-                            selected = dns.mode == m,
-                            onClick = { holder.updateDns { it.copy(mode = m) } },
-                            label = { Text(m.label) },
-                        )
-                    }
-                }
+                DesktopDropdownButton(
+                    label = dtr("DNS Protocol", "پروتکل DNS"),
+                    selectedText = "${dns.mode.label} — ${if (isFa) dns.mode.subtitleFa else dns.mode.subtitleEn}",
+                    options = DnsTunnelMode.entries,
+                    selectedItem = dns.mode,
+                    optionLabel = { m -> "${m.label} — ${if (isFa) m.subtitleFa else m.subtitleEn}" },
+                    onSelect = { m -> holder.updateDns { it.copy(mode = m) } },
+                )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = dns.resolverAddress,
@@ -680,6 +679,8 @@ fun ScannerDesktopTab(
     var sni by remember { mutableStateOf("speed.cloudflare.com") }
     var customTargets by remember { mutableStateOf("") }
     var countFloat by remember { mutableStateOf(80f) }
+    var gentleMode by remember { mutableStateOf(true) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     val providers = listOf(
         "cloudflare" to "cf_v4.txt",
@@ -704,7 +705,16 @@ fun ScannerDesktopTab(
                         options = providers,
                         selectedItem = provider,
                         optionLabel = { it.first.uppercase() },
-                        onSelect = { provider = it },
+                        onSelect = {
+                            provider = it
+                            sni = when (it.first) {
+                                "akamai" -> "www.akamai.com"
+                                "fastly" -> "www.fastly.com"
+                                "gcore" -> "gcore.com"
+                                "warp" -> "consumer-masque.cloudflareclient.com"
+                                else -> "speed.cloudflare.com"
+                            }
+                        },
                         icon = Icons.Rounded.Radar,
                     )
                     DesktopDropdownButton(
@@ -734,9 +744,15 @@ fun ScannerDesktopTab(
                 Spacer(Modifier.height(6.dp))
                 Text(dtr("Diverse Sample IPs: ${countFloat.toInt()}", "تعداد تست متنوع: ${countFloat.toInt()}"), style = MaterialTheme.typography.labelMedium)
                 Slider(value = countFloat, onValueChange = { countFloat = it }, valueRange = 20f..250f)
+                DesktopSwitchRow(
+                    title = dtr("Gentle ISP Mode (6 workers)", "حالت ملایم ضدبلاک اپراتور"),
+                    checked = gentleMode,
+                    onCheckedChange = { gentleMode = it },
+                )
+                Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!state.isScanning) {
-                        Button(onClick = { holder.startScan(provider.first, provider.second, customTargets, sni, countFloat.toInt(), scanStyle) }) {
+                        Button(onClick = { holder.startScan(provider.first, provider.second, customTargets, sni, countFloat.toInt(), scanStyle, gentleMode) }) {
                             Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(5.dp))
                             Text(dtr("Start Scan", "شروع اسکن"), maxLines = 1)
@@ -758,6 +774,25 @@ fun ScannerDesktopTab(
                             shape = RoundedCornerShape(8.dp),
                         ) {
                             Text(dtr("Apply Top ${healthyIps.size} to Akamai", "اعمال ${healthyIps.size} IP به اکامای"), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(healthyIps.joinToString("\n")))
+                                holder.setBanner(dtr("Copied TXT IP list.", "لیست TXT کپی شد."))
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(dtr("Copy TXT", "کپی TXT"), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val csv = ir.pnifox.core.vpn.JvmCdnScanner.exportResultsCsv(state.scanResults.take(50))
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(csv))
+                                holder.setBanner(dtr("Copied CSV results.", "خروجی CSV کپی شد."))
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(dtr("Copy CSV", "کپی CSV"), maxLines = 1)
                         }
                     }
                 }
@@ -842,31 +877,32 @@ fun SettingsDesktopTab(
             DesktopCard {
                 Text(dtr("Language, Theme & Appearance", "زبان و ظاهر برنامه"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppLanguage.entries.forEach { lang ->
-                        FilterChip(
-                            selected = app.language == lang,
-                            onClick = { holder.updateApp { it.copy(language = lang, hasSelectedLanguage = true) } },
-                            label = { Text(lang.displayLabel) },
-                        )
-                    }
-                    ThemeModePref.entries.filter { it != ThemeModePref.SYSTEM }.forEach { tm ->
-                        FilterChip(
-                            selected = app.themeMode == tm,
-                            onClick = { holder.updateApp { it.copy(themeMode = tm) } },
-                            label = { Text(if (isFa) tm.labelFa else tm.labelEn) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AccentColorPref.entries.forEach { ac ->
-                        FilterChip(
-                            selected = app.accentColor == ac,
-                            onClick = { holder.updateApp { it.copy(accentColor = ac) } },
-                            label = { Text(if (isFa) ac.labelFa else ac.labelEn) },
-                        )
-                    }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopDropdownButton(
+                        label = dtr("Language", "زبان"),
+                        selectedText = app.language.displayLabel,
+                        options = AppLanguage.entries,
+                        selectedItem = app.language,
+                        optionLabel = { it.displayLabel },
+                        onSelect = { lang -> holder.updateApp { it.copy(language = lang, hasSelectedLanguage = true) } },
+                    )
+                    val themeOpts = ThemeModePref.entries.filter { it != ThemeModePref.SYSTEM }
+                    DesktopDropdownButton(
+                        label = dtr("Theme", "پوسته"),
+                        selectedText = if (isFa) app.themeMode.labelFa else app.themeMode.labelEn,
+                        options = themeOpts,
+                        selectedItem = app.themeMode,
+                        optionLabel = { if (isFa) it.labelFa else it.labelEn },
+                        onSelect = { tm -> holder.updateApp { it.copy(themeMode = tm) } },
+                    )
+                    DesktopDropdownButton(
+                        label = dtr("Accent", "رنگ اصلی"),
+                        selectedText = if (isFa) app.accentColor.labelFa else app.accentColor.labelEn,
+                        options = AccentColorPref.entries,
+                        selectedItem = app.accentColor,
+                        optionLabel = { if (isFa) it.labelFa else it.labelEn },
+                        onSelect = { ac -> holder.updateApp { it.copy(accentColor = ac) } },
+                    )
                 }
             }
         }

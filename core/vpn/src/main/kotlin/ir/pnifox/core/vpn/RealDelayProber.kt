@@ -61,7 +61,7 @@ class RealDelayProber @Inject constructor(
         timeoutMs: Int = 6000,
     ): ProfilePingResult = withContext(Dispatchers.IO) {
         val isRawJson = profile.rawUri.trimStart().startsWith("{")
-        if (!isRawJson && (profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.WIREGUARD)) {
+        if (!isRawJson && (profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.WIREGUARD || profile.protocol == ProxyProtocol.TUIC || profile.protocol == ProxyProtocol.ANYTLS)) {
             return@withContext measureSingBoxProfileDelay(profile, appSettings, timeoutMs)
         }
         measureXrayProfileDelay(profile, appSettings, timeoutMs)
@@ -85,14 +85,13 @@ class RealDelayProber @Inject constructor(
             if (processManager.isXrayActive()) {
                 return@withLock ProfilePingResult.XrayBusyWithOtherProfile(processManager.activeXrayProfileId)
             }
-            val hasGeo = processManager.ensureGeoAssets()
             val freePort = findUnusedLocalPort() ?: 10835
             val cfg = ConfigBuilders.buildXrayConfig(
                 profile = profile,
-                appSettings = appSettings,
+                appSettings = appSettings.copy(bypassIranEnabled = false, blockAdsEnabled = false),
                 socksPort = freePort,
                 errorLogPath = null,
-                hasGeoAssets = hasGeo,
+                hasGeoAssets = false,
             )
             var startedTemp = false
             try {

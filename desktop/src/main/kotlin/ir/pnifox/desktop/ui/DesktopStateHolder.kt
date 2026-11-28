@@ -93,9 +93,13 @@ data class DesktopUiState(
     val isScanningDnsE2e: Boolean = false,
     val dnsE2eProgressText: String = "",
     val gamingPingResults: Map<String, Int?> = emptyMap(),
+    val isRunningDnsSpy: Boolean = false,
+    val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
+    val isProbingGames: Boolean = false,
+    val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
-    val appVersion: String = "2.3.0",
+    val appVersion: String = "2.5.1",
 )
 
 private data class RuntimeUiFlags(
@@ -123,6 +127,10 @@ private data class RuntimeUiFlags(
     val dnsE2eProgressText: String = "",
     val gamingPingResults: Map<String, Int?> = emptyMap(),
     val isTestingGamingPings: Boolean = false,
+    val isRunningDnsSpy: Boolean = false,
+    val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
+    val isProbingGames: Boolean = false,
+    val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
     val isFetchingEch: Boolean = false,
 )
 
@@ -204,6 +212,10 @@ class DesktopStateHolder {
             isScanningDnsE2e = f.isScanningDnsE2e,
             dnsE2eProgressText = f.dnsE2eProgressText,
             gamingPingResults = f.gamingPingResults,
+            isRunningDnsSpy = f.isRunningDnsSpy,
+            dnsSpyResults = f.dnsSpyResults,
+            isProbingGames = f.isProbingGames,
+            gameCatalogResults = f.gameCatalogResults,
             isTestingGamingPings = f.isTestingGamingPings,
             isFetchingEch = f.isFetchingEch,
         )
@@ -613,19 +625,18 @@ class DesktopStateHolder {
         }
     }
 
-    private suspend fun measureSingleProfileHttpDelay(profile: ProxyProfile): Int? {
+    private suspend fun measureSingleProfileHttpDelay(profile: ProxyProfile): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val freePort = runCatching { java.net.ServerSocket(0).use { it.localPort } }.getOrDefault(10845)
-        val app = store.stateFlow.value.appSettings.copy(allowLan = false)
+        val app = store.stateFlow.value.appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false)
         val tmpCfg = File(store.runtimeDir, "ping-${System.nanoTime()}.json")
         val isRawJson = profile.rawUri.trimStart().startsWith("{")
-        val isSb = !isRawJson && (profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.WIREGUARD)
+        val isSb = !isRawJson && (profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.WIREGUARD || profile.protocol == ProxyProtocol.TUIC || profile.protocol == ProxyProtocol.ANYTLS)
         val bin = controller.coreLocator.binaryFile(if (isSb) "sing-box.exe" else "xray.exe")
-        if (!bin.exists()) return null
+        if (!bin.exists()) return@withContext null
         val jsonCfg = if (isSb) {
             ir.pnifox.core.vpn.ConfigBuilders.buildSingBoxConfig(profile, app, socksPort = freePort)
         } else {
-            val hasGeo = controller.coreLocator.ensureGeoAssets(store.geoDir)
-            ir.pnifox.core.vpn.ConfigBuilders.buildXrayConfig(profile, app, socksPort = freePort, hasGeoAssets = hasGeo)
+            ir.pnifox.core.vpn.ConfigBuilders.buildXrayConfig(profile, app, socksPort = freePort, hasGeoAssets = false)
         }
         tmpCfg.writeText(jsonCfg, Charsets.UTF_8)
         var proc: Process? = null
@@ -635,7 +646,7 @@ class DesktopStateHolder {
                 .redirectErrorStream(true)
             pb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
             proc = pb.start()
-            val deadline = System.currentTimeMillis() + 3000L
+            val deadline = System.currentTimeMillis() + 5500L
             var ready = false
             while (System.currentTimeMillis() < deadline && proc.isAlive) {
                 val up = runCatching {
@@ -654,8 +665,8 @@ class DesktopStateHolder {
                 }
                 kotlinx.coroutines.delay(120L)
             }
-            if (!ready) return null
-            RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", freePort, timeoutMs = 4500)
+            if (!ready) return@withContext null
+            RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", freePort, timeoutMs = 6000)
         } finally {
             runCatching { proc?.destroyForcibly() }
             WindowsSecurityHelper.secureWipeAndDelete(tmpCfg)
@@ -767,6 +778,7 @@ class DesktopStateHolder {
         sni: String,
         sampleCount: Int,
         style: ir.pnifox.core.model.ScanStyle = ir.pnifox.core.model.ScanStyle.TURBO_FAST,
+        gentleMode: Boolean = false,
     ) {
         if (flags.value.isScanning) return
         scanJob = scope.launch {
@@ -778,6 +790,7 @@ class DesktopStateHolder {
                 sni = sni,
                 count = sampleCount,
                 style = style,
+                gentleMode = gentleMode,
                 onProgress = { p ->
                     flags.value = flags.value.copy(scanProgressText = "Probed ${p.tested}/${p.total} • Healthy: ${p.healthy}")
                 },
@@ -791,6 +804,24 @@ class DesktopStateHolder {
                 scanResults = results,
                 scanProgressText = "Finished: ${results.size} diverse healthy IPs found.",
             )
+        }
+    }
+
+    fun runDnsSpyOptimizer() {
+        if (flags.value.isRunningDnsSpy) return
+        scope.launch {
+            flags.value = flags.value.copy(isRunningDnsSpy = true)
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan()
+            flags.value = flags.value.copy(isRunningDnsSpy = false, dnsSpyResults = res)
+        }
+    }
+
+    fun runGameCatalogPing() {
+        if (flags.value.isProbingGames) return
+        scope.launch {
+            flags.value = flags.value.copy(isProbingGames = true)
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeGameCatalog()
+            flags.value = flags.value.copy(isProbingGames = false, gameCatalogResults = res)
         }
     }
 
@@ -831,7 +862,7 @@ class DesktopStateHolder {
                 torEnabled = false,
             )
         }
-        setBanner("Applied ${cleaned.size} $provider edge IP(s) to Shir-o-Khorshid Akamai/CDN Fronting ✓")
+        setBanner("Applied ${cleaned.size} $provider edge IP(s) to Akamai / CDN Fronting ✓")
         selectTab(DesktopTab.AETHER)
     }
 

@@ -1,4 +1,4 @@
-package ir.pnifox.desktop.ui.tabs
+﻿package ir.pnifox.desktop.ui.tabs
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -778,7 +778,7 @@ fun ScannerDesktopTab(
                         OutlinedButton(
                             onClick = {
                                 clipboard.setText(androidx.compose.ui.text.AnnotatedString(healthyIps.joinToString("\n")))
-                                holder.setBanner(dtr("Copied TXT IP list.", "لیست TXT کپی شد."))
+                                holder.setBanner(if (isFa) "لیست TXT کپی شد." else "Copied TXT IP list.")
                             },
                             shape = RoundedCornerShape(8.dp),
                         ) {
@@ -788,7 +788,7 @@ fun ScannerDesktopTab(
                             onClick = {
                                 val csv = ir.pnifox.core.vpn.JvmCdnScanner.exportResultsCsv(state.scanResults.take(50))
                                 clipboard.setText(androidx.compose.ui.text.AnnotatedString(csv))
-                                holder.setBanner(dtr("Copied CSV results.", "خروجی CSV کپی شد."))
+                                holder.setBanner(if (isFa) "خروجی CSV کپی شد." else "Copied CSV results.")
                             },
                             shape = RoundedCornerShape(8.dp),
                         ) {
@@ -1049,3 +1049,4 @@ fun SettingsDesktopTab(
         }
     }
 }
+

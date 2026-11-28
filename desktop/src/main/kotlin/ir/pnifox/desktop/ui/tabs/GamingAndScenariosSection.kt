@@ -1,4 +1,4 @@
-package ir.pnifox.desktop.ui.tabs
+﻿package ir.pnifox.desktop.ui.tabs
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -322,7 +322,7 @@ fun GamingDesktopTab(
                                         OutlinedButton(
                                             onClick = {
                                                 holder.updateGaming { it.copy(selectedDnsIp = r.resolver.ip) }
-                                                holder.setBanner(dtr("Applied ${r.resolver.ip} to Gaming DNS.", "DNS ${r.resolver.ip} اعمال شد."))
+                                                holder.setBanner(if (isFa) "DNS ${r.resolver.ip} اعمال شد." else "Applied ${r.resolver.ip} to Gaming DNS.")
                                             },
                                             shape = RoundedCornerShape(8.dp),
                                         ) {
@@ -493,3 +493,4 @@ fun ScenarioPresetsDesktopCard(
         )
     }
 }
+

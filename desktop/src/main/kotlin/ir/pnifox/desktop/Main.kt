@@ -106,13 +106,23 @@ fun main() = application {
         val stream = DesktopStateHolder::class.java.classLoader.getResourceAsStream("pnifox_logo.png")
         stream?.use { BitmapPainter(loadImageBitmap(it)) }
     }
+    val trayPainters = remember { buildTrayStatusPainters() }
+    val activeTrayIcon = when (state.tunnelState) {
+        is TunnelState.Connected -> trayPainters.connected ?: logoPainter
+        is TunnelState.Connecting -> trayPainters.connecting ?: logoPainter
+        is TunnelState.Disconnected, is TunnelState.Error -> trayPainters.disconnected ?: logoPainter
+    }
 
     val isTunnelActive = state.tunnelState is TunnelState.Connected || state.tunnelState is TunnelState.Connecting
 
-    if (logoPainter != null) {
+    if (activeTrayIcon != null) {
         Tray(
-            icon = logoPainter,
-            tooltip = "pnifox • ${if (isTunnelActive) "Active" else "Ready"}",
+            icon = activeTrayIcon,
+            tooltip = when (state.tunnelState) {
+                is TunnelState.Connected -> "pnifox • Connected ✓"
+                is TunnelState.Connecting -> "pnifox • Connecting..."
+                else -> "pnifox • Disconnected ✕"
+            },
             onAction = { windowVisible = true },
             menu = {
                 Item(
@@ -377,7 +387,13 @@ fun main() = application {
                                 DesktopTab.MHR -> MhrDesktopTab(state, holder)
                                 DesktopTab.DNS -> DnsDesktopTab(state, holder)
                                 DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
-                                DesktopTab.STATS -> DesktopCard {
+                                DesktopTab.STATS -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    ir.pnifox.desktop.ui.DesktopSpeedTestCard(
+                                        snap = state.speedTest,
+                                        onSelectMode = holder::selectSpeedTestMode,
+                                        onToggleRun = holder::startOrStopSpeedTest,
+                                    )
+                                    DesktopCard {
                                     Text(dtr("Session & Lifetime Traffic", "نمودار و آمار مصرف"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(10.dp))
                                     Text(dtr("Session Download: ", "دانلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionRxBytes))
@@ -385,6 +401,7 @@ fun main() = application {
                                     Spacer(Modifier.height(8.dp))
                                     Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
                                     Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                                    }
                                 }
                                 DesktopTab.SETTINGS -> SettingsDesktopTab(state, holder)
                             }
@@ -465,4 +482,57 @@ fun main() = application {
             }
         }
     }
+}
+
+
+private data class TrayStatusPainters(
+    val connecting: BitmapPainter?,
+    val connected: BitmapPainter?,
+    val disconnected: BitmapPainter?,
+)
+
+private fun buildTrayStatusPainters(): TrayStatusPainters {
+    val rawBytes = DesktopStateHolder::class.java.classLoader.getResourceAsStream("pnifox_logo.png")?.use { it.readBytes() }
+        ?: return TrayStatusPainters(null, null, null)
+    val baseImg = runCatching { javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(rawBytes)) }.getOrNull()
+        ?: return TrayStatusPainters(null, null, null)
+
+    fun renderVariant(badgeType: Int): BitmapPainter? = runCatching {
+        val sz = 64
+        val canvas = java.awt.image.BufferedImage(sz, sz, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = canvas.createGraphics()
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.drawImage(baseImg, 0, 0, sz, sz, null)
+        if (badgeType != 0) {
+            val bSize = 26
+            val bx = sz - bSize - 2
+            val by = sz - bSize - 2
+            g.color = java.awt.Color(15, 23, 42, 240)
+            g.fillOval(bx - 2, by - 2, bSize + 4, bSize + 4)
+            g.color = if (badgeType > 0) java.awt.Color(16, 185, 129) else java.awt.Color(239, 68, 68)
+            g.fillOval(bx, by, bSize, bSize)
+            g.color = java.awt.Color.WHITE
+            g.stroke = java.awt.BasicStroke(3.4f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND)
+            if (badgeType > 0) {
+                // Green checkmark
+                g.drawLine(bx + 6, by + 13, bx + 11, by + 18)
+                g.drawLine(bx + 11, by + 18, bx + 20, by + 8)
+            } else {
+                // Red X
+                g.drawLine(bx + 7, by + 7, bx + 19, by + 19)
+                g.drawLine(bx + 19, by + 7, bx + 7, by + 19)
+            }
+        }
+        g.dispose()
+        val out = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(canvas, "png", out)
+        BitmapPainter(loadImageBitmap(java.io.ByteArrayInputStream(out.toByteArray())))
+    }.getOrNull()
+
+    return TrayStatusPainters(
+        connecting = renderVariant(0),
+        connected = renderVariant(1),
+        disconnected = renderVariant(-1),
+    )
 }

@@ -142,6 +142,7 @@ fun AetherDesktopTab(
                             showTunSuggestion = showTunHint,
                             onEnableTunMode = { holder.enableTunAndReconnect(ActiveSectionEngine.AETHER) },
                             onDismissTunSuggestion = { holder.dismissTunSuggestion() },
+                            onRecoveryAction = holder::applyRecoveryAction,
                         )
                         Spacer(Modifier.height(8.dp))
                         val routeSummary = if (isAkamaiStandalone) {
@@ -271,7 +272,7 @@ fun AetherDesktopTab(
                                 it.copy(
                                     psiphonEnabled = true,
                                     psiphonMode = PsiphonChainMode.STANDALONE_CDN,
-                                    psiphonCdnSets = it.psiphonCdnSets.ifBlank { "psiphon-akamai" },
+                                    psiphonCdnSets = it.psiphonCdnSets,
                                     torEnabled = false,
                                 )
                             }
@@ -362,7 +363,7 @@ fun AetherDesktopTab(
                                 holder.updateApp { it.copy(activePreset = if (aether.psiphonEnabled) OneTapPreset.WARP_TO_PSIPHON else nextPreset) }
                                 holder.updateAether { it.copy(protocol = proto) }
                             },
-                            icon = Icons.Rounded.Router,
+                            optionIcon = { proto -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForProtocol(proto), size = 18.dp) },
                         )
                         if (aether.protocol == AetherProtocol.MASQUE ||
                             aether.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
@@ -370,12 +371,12 @@ fun AetherDesktopTab(
                         ) {
                             DesktopDropdownButton(
                                 label = dtr("Transport", "انتقال"),
-                                selectedText = MasqueTransport.HTTP2.label,
-                                options = listOf(MasqueTransport.HTTP2),
-                                selectedItem = MasqueTransport.HTTP2,
+                                selectedText = aether.masqueTransport.label,
+                                options = MasqueTransport.entries,
+                                selectedItem = aether.masqueTransport,
                                 optionLabel = { it.label },
                                 onSelect = { tr -> holder.updateAether { it.copy(masqueTransport = tr) } },
-                                icon = Icons.Rounded.SwapHoriz,
+                                optionIcon = { tr -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForTransport(tr), size = 18.dp) },
                             )
                         }
                         DesktopDropdownButton(
@@ -404,7 +405,14 @@ fun AetherDesktopTab(
                                     }
                                 }
                             },
-                            icon = Icons.Rounded.Hub,
+                            optionIcon = { ch ->
+                                val kind = when (ch) {
+                                    DesktopExitChainOption.DIRECT_WARP -> ir.pnifox.desktop.ui.BrandLogoKind.WARP_DIRECT
+                                    DesktopExitChainOption.CHAIN_PSIPHON, DesktopExitChainOption.REVERSE_PSIPHON -> ir.pnifox.desktop.ui.BrandLogoKind.PSIPHON
+                                    DesktopExitChainOption.CHAIN_TOR -> ir.pnifox.desktop.ui.BrandLogoKind.TOR
+                                }
+                                ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(kind, size = 18.dp)
+                            },
                         )
                         if (activeChain == DesktopExitChainOption.CHAIN_PSIPHON || activeChain == DesktopExitChainOption.REVERSE_PSIPHON) {
                             DesktopDropdownButton(
@@ -592,6 +600,7 @@ fun ServersDesktopTab(
                             showTunSuggestion = showTunHint,
                             onEnableTunMode = { holder.enableTunAndReconnect(ActiveSectionEngine.SERVER) },
                             onDismissTunSuggestion = { holder.dismissTunSuggestion() },
+                            onRecoveryAction = holder::applyRecoveryAction,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -631,7 +640,15 @@ fun ServersDesktopTab(
                     OutlinedButton(onClick = { holder.pingAllProfiles() }, enabled = !state.isTestingAllServers, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (state.isTestingAllServers) dtr("Probing...", "تست...") else dtr("Test All", "تست پینگ"), maxLines = 1)
+                        Text(if (state.isTestingAllServers) dtr("Probing...", "تست...") else dtr("Test All", "تست پینگ همه"), maxLines = 1)
+                    }
+                    OutlinedButton(onClick = { holder.importPublicFreeConfigs() }, enabled = !state.isSyncingSubs, shape = RoundedCornerShape(10.dp)) {
+                        Text(dtr("🌐 Free Servers", "🌐 سرورهای رایگان"), maxLines = 1)
+                    }
+                    OutlinedButton(onClick = { holder.deleteAllProfiles() }, enabled = persisted.profiles.isNotEmpty(), shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(dtr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error, maxLines = 1)
                     }
                 }
             }

@@ -265,9 +265,9 @@ fun DnsRoute(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = if (isFa) type.labelFa else type.labelEn,
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(

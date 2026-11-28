@@ -98,7 +98,7 @@ class AppUpdateChecker {
                     latestTag = tagName,
                     versionName = tagName.removePrefix("v").removePrefix("V"),
                     releaseName = obj["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { tagName },
-                    changelog = obj["body"]?.jsonPrimitive?.content.orEmpty(),
+                    changelog = sanitizeReleaseNotes(obj["body"]?.jsonPrimitive?.content.orEmpty()),
                     releaseUrl = obj["html_url"]?.jsonPrimitive?.content
                         .orEmpty()
                         .ifBlank { "https://github.com/$ownerRepo/releases/latest" },
@@ -115,5 +115,29 @@ class AppUpdateChecker {
 
     companion object {
         const val DEFAULT_REPO = "hiddenpni-maker/pni-vpn"
+    }
+
+    private fun sanitizeReleaseNotes(raw: String): String {
+        if (raw.isBlank()) return ""
+        val noHtml = raw
+            .replace(Regex("<br\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("</(p|div|h[1-6]|li|tr)>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("<[^>]+>"), "")
+        return noHtml
+            .lineSequence()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotBlank() &&
+                    !line.startsWith("---") &&
+                    !line.startsWith("|") &&
+                    !line.startsWith("<!--")
+            }
+            .map { line ->
+                line.replace(Regex("^#{1,6}\s*"), "")
+                    .replace("**", "")
+                    .replace("`", "")
+            }
+            .joinToString("\n")
+            .trim()
     }
 }

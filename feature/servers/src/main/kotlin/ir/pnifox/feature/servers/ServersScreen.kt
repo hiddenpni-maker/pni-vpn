@@ -94,6 +94,7 @@ fun ServersRoute(
     val clipboard = LocalClipboardManager.current
     var showImportDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
@@ -300,6 +301,34 @@ fun ServersRoute(
                         }
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::importPublicFreeConfigs,
+                        enabled = !state.isRefreshingSubs,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = if (state.isRefreshingSubs) tr("Fetching...", "در حال دریافت...") else tr("🌐 Free Public Servers", "🌐 دریافت سرورهای رایگان عمومی"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { confirmDeleteAll = true },
+                        enabled = state.profiles.isNotEmpty(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
             }
 
             if (!state.statusMessage.isNullOrBlank()) {
@@ -417,6 +446,22 @@ fun ServersRoute(
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) { Text(tr("Cancel", "انصراف")) }
+            },
+        )
+    }
+
+    if (confirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            title = { Text(tr("Delete all servers?", "حذف همه سرورها؟")) },
+            text = { Text(tr("All ${state.profiles.size} imported server profiles will be permanently removed.", "تمام ${state.profiles.size} سرور موجود در لیست به صورت همزمان حذف خواهند شد.")) },
+            confirmButton = {
+                Button(onClick = { viewModel.deleteAllProfiles(); confirmDeleteAll = false }) {
+                    Text(tr("Delete All", "حذف همه"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteAll = false }) { Text(tr("Cancel", "انصراف")) }
             },
         )
     }

@@ -339,6 +339,7 @@ fun DesktopFoxMascot(
     showTunSuggestion: Boolean = false,
     onEnableTunMode: (() -> Unit)? = null,
     onDismissTunSuggestion: (() -> Unit)? = null,
+    onRecoveryAction: ((ir.pnifox.core.model.RecoveryAction) -> Unit)? = null,
 ) {
     val isConnecting = tunnelState is TunnelState.Connecting && tunnelState.section == section
     val isConnected = tunnelState is TunnelState.Connected && tunnelState.section == section
@@ -432,7 +433,13 @@ fun DesktopFoxMascot(
                 )
                 val sub = when {
                     isConnecting -> (tunnelState as TunnelState.Connecting).let { dtr(it.stageLabelEn, it.stageLabelFa) }
-                    isConnected -> (tunnelState as TunnelState.Connected).activeEndpoint
+                    isConnected -> (tunnelState as TunnelState.Connected).let { c ->
+                        if (c.exitIp.isNotBlank()) {
+                            "${ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(c.exitIp, c.exitLocation)} • ${c.activeEndpoint}"
+                        } else {
+                            c.activeEndpoint
+                        }
+                    }
                     errState != null -> dtr(errState.error.reasonEn, errState.error.reasonFa)
                     else -> dtr("Tap power to start tunnel", "برای شروع دکمه اتصال را بزنید")
                 }
@@ -488,6 +495,41 @@ fun DesktopFoxMascot(
                     }
                 }
             }
+        } else if (errState != null && !isPermissionDenied && errState.error.suggestions.isNotEmpty() && onRecoveryAction != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = dtr("Quick Recovery Actions:", "پیشنهاد فوری برای رفع مشکل:"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        errState.error.suggestions.forEach { action ->
+                            FilledTonalButton(
+                                onClick = { onRecoveryAction(action) },
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(
+                                    text = if (LocalDesktopLanguage.current == AppLanguage.PERSIAN) action.labelFa else action.labelEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         } else if (isConnected && showTunSuggestion) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -534,6 +576,7 @@ fun <T> DesktopDropdownButton(
     onSelect: (T) -> Unit,
     selectedItem: T? = null,
     icon: ImageVector? = null,
+    optionIcon: (@Composable (T) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -549,7 +592,9 @@ fun <T> DesktopDropdownButton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (icon != null) {
+                if (optionIcon != null && selectedItem != null) {
+                    optionIcon(selectedItem)
+                } else if (icon != null) {
                     Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 Text(
@@ -573,6 +618,9 @@ fun <T> DesktopDropdownButton(
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (optionIcon != null) {
+                                optionIcon(item)
+                            }
                             Text(
                                 text = optionLabel(item),
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -688,7 +736,7 @@ fun DesktopTelemetryBar(
                 Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(dtr("Real Delay (HTTP 204)", "پینگ واقعی (204)"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(dtr("Network Latency", "تأخیر شبکه (Latency)"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val valStr = when {
                         isTestingPing -> dtr("Testing...", "در حال تست...")
                         isConnected && pingMs != null && pingMs > 0 -> "$pingMs ms"
@@ -716,7 +764,7 @@ fun DesktopTelemetryBar(
             ) {
                 if (exitIp.isNotBlank()) {
                     Text(
-                        text = dtr("Connected IP: ", "آی‌پی اتصال: ") + if (exitLocation.isNotBlank()) "$exitIp ($exitLocation)" else exitIp,
+                        text = dtr("Connected IP: ", "آی‌پی اتصال: ") + ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(exitIp, exitLocation),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF10B981),

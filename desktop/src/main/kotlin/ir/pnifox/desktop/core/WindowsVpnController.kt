@@ -271,6 +271,8 @@ class WindowsVpnController(
                 val bypassIps = mutableListOf<String>()
                 var activeEndpointLabel = ""
                 var lastLogLine = ""
+                var discoveredExitIp = ""
+                var discoveredExitLoc = ""
 
                 val err: ConnectionError? = when (section) {
                     ActiveSectionEngine.AETHER -> {
@@ -298,6 +300,10 @@ class WindowsVpnController(
                                     )
                                 }
                                 logs.append("AETHER", LogLevel.INFO, "Cached fastest endpoint $ip:$port for fast next connect")
+                            },
+                            onExitInfo = { exIp, exLoc ->
+                                discoveredExitIp = exIp
+                                discoveredExitLoc = exLoc
                             },
                             onLastLine = { lastLogLine = it },
                         )
@@ -499,6 +505,8 @@ class WindowsVpnController(
                     resolvedIp = bypassIps.firstOrNull().orEmpty(),
                     pingMs = profile?.lastPingMs,
                     connectedAtEpochMs = System.currentTimeMillis(),
+                    exitIp = discoveredExitIp,
+                    exitLocation = discoveredExitLoc,
                     activeDnsSummary = activeDnsLabel,
                     networkChangeSummary = netSummary,
                 )
@@ -530,6 +538,8 @@ class WindowsVpnController(
         onStage: (String, String) -> Unit,
         onDiscovered: (String, Int) -> Unit,
         onLastLine: (String) -> Unit,
+        onExitInfo: (String, String) -> Unit = { _, _ -> },
+        forceFreshScan: Boolean = false,
     ): ConnectionError? {
         val bin = coreLocator.binaryFile("aether.exe")
         if (!bin.exists()) {
@@ -569,6 +579,8 @@ class WindowsVpnController(
         } else {
             innerAether
         }
+        val hasCachedIp = effectiveAether.endpointIp.isNotBlank() || effectiveAether.lastScannedEndpointIp.isNotBlank()
+        val usingCachedAttempt = !forceFreshScan && hasCachedIp && !psiphonStandalone
         val args = argBuilder.buildRunArgs(
             appSettings = innerApp,
             aether = effectiveAether,
@@ -577,6 +589,7 @@ class WindowsVpnController(
             psiphonServersDatPath = null,
             routesFile = routesFile,
             exposeLocalHttpProxy = false,
+            forceFreshScan = forceFreshScan,
         )
 
         val cmd = listOf(bin.absolutePath) + args
@@ -594,10 +607,31 @@ class WindowsVpnController(
 
         val secondaryTunnelReady = AtomicBoolean(!(usesPsiphon || usesTor))
         val detectedExitLocation = AtomicBoolean(false)
+        val cachedFailedEarly = AtomicBoolean(false)
+        var latestLine = ""
 
         val peerPattern = Regex("""(\d{1,3}(?:\.\d{1,3}){3}):(\d+)""")
+        val exitPattern = Regex(
+            """(?:psiphon through the tunnel exit|tor through the tunnel exit|masque exit|tunnel exit):\s*([0-9a-fA-F:.]+),\s*([^,\n]+)""",
+            RegexOption.IGNORE_CASE,
+        )
         pumpProcessOutput("AETHER", proc) { line ->
+            latestLine = line
             onLastLine(line)
+            if (usingCachedAttempt && (
+                    line.contains("tunnel startup timed out", ignoreCase = true) ||
+                        line.contains("data-plane validation timed out", ignoreCase = true)
+                    )
+            ) {
+                cachedFailedEarly.set(true)
+            }
+            exitPattern.find(line)?.let { m ->
+                val exIp = m.groupValues[1].trim()
+                val exLoc = m.groupValues[2].trim()
+                if (exIp.isNotBlank()) {
+                    onExitInfo(exIp, exLoc)
+                }
+            }
             if (!psiphonStandalone && (line.contains("registering", ignoreCase = true) || line.contains("no warp identity", ignoreCase = true))) {
                 onStage("Registering WARP identity...", "در حال ثبت هویت WARP...")
             } else if (!psiphonStandalone && line.contains("scanning", ignoreCase = true)) {
@@ -645,36 +679,64 @@ class WindowsVpnController(
             }
         }
 
-        val bindErr = awaitSocksReady("AETHER", proc, coreSocksPort, timeoutMs = 90_000L)
-        if (bindErr != null) return bindErr
-
-        if ((usesPsiphon || usesTor) && !secondaryTunnelReady.get()) {
-            val subName = if (usesPsiphon) "Psiphon" else "Tor"
-            onStage("Waiting for $subName exit tunnel...", "در انتظار آماده شدن خروجی $subName...")
-            val subDeadline = System.currentTimeMillis() + 45_000L
-            while (System.currentTimeMillis() < subDeadline && proc.isAlive) {
-                if (secondaryTunnelReady.get() || detectedExitLocation.get()) break
-                delay(400L)
-            }
-            if (!proc.isAlive) {
-                return ConnectionError.ProcessExited(proc.exitValue(), "$subName exited unexpectedly before establishing tunnel.")
-            }
-            if (!secondaryTunnelReady.get()) {
-                val probeOk = withContext(Dispatchers.IO) {
-                    RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", coreSocksPort, timeoutMs = 6000) != null
+        val bindTimeout = if (usingCachedAttempt) 26_000L else 90_000L
+        val bindErr = awaitSocksReady("AETHER", proc, coreSocksPort, timeoutMs = bindTimeout)
+        val effectiveErr: ConnectionError? = when {
+            cachedFailedEarly.get() -> ConnectionError.HandshakeTimeout("Cached endpoint failed validation early. $latestLine")
+            bindErr != null -> bindErr
+            (usesPsiphon || usesTor) && !secondaryTunnelReady.get() -> {
+                val subName = if (usesPsiphon) "Psiphon" else "Tor"
+                onStage("Waiting for $subName exit tunnel...", "در انتظار آماده شدن خروجی $subName...")
+                val subDeadline = System.currentTimeMillis() + if (usingCachedAttempt) 22_000L else 45_000L
+                while (System.currentTimeMillis() < subDeadline && proc.isAlive) {
+                    if (secondaryTunnelReady.get() || detectedExitLocation.get() || cachedFailedEarly.get()) break
+                    delay(400L)
                 }
-                if (!probeOk) {
-                    return ConnectionError.HandshakeTimeout(
-                        if (usesPsiphon) {
-                            "Psiphon did not finish connecting inside WARP within 45s. Try Psiphon Mode = 'CDN (Meek)' or Country = 'AUTO'."
-                        } else {
-                            "Tor did not bootstrap within 45s. Enable bridges or reset cache."
-                        },
-                    )
-                }
+                if (!proc.isAlive) {
+                    ConnectionError.ProcessExited(proc.exitValue(), latestLine.ifBlank { "$subName exited unexpectedly before establishing tunnel." })
+                } else if (!secondaryTunnelReady.get()) {
+                    val probeOk = withContext(Dispatchers.IO) {
+                        RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", coreSocksPort, timeoutMs = 6000) != null
+                    }
+                    if (!probeOk) {
+                        ConnectionError.HandshakeTimeout(
+                            if (usesPsiphon) {
+                                "Psiphon did not finish connecting inside WARP. $latestLine"
+                            } else {
+                                "Tor did not bootstrap in time. $latestLine"
+                            },
+                        )
+                    } else null
+                } else null
             }
+            else -> null
         }
-        return null
+
+        if (effectiveErr != null && usingCachedAttempt) {
+            onStage("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
+            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast on Windows; retrying with fresh scan...")
+            runCatching { proc.destroyForcibly() }
+            return startAether(
+                app = app,
+                aether = aether,
+                coreSocksPort = coreSocksPort,
+                onStage = onStage,
+                onDiscovered = onDiscovered,
+                onLastLine = onLastLine,
+                onExitInfo = onExitInfo,
+                forceFreshScan = true,
+            )
+        }
+
+        return effectiveErr?.let {
+            ir.pnifox.core.vpn.ConnectionErrorAdvisor.diagnose(
+                rawError = it,
+                lastLogLine = latestLine,
+                usePsiphon = usesPsiphon,
+                isAkamaiCdn = psiphonStandalone,
+                isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+            )
+        }
     }
 
     private suspend fun startCustomServer(
@@ -1280,14 +1342,18 @@ class WindowsVpnController(
                     return@launch
                 }
 
-                // Periodic light check (~24s) to recover seamlessly from silent ISP drop while adapter stays up
+                // Periodic light check (~60s) only when idle; never interrupt active downloads/streams
                 probeTickCounter++
-                if (probeTickCounter >= 6 && state is TunnelState.Connected) {
+                if (probeTickCounter >= 15 && state is TunnelState.Connected) {
                     probeTickCounter = 0
+                    if (_rxSpeedBps.value > 512L || _txSpeedBps.value > 512L) {
+                        consecutiveProbesFailed = 0
+                        continue
+                    }
                     val ms = refreshActiveRealDelay()
                     if (ms == null) {
                         consecutiveProbesFailed++
-                        if (consecutiveProbesFailed >= 2) {
+                        if (consecutiveProbesFailed >= 4) {
                             logs.append("Watchdog", LogLevel.WARN, "Tunnel stalled across consecutive checks while internet is UP — refreshing connection...")
                             if (section == ActiveSectionEngine.AETHER) {
                                 store.updateAetherSettings { it.copy(scanForEndpoint = true, endpointIp = "") }

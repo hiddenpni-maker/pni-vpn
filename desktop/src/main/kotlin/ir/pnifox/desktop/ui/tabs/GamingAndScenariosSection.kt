@@ -297,6 +297,47 @@ fun GamingDesktopTab(
                     ) {
                         Text(if (state.isProbingGames) dtr("Testing Games...", "در حال تست بازی‌ها...") else dtr("Test Game Servers", "تست پینگ بازی‌ها"), maxLines = 1)
                     }
+                    Button(
+                        onClick = { holder.verifyActiveGamingDns() },
+                        enabled = !state.isVerifyingActiveDns,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            if (state.isVerifyingActiveDns) dtr("Checking Active DNS...", "در حال تست DNS فعلی...") else dtr("Verify DNS After Connect", "تست DNS پس از اتصال"),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                state.activeDnsReport?.let { rep ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (rep.isEffective) Color(0xFF10B981).copy(alpha = 0.14f) else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFa) rep.summaryFa else rep.summaryEn,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (rep.isEffective) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                            )
+                            rep.items.forEach { itx ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${itx.serviceName} (${itx.resolvedIp.ifBlank { "—" }})", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = when {
+                                            itx.isHijacked -> dtr("Hijacked!", "جعل DNS!")
+                                            itx.isReachable -> "✅ ${itx.latencyMs}ms"
+                                            else -> dtr("Unreachable", "غیرقابل دسترس")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (itx.isHijacked) MaterialTheme.colorScheme.error else if (itx.isReachable) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 if (state.dnsSpyResults.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -493,4 +534,3 @@ fun ScenarioPresetsDesktopCard(
         )
     }
 }
-

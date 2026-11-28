@@ -45,6 +45,8 @@ data class GamingUiState(
     val dnsSpyResults: List<DnsSpyProbeResult> = emptyList(),
     val isProbingGames: Boolean = false,
     val gameCatalogResults: List<GameLivePingResult> = emptyList(),
+    val isVerifyingActiveDns: Boolean = false,
+    val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
     val rxSpeedBps: Long = 0L,
     val txSpeedBps: Long = 0L,
     val sessionRxBytes: Long = 0L,
@@ -60,6 +62,8 @@ private data class GamingRuntimeFlags(
     val dnsSpyResults: List<DnsSpyProbeResult> = emptyList(),
     val isProbingGames: Boolean = false,
     val gameCatalogResults: List<GameLivePingResult> = emptyList(),
+    val isVerifyingActiveDns: Boolean = false,
+    val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
 )
 
 private data class GamingTrafficTuple(
@@ -120,6 +124,8 @@ class GamingViewModel @Inject constructor(
             dnsSpyResults = rt.dnsSpyResults,
             isProbingGames = rt.isProbingGames,
             gameCatalogResults = rt.gameCatalogResults,
+            isVerifyingActiveDns = rt.isVerifyingActiveDns,
+            activeDnsReport = rt.activeDnsReport,
             rxSpeedBps = tr.rxSpeedBps,
             txSpeedBps = tr.txSpeedBps,
             sessionRxBytes = tr.sessionRxBytes,
@@ -223,6 +229,15 @@ class GamingViewModel @Inject constructor(
             rtFlags.value = rtFlags.value.copy(isProbingGames = true)
             val res = WhiteGameOptimizer.probeGameCatalog()
             rtFlags.value = rtFlags.value.copy(isProbingGames = false, gameCatalogResults = res)
+        }
+    }
+
+    fun verifyActiveGamingDns() {
+        if (rtFlags.value.isVerifyingActiveDns) return
+        viewModelScope.launch {
+            rtFlags.value = rtFlags.value.copy(isVerifyingActiveDns = true)
+            val report = WhiteGameOptimizer.verifyActiveGamingDns()
+            rtFlags.value = rtFlags.value.copy(isVerifyingActiveDns = false, activeDnsReport = report)
         }
     }
 

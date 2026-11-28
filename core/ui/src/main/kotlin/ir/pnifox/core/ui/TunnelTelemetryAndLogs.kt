@@ -98,17 +98,17 @@ fun TunnelTelemetryRow(
             isTestingPing -> tr("Testing...", "تست...")
             isConnectedForSection && pingMs != null && pingMs > 0 -> "$pingMs ms"
             isConnectedForSection && pingMs != null && pingMs < 0 -> tr("Timeout", "تایم‌اوت")
-            isConnectedForSection -> tr("Test Ping", "تست پینگ")
+            isConnectedForSection -> tr("Tap to Test", "لمس برای تست")
             pingMs != null && pingMs > 0 -> "$pingMs ms"
-            else -> ":10820"
+            else -> "—"
         }
         val pingSub = if (isConnectedForSection) {
-            tr("Real Delay · Tap", "پینگ واقعی · لمس")
+            tr("HTTP Latency · Tap", "تأخیر HTTP · لمس")
         } else {
             modeLabel
         }
         TelemetryMetricTile(
-            title = tr("Real Ping", "پینگ واقعی"),
+            title = tr("Latency", "تأخیر شبکه"),
             value = pingValue,
             sub = pingSub,
             icon = Icons.Rounded.Speed,
@@ -130,7 +130,7 @@ fun TunnelTelemetryRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = if (exitLocation.isNotBlank()) "$exitIp ($exitLocation)" else exitIp,
+                        text = ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(exitIp, exitLocation),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF10B981),

@@ -121,7 +121,7 @@ private enum class HomeExitChainOption(
     DIRECT_WARP("WARP Direct (Fast)", "مستقیم WARP (سریع)"),
     CHAIN_PSIPHON("+ Psiphon Exit", "+ زنجیره سایفون"),
     REVERSE_PSIPHON("Psiphon -> WARP", "سایفون به WARP"),
-    CHAIN_TOR("+ Tor Exit", "+ زنجیره Tor"),
+    CHAIN_TOR("+ Tor Network", "+ شبکه تور (Tor)"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -469,7 +469,8 @@ fun HomeRoute(
                                 viewModel.updateApp { it.copy(activePreset = OneTapPreset.WARP_TO_PSIPHON, exitNode = ExitNode.PSIPHON) }
                                 viewModel.updateAether { it.copy(protocol = AetherProtocol.MASQUE, masqueTransport = MasqueTransport.HTTP2, psiphonEnabled = true, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON, torEnabled = false) }
                             },
-                            label = { Text(tr("Unblock (MASQUE + Psiphon)", "رفع فیلتر (MASQUE + سایفون)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.BrandLogoKind.MASQUE, size = 18.dp) },
+                            label = { Text(tr("Unblock", "رفع فیلتر"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
@@ -480,12 +481,12 @@ fun HomeRoute(
                                     it.copy(
                                         psiphonEnabled = true,
                                         psiphonMode = PsiphonChainMode.STANDALONE_CDN,
-                                        psiphonCdnSets = it.psiphonCdnSets.ifBlank { "psiphon-akamai" },
                                         torEnabled = false,
                                     )
                                 }
                             },
-                            label = { Text(tr("Akamai CDN", "اکامای CDN"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.BrandLogoKind.AKAMAI_CDN, size = 18.dp) },
+                            label = { Text(tr("Akamai / CDN", "اکامای / CDN"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -561,7 +562,7 @@ fun HomeRoute(
                                 selectedItem = state.aetherSettings.protocol,
                                 optionLabel = { it.label },
                                 onSelect = { proto -> viewModel.updateAether { it.copy(protocol = proto) } },
-                                icon = Icons.Rounded.Router,
+                                optionIcon = { proto -> ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.logoForProtocol(proto), size = 18.dp) },
                                 modifier = Modifier.weight(1f),
                             )
                             if (state.aetherSettings.protocol == AetherProtocol.MASQUE ||
@@ -570,12 +571,12 @@ fun HomeRoute(
                             ) {
                                 PnifoxDropdownField(
                                     label = tr("Transport", "انتقال"),
-                                    selectedText = MasqueTransport.HTTP2.label,
-                                    options = listOf(MasqueTransport.HTTP2),
-                                    selectedItem = MasqueTransport.HTTP2,
+                                    selectedText = state.aetherSettings.masqueTransport.label,
+                                    options = MasqueTransport.entries,
+                                    selectedItem = state.aetherSettings.masqueTransport,
                                     optionLabel = { it.label },
                                     onSelect = { tr -> viewModel.updateAether { it.copy(masqueTransport = tr) } },
-                                    icon = Icons.Rounded.SwapHoriz,
+                                    optionIcon = { tr -> ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.logoForTransport(tr), size = 18.dp) },
                                     modifier = Modifier.weight(0.9f),
                                 )
                             }
@@ -611,7 +612,14 @@ fun HomeRoute(
                                         }
                                     }
                                 },
-                                icon = Icons.Rounded.Hub,
+                                optionIcon = { ch ->
+                                    val kind = when (ch) {
+                                        HomeExitChainOption.DIRECT_WARP -> ir.pnifox.core.ui.BrandLogoKind.WARP_DIRECT
+                                        HomeExitChainOption.CHAIN_PSIPHON, HomeExitChainOption.REVERSE_PSIPHON -> ir.pnifox.core.ui.BrandLogoKind.PSIPHON
+                                        HomeExitChainOption.CHAIN_TOR -> ir.pnifox.core.ui.BrandLogoKind.TOR
+                                    }
+                                    ir.pnifox.core.ui.AnimatedProtocolBrandLogo(kind, size = 18.dp)
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             if (activeChain == HomeExitChainOption.CHAIN_PSIPHON || activeChain == HomeExitChainOption.REVERSE_PSIPHON) {

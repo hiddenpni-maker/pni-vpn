@@ -354,11 +354,13 @@ class NativeProcessManager @Inject constructor(
             useTor -> listOf("[+] tor is ready")
             else -> listOf("[+] socks5 server listening on")
         }
+        val isAkamaiCdn = appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN || effectiveAether.psiphonMode.isStandalone
         val hasCachedIp = effectiveAether.endpointIp.isNotBlank() || effectiveAether.lastScannedEndpointIp.isNotBlank()
+        val usingCachedAttempt = !forceFreshScan && hasCachedIp && !isAkamaiCdn
         val timeoutMs = when {
+            usingCachedAttempt -> 26_000L // Fail-fast on stale cached IP instead of waiting 120s
             usePsiphon || useTor -> 120_000L
-            forceFreshScan || !hasCachedIp -> 120_000L
-            else -> 45_000L
+            else -> 120_000L
         }
 
         val args = argBuilder.buildRunArgs(
@@ -371,6 +373,7 @@ class NativeProcessManager @Inject constructor(
             forceFreshScan = forceFreshScan,
         )
 
+        var lastObservedLine = ""
         val firstErr = launchAndAwaitCoreReady(
             tag = "AETHER",
             command = listOf(exe.absolutePath) + args,
@@ -378,9 +381,11 @@ class NativeProcessManager @Inject constructor(
             timeoutMs = timeoutMs,
             readyMarkers = readyMarkers,
             verifySocksReply = true,
+            abortOnCachedFailure = usingCachedAttempt,
             onStageUpdate = onStageUpdate,
             onEndpointDiscovered = onEndpointDiscovered,
             onExitInfoDiscovered = onExitInfoDiscovered,
+            onLastLineObserved = { lastObservedLine = it },
         )
 
         // Auto-recover from Psiphon BoltDB lock / datastore timeout by clearing stale cache & retrying once
@@ -394,23 +399,33 @@ class NativeProcessManager @Inject constructor(
             killOrphanedProcesses("libpsiphon.so")
             runCatching { File(aetherWorkDir, "psiphon-cache").deleteRecursively() }
             delay(400L)
-            return@withContext launchAndAwaitCoreReady(
+            val retryErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
                 command = listOf(exe.absolutePath) + args,
                 socksPort = aether.localSocksPort,
-                timeoutMs = timeoutMs,
+                timeoutMs = 120_000L,
                 readyMarkers = readyMarkers,
                 verifySocksReply = true,
                 onStageUpdate = onStageUpdate,
                 onEndpointDiscovered = onEndpointDiscovered,
                 onExitInfoDiscovered = onExitInfoDiscovered,
+                onLastLineObserved = { lastObservedLine = it },
             )
+            return@withContext retryErr?.let {
+                ConnectionErrorAdvisor.diagnose(
+                    rawError = it,
+                    lastLogLine = lastObservedLine,
+                    usePsiphon = usePsiphon,
+                    isAkamaiCdn = isAkamaiCdn,
+                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+                )
+            }
         }
 
-        // Auto-fallback to fresh scan if a cached endpoint timed out
-        if (firstErr is ConnectionError.HandshakeTimeout && !forceFreshScan && hasCachedIp && !aether.psiphonMode.isStandalone) {
-            onStageUpdate("Cached IP timed out — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره آی‌پی جدید اسکن می‌کنه... 🔍")
-            logs.append("AETHER", LogLevel.WARN, "Cached endpoint timed out; retrying with fresh scan...")
+        // Auto-fallback to fresh scan if a cached endpoint timed out or failed validation
+        if (firstErr != null && usingCachedAttempt && (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)) {
+            onStageUpdate("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
+            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; retrying with fresh scan...")
             stopAll()
             val freshArgs = argBuilder.buildRunArgs(
                 appSettings = appSettings,
@@ -421,7 +436,7 @@ class NativeProcessManager @Inject constructor(
                 routesFile = routesFile,
                 forceFreshScan = true,
             )
-            return@withContext launchAndAwaitCoreReady(
+            val freshErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
                 command = listOf(exe.absolutePath) + freshArgs,
                 socksPort = aether.localSocksPort,
@@ -431,10 +446,28 @@ class NativeProcessManager @Inject constructor(
                 onStageUpdate = onStageUpdate,
                 onEndpointDiscovered = onEndpointDiscovered,
                 onExitInfoDiscovered = onExitInfoDiscovered,
+                onLastLineObserved = { lastObservedLine = it },
             )
+            return@withContext freshErr?.let {
+                ConnectionErrorAdvisor.diagnose(
+                    rawError = it,
+                    lastLogLine = lastObservedLine,
+                    usePsiphon = usePsiphon,
+                    isAkamaiCdn = isAkamaiCdn,
+                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+                )
+            }
         }
 
-        firstErr
+        firstErr?.let {
+            ConnectionErrorAdvisor.diagnose(
+                rawError = it,
+                lastLogLine = lastObservedLine,
+                usePsiphon = usePsiphon,
+                isAkamaiCdn = isAkamaiCdn,
+                isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+            )
+        }
     }
 
     suspend fun startDnsChangerDaemon(
@@ -780,9 +813,11 @@ class NativeProcessManager @Inject constructor(
         readyMarkers: List<String> = emptyList(),
         verifySocksReply: Boolean = true,
         socksReplyReadTimeoutMs: Int = 1500,
+        abortOnCachedFailure: Boolean = false,
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
         onEndpointDiscovered: (ip: String, port: Int) -> Unit = { _, _ -> },
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
+        onLastLineObserved: (String) -> Unit = {},
     ): ConnectionError? = withContext(Dispatchers.IO) {
         logs.append(tag, LogLevel.INFO, "Launching: ${command.first().substringAfterLast('/')} ${command.drop(1).joinToString(" ")}")
         val proc = runCatching {
@@ -799,17 +834,26 @@ class NativeProcessManager @Inject constructor(
         activeProcess = proc
         val lastLineRef = AtomicReference("")
         val markerSeenRef = AtomicBoolean(readyMarkers.isEmpty())
+        val earlyAbortRef = AtomicBoolean(false)
         val endpointRegex = Regex(
             """(?:selected (?:MASQUE gateway|WireGuard endpoint)|best (?:gateway|endpoint)|using cloudflare edge)\s+(\[?[0-9a-fA-F:.]+\]?):(\d+)""",
             RegexOption.IGNORE_CASE,
         )
         val exitRegex = Regex(
-            """masque exit:\s*([0-9a-fA-F:.]+),\s*([^,\n]+)""",
+            """(?:psiphon through the tunnel exit|tor through the tunnel exit|masque exit|tunnel exit):\s*([0-9a-fA-F:.]+),\s*([^,\n]+)""",
             RegexOption.IGNORE_CASE,
         )
         val lastReportedEndpoint = AtomicReference("")
 
         outputPumpJob = pumpProcessOutput(tag, proc, lastLineRef) { line ->
+            onLastLineObserved(line)
+            if (abortOnCachedFailure && (
+                    line.contains("tunnel startup timed out", ignoreCase = true) ||
+                        line.contains("data-plane validation timed out", ignoreCase = true)
+                    )
+            ) {
+                earlyAbortRef.set(true)
+            }
             endpointRegex.find(line)?.let { m ->
                 val ip = m.groupValues[1].trim('[', ']')
                 val port = m.groupValues[2].toIntOrNull()
@@ -843,6 +887,7 @@ class NativeProcessManager @Inject constructor(
             socksReplyReadTimeoutMs = socksReplyReadTimeoutMs,
             lastLineProvider = { lastLineRef.get() },
             extraReadyCheck = { markerSeenRef.get() },
+            earlyAbortCheck = { earlyAbortRef.get() },
         )
     }
 
@@ -856,11 +901,18 @@ class NativeProcessManager @Inject constructor(
         socksReplyReadTimeoutMs: Int = 1500,
         lastLineProvider: () -> String = { "" },
         extraReadyCheck: () -> Boolean = { true },
+        earlyAbortCheck: () -> Boolean = { false },
     ): ConnectionError? {
         val deadline = System.currentTimeMillis() + timeoutMs
         var lastMismatchError: ConnectionError? = null
         try {
             while (System.currentTimeMillis() < deadline && currentCoroutineContext().isActive) {
+                if (earlyAbortCheck()) {
+                    stopAll()
+                    return ConnectionError.HandshakeTimeout(
+                        reasonEn = "$tag cached endpoint failed validation early. ${lastLineProvider()}".trim(),
+                    )
+                }
                 if (proc != null && !isProcessAlive(proc)) {
                     val exit = runCatching { proc.exitValue() }.getOrDefault(-1)
                     return ConnectionError.ProcessExited(exit, lastLineProvider().ifBlank { "Exited prematurely" })

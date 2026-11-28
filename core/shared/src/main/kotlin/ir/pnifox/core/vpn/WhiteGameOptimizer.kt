@@ -55,6 +55,24 @@ data class GameLivePingResult(
     val isGoodForGaming: Boolean,
 )
 
+data class ActiveGamingDnsCheckItem(
+    val serviceName: String,
+    val host: String,
+    val resolvedIp: String,
+    val latencyMs: Int?,
+    val isHijacked: Boolean,
+    val isReachable: Boolean,
+)
+
+data class ActiveGamingDnsReport(
+    val items: List<ActiveGamingDnsCheckItem>,
+    val cleanCount: Int,
+    val hijackedCount: Int,
+    val summaryEn: String,
+    val summaryFa: String,
+    val isEffective: Boolean,
+)
+
 /**
  * Multi-resolver DNS Spy & Hijacking Guard + Game Publisher Live TLS Latency Catalog:
  * - 35+ Gaming, Anti-Sanction, Global, and Encrypted DoH resolvers
@@ -247,6 +265,62 @@ object WhiteGameOptimizer {
                 }
             }.awaitAll()
         }
+    }
+
+    /**
+     * Real post-connection verification: tests whether the currently active network/VPN DNS
+     * cleanly resolves and reaches major sanctioned gaming services without ISP sinkhole hijacking.
+     */
+    suspend fun verifyActiveGamingDns(
+        timeoutMs: Int = 3200,
+    ): ActiveGamingDnsReport = withContext(Dispatchers.IO) {
+        val targets = listOf(
+            "Steam" to "store.steampowered.com",
+            "Riot / Valorant" to "auth.riotgames.com",
+            "Epic / Fortnite" to "www.epicgames.com",
+            "EA Sports / Apex" to "www.ea.com",
+            "Supercell" to "supercell.com",
+        )
+        val items = coroutineScope {
+            targets.map { (name, host) ->
+                async {
+                    val resolvedIp = runCatching { InetAddress.getByName(host).hostAddress.orEmpty() }.getOrDefault("")
+                    val hijacked = resolvedIp.isNotBlank() && sinkholePrefixes.any { resolvedIp.startsWith(it) }
+                    val ms = if (!hijacked && resolvedIp.isNotBlank()) {
+                        measureTlsDelayMs(host, 443, timeoutMs)
+                    } else null
+                    ActiveGamingDnsCheckItem(
+                        serviceName = name,
+                        host = host,
+                        resolvedIp = resolvedIp,
+                        latencyMs = ms,
+                        isHijacked = hijacked,
+                        isReachable = !hijacked && ms != null,
+                    )
+                }
+            }.awaitAll()
+        }
+        val cleanCount = items.count { it.isReachable }
+        val hijackedCount = items.count { it.isHijacked }
+        val effective = cleanCount >= 3 && hijackedCount == 0
+        val summaryEn = when {
+            effective -> "Active DNS is clean & working! $cleanCount/${items.size} game services reachable with 0 hijacks."
+            hijackedCount > 0 -> "ISP DNS hijacking detected on $hijackedCount service(s) (10.10.34.x). Switch Gaming DNS or connect VPN."
+            else -> "Only $cleanCount/${items.size} game services responded. Try another Gaming DNS or MASQUE UDP."
+        }
+        val summaryFa = when {
+            effective -> "✅ وضعیت عالی! DNS فعلی کار می‌کند: $cleanCount از ${items.size} سرویس گیم بدون جعل و تحریم در دسترس هستند."
+            hijackedCount > 0 -> "⚠️ جعل DNS اپراتور روی $hijackedCount سرویس شناسایی شد (10.10.34.x). DNS گیم را عوض کنید یا اتصال را روشن کنید."
+            else -> "⚠️ فقط $cleanCount از ${items.size} سرویس گیم پاسخ داد. DNS دیگری انتخاب کنید یا حالت MASQUE را بزنید."
+        }
+        ActiveGamingDnsReport(
+            items = items,
+            cleanCount = cleanCount,
+            hijackedCount = hijackedCount,
+            summaryEn = summaryEn,
+            summaryFa = summaryFa,
+            isEffective = effective,
+        )
     }
 
     private fun measureTlsDelayMs(host: String, port: Int, timeoutMs: Int): Int? = runCatching {

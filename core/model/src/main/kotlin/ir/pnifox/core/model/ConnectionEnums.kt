@@ -31,9 +31,9 @@ enum class TransportMode(val labelEn: String, val labelFa: String) {
 
 @Serializable
 enum class ExitNode(val labelEn: String, val labelFa: String, val badge: String) {
-    DEFAULT("Default", "پیش‌فرض", "TCP · UDP"),
+    DEFAULT("Default (WARP)", "پیش‌فرض (WARP)", "TCP · UDP"),
     PSIPHON("Psiphon", "سایفون (ضدتحریم)", "TCP · UDP"),
-    TOR("Tor", "شبکه تور", "TCP"),
+    TOR("Tor Network", "شبکه تور (Tor)", "TCP"),
 }
 
 @Serializable
@@ -114,7 +114,10 @@ enum class ProxyProtocol(val scheme: String, val displayName: String) {
 }
 
 enum class RecoveryAction(val labelEn: String, val labelFa: String) {
+    RESCAN_FRESH_ENDPOINT("Re-scan Fresh IP", "اسکن مجدد آی‌پی تازه"),
     ENABLE_FRAGMENT("Enable Fragment", "روشن کردن Fragment"),
+    SWITCH_AKAMAI_CDN("Switch to Akamai CDN", "سوییچ به فرانتینگ Akamai CDN"),
+    SWITCH_DIRECT_WARP("Direct WARP (No Psiphon)", "WARP مستقیم (بدون سایفون)"),
     OPEN_CLOUDFLARE_SCANNER("Open IP Scanner", "اسکنر IP کلودفلر"),
     SWITCH_WARP_PSIPHON("Switch to WARP → Psiphon", "سوییچ به WARP → Psiphon"),
     TRY_DNS_TUNNEL("Try DNS Tunnel", "اتصال اضطراری DNS"),

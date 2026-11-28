@@ -434,6 +434,35 @@ class ServersViewModel @Inject constructor(
         viewModelScope.launch { dataRepo.deleteProfile(id) }
     }
 
+    fun deleteAllProfiles() {
+        viewModelScope.launch {
+            val all = uiState.value.profiles
+            all.forEach { dataRepo.deleteProfile(it.id) }
+            preferencesRepo.updateAppSettings { it.copy(activeProfileId = null) }
+            runtimeFlags.value = runtimeFlags.value.copy(
+                statusMessage = "Deleted all ${all.size} server profile(s).",
+            )
+        }
+    }
+
+    fun importPublicFreeConfigs() {
+        if (runtimeFlags.value.isRefreshingSubs) return
+        viewModelScope.launch {
+            val feeds = listOf(
+                "Public Free Mix #1" to "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
+                "Public Free Mix #2" to "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
+            )
+            val existingUrls = uiState.value.subscriptions.map { it.url.trim() }.toSet()
+            feeds.forEach { (name, url) ->
+                if (url !in existingUrls) {
+                    val sub = SubscriptionGroup(id = UUID.randomUUID().toString(), name = name, url = url)
+                    dataRepo.saveSubscription(sub)
+                }
+            }
+            refreshAllSubscriptions()
+        }
+    }
+
     fun deleteSubscription(id: String) {
         viewModelScope.launch { dataRepo.deleteSubscription(id) }
     }

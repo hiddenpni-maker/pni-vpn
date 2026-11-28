@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -183,9 +184,9 @@ fun GamingRoute(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isFa) state.gaming.mode.titleFa else state.gaming.mode.titleEn,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (state.gaming.mode == GamingMode.CUSTOM_SERVER) {
@@ -357,7 +358,7 @@ fun GamingRoute(
                                 title = tr("How to Use Game Optimizer", "راهنمای استفاده از بهینه‌ساز بازی"),
                                 body = tr(
                                     "1. Tap 'DNS Spy' to detect hijacked ISP DNS (10.10.34.x) and rank clean gaming DNS without IP registration.\n2. Tap 'Use' on the fastest clean DNS (Radar, Electro, 403, Shecan).\n3. Tap 'Test Games' to measure live TLS delay for COD Mobile, Steam, Valorant & PUBG.\n4. Tap 'Ignore Battery Limits' so Android never kills your game tunnel.",
-                                    "۱. دکمه «اسکن DNS Spy» را بزنید تا DNSهای مسموم/جعل‌شده (10.10.34.x) شناسایی و سریع‌ترین DNS سالم بدون نیاز به ثبت IP پیدا شود.\n۲. روی سریع‌ترین DNS سالم (رادار، الکترو، ۴۰۳، شکن) دکمه «اعمال» را بزنید.\n۳. برای تست پینگ زنده بازی‌ها (کالاف، استیم، ولورانت، پابجی) دکمه «تست بازی‌ها» را بزنید.\n۴. برای جلوگیری از قطع شدن در پس‌زمینه، «نادیده گرفتن باتری» را فعال کنید.\n۵. برای بازی با پنل‌های Cloud و BPB، کانفیگ را در تب سرورها وارد و حالت «سرور گیمینگ اختصاصی» را انتخاب کنید.",
+                                    "۱. دکمه «اسکن DNS Spy» را بزنید تا DNSهای مسموم/جعل‌شده (10.10.34.x) شناسایی و سریع‌ترین DNS سالم بدون نیاز به ثبت IP پیدا شود.\n۲. روی سریع‌ترین DNS سالم (رادار، الکترو، ۴۰۳، شکن) دکمه «اعمال» را بزنید.\n۳. برای تست پینگ زنده بازی‌ها (کالاف، استیم، ولورانت، پابجی) دکمه «تست بازی‌ها» را بزنید.\n۴. برای جلوگیری از قطع شدن در پس‌زمینه، «نادیده گرفتن باتری» را فعال کنید.\n۵. پس از اتصال، دکمه «تست DNS پس از اتصال» را بزنید تا مطمئن شوید تحریم بازی‌ها واقعاً رفع شده است.",
                                 ),
                             )
                         },
@@ -389,6 +390,66 @@ fun GamingRoute(
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = viewModel::verifyActiveGamingDns,
+                        enabled = !state.isVerifyingActiveDns,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (state.isVerifyingActiveDns) {
+                                tr("Checking Active Game DNS...", "در حال بررسی وضعیت واقعی DNS گیم...")
+                            } else {
+                                tr("Verify Game DNS After Connect (Real Check)", "تست وضعیت DNS گیم پس از اتصال (تست واقعی)")
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    state.activeDnsReport?.let { rep ->
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (rep.isEffective) Color(0xFF10B981).copy(alpha = 0.14f) else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (isFa) rep.summaryFa else rep.summaryEn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (rep.isEffective) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                )
+                                rep.items.forEach { itx ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            text = "${itx.serviceName} (${itx.resolvedIp.ifBlank { "—" }})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = when {
+                                                itx.isHijacked -> tr("Hijacked!", "جعل DNS!")
+                                                itx.isReachable -> "✅ ${itx.latencyMs}ms"
+                                                else -> tr("Unreachable", "غیرقابل دسترس")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                itx.isHijacked -> MaterialTheme.colorScheme.error
+                                                itx.isReachable -> Color(0xFF10B981)
+                                                else -> Color(0xFFF59E0B)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))

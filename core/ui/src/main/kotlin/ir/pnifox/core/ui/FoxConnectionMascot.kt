@@ -126,8 +126,7 @@ fun FoxConnectionMascot(
                         ConnectionStatusNarrator.headlineForState(effectiveState, isFa),
                         buildString {
                             if (effectiveState.exitIp.isNotBlank()) {
-                                append("IP: ${effectiveState.exitIp}")
-                                if (effectiveState.exitLocation.isNotBlank()) append(" (${effectiveState.exitLocation})")
+                                append(ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(effectiveState.exitIp, effectiveState.exitLocation))
                             } else {
                                 append("SOCKS5 127.0.0.1:${effectiveState.localSocksPort}")
                             }

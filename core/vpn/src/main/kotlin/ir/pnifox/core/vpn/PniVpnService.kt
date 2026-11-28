@@ -112,7 +112,7 @@ class PniVpnService : VpnService() {
             if (!::vpnStateHolder.isInitialized || userRequestedStop || !autoReconnectEnabled) return
             val state = vpnStateHolder.tunnelState.value
             val isActiveOrWaiting = state is TunnelState.Connected || state is TunnelState.Error
-            if ((hadPhysicalNetworkLoss || !prevOnline || (isNew && physicalNetworks.size == 1)) && isActiveOrWaiting) {
+            if ((hadPhysicalNetworkLoss || !prevOnline) && isActiveOrWaiting) {
                 hadPhysicalNetworkLoss = false
                 if (::logs.isInitialized) {
                     logs.append("VpnService", LogLevel.INFO, "Underlying internet restored/switched — scheduling automatic tunnel refresh...")

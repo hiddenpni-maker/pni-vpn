@@ -229,6 +229,7 @@ fun <T> PnifoxDropdownField(
     onSelect: (T) -> Unit,
     selectedItem: T? = null,
     icon: ImageVector? = null,
+    optionIcon: (@Composable (T) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -245,7 +246,9 @@ fun <T> PnifoxDropdownField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (icon != null) {
+                if (optionIcon != null && selectedItem != null) {
+                    optionIcon(selectedItem)
+                } else if (icon != null) {
                     Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 Text(
@@ -269,6 +272,9 @@ fun <T> PnifoxDropdownField(
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (optionIcon != null) {
+                                optionIcon(item)
+                            }
                             Text(
                                 text = optionLabel(item),
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,

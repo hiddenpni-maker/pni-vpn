@@ -416,8 +416,28 @@ class HomeViewModel @Inject constructor(
         onOpenLogs: () -> Unit,
     ) {
         when (action) {
+            RecoveryAction.RESCAN_FRESH_ENDPOINT -> {
+                viewModelScope.launch {
+                    preferencesRepo.updateAetherSettings {
+                        it.copy(
+                            endpointIp = "",
+                            lastScannedEndpointIp = "",
+                            scanForEndpoint = true,
+                        )
+                    }
+                    vpnController.startConnection(ActiveSectionEngine.AETHER)
+                }
+            }
             RecoveryAction.ENABLE_FRAGMENT -> {
                 updateAether { it.copy(fragmentEnabled = true) }
+                toggleAetherConnection()
+            }
+            RecoveryAction.SWITCH_AKAMAI_CDN -> {
+                applyOneTapPreset(OneTapPreset.PSIPHON_AKAMAI_CDN)
+                toggleAetherConnection()
+            }
+            RecoveryAction.SWITCH_DIRECT_WARP -> {
+                applyOneTapPreset(OneTapPreset.WARP_FAST_MASQUE_H2)
                 toggleAetherConnection()
             }
             RecoveryAction.SWITCH_WARP_PSIPHON -> {

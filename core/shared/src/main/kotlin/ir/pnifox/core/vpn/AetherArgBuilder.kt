@@ -195,16 +195,10 @@ class AetherArgBuilder @Inject constructor() {
                 add("--psiphon-cdn-sni")
                 add(cleanCdnSni)
             }
-            val defaultAkamaiSet = if (effectivePsiphonMode == PsiphonChainMode.STANDALONE_CDN &&
-                aether.psiphonCdnSets.isBlank()
-            ) {
-                "psiphon-akamai"
-            } else {
-                normalizeCliCsvTokens(aether.psiphonCdnSets)
-            }
-            if (defaultAkamaiSet.isNotBlank()) {
+            val explicitCdnSets = normalizeCliCsvTokens(aether.psiphonCdnSets)
+            if (explicitCdnSets.isNotBlank()) {
                 add("--psiphon-cdn-sets")
-                add(defaultAkamaiSet)
+                add(explicitCdnSets)
             }
         } else if (useTor) {
             add("--bind")
@@ -279,8 +273,17 @@ class AetherArgBuilder @Inject constructor() {
         add("--ip")
         add(aether.ipVersion.cliValue)
 
+        val effectiveMasqueTransport = if (psiphonReverse) MasqueTransport.HTTP2 else aether.masqueTransport
         val cachedIp = aether.endpointIp.trim().ifBlank { aether.lastScannedEndpointIp.trim() }
-        val cachedPort = if (aether.endpointIp.isNotBlank()) aether.endpointPort else aether.lastScannedEndpointPort
+        val rawCachedPort = if (aether.endpointIp.isNotBlank()) aether.endpointPort else aether.lastScannedEndpointPort
+        // Prevent 2-minute hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE HTTP/2 (TCP/443)
+        val cachedPort = if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2 &&
+            (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0)
+        ) {
+            443
+        } else {
+            rawCachedPort.coerceIn(1, 65535)
+        }
         val shouldScanFresh = forceFreshScan || cachedIp.isBlank()
         if (shouldScanFresh) {
             add("--scan")

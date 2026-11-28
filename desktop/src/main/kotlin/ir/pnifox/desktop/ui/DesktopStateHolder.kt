@@ -97,9 +97,12 @@ data class DesktopUiState(
     val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
     val isProbingGames: Boolean = false,
     val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
+    val isVerifyingActiveDns: Boolean = false,
+    val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
-    val appVersion: String = "2.5.1",
+    val appVersion: String = "2.6.2",
 )
 
 private data class RuntimeUiFlags(
@@ -131,6 +134,9 @@ private data class RuntimeUiFlags(
     val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
     val isProbingGames: Boolean = false,
     val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
+    val isVerifyingActiveDns: Boolean = false,
+    val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isFetchingEch: Boolean = false,
 )
 
@@ -146,6 +152,7 @@ class DesktopStateHolder {
 
     private val flags = MutableStateFlow(RuntimeUiFlags(lanIps = LanNetworkHelper.detectLocalIpv4Addresses()))
     private var scanJob: Job? = null
+    private var speedTestJob: Job? = null
 
     private val trafficFlow = combine(
         controller.rxSpeedBps,
@@ -216,6 +223,9 @@ class DesktopStateHolder {
             dnsSpyResults = f.dnsSpyResults,
             isProbingGames = f.isProbingGames,
             gameCatalogResults = f.gameCatalogResults,
+            isVerifyingActiveDns = f.isVerifyingActiveDns,
+            activeDnsReport = f.activeDnsReport,
+            speedTest = f.speedTest,
             isTestingGamingPings = f.isTestingGamingPings,
             isFetchingEch = f.isFetchingEch,
         )
@@ -241,6 +251,81 @@ class DesktopStateHolder {
 
     fun dismissBanner() {
         flags.value = flags.value.copy(statusBanner = null)
+    }
+
+    fun applyRecoveryAction(action: ir.pnifox.core.model.RecoveryAction) {
+        when (action) {
+            ir.pnifox.core.model.RecoveryAction.RESCAN_FRESH_ENDPOINT -> {
+                store.updateAetherSettings {
+                    it.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true)
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.ENABLE_FRAGMENT -> {
+                store.updateAetherSettings { it.copy(fragmentEnabled = true) }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.SWITCH_AKAMAI_CDN -> {
+                store.updateAppSettings {
+                    it.copy(
+                        activePreset = OneTapPreset.PSIPHON_AKAMAI_CDN,
+                        exitNode = ExitNode.PSIPHON,
+                    )
+                }
+                store.updateAetherSettings {
+                    it.copy(
+                        psiphonEnabled = true,
+                        torEnabled = false,
+                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN,
+                    )
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.SWITCH_DIRECT_WARP -> {
+                store.updateAppSettings {
+                    it.copy(
+                        activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+                        exitNode = ExitNode.DEFAULT,
+                    )
+                }
+                store.updateAetherSettings {
+                    it.copy(
+                        protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
+                        masqueTransport = MasqueTransport.HTTP2,
+                        psiphonEnabled = false,
+                        torEnabled = false,
+                    )
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.SWITCH_WARP_PSIPHON -> {
+                store.updateAppSettings {
+                    it.copy(
+                        activePreset = OneTapPreset.WARP_TO_PSIPHON,
+                        exitNode = ExitNode.PSIPHON,
+                    )
+                }
+                store.updateAetherSettings {
+                    it.copy(
+                        protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
+                        masqueTransport = MasqueTransport.HTTP2,
+                        psiphonEnabled = true,
+                        torEnabled = false,
+                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDARD,
+                    )
+                }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.OPEN_CLOUDFLARE_SCANNER -> selectTab(DesktopTab.SCANNER)
+            ir.pnifox.core.model.RecoveryAction.TRY_DNS_TUNNEL -> selectTab(DesktopTab.DNS)
+            ir.pnifox.core.model.RecoveryAction.RENEW_WARP_KEYS -> {
+                store.updateAetherSettings { it.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) }
+                controller.startConnection(ActiveSectionEngine.AETHER)
+            }
+            ir.pnifox.core.model.RecoveryAction.OPEN_LOGS -> {
+                setBanner("Live logs are visible in the bottom panel.")
+            }
+        }
     }
 
     fun setBanner(msg: String) {
@@ -556,6 +641,68 @@ class DesktopStateHolder {
     fun selectProfile(p: ProxyProfile) = store.updateAppSettings { it.copy(activeProfileId = p.id) }
     fun togglePin(p: ProxyProfile) = store.saveProfiles(listOf(p.copy(isPinned = !p.isPinned)))
     fun toggleSpoof(p: ProxyProfile) = store.saveProfiles(listOf(ShareLinkParser.toggleSoldierSniSpoof(p)))
+    fun deleteAllProfiles() {
+        val count = store.stateFlow.value.profiles.size
+        store.update { cur ->
+            cur.copy(
+                profiles = emptyList(),
+                appSettings = cur.appSettings.copy(activeProfileId = null),
+            )
+        }
+        setBanner("Deleted all $count server profile(s).")
+    }
+
+    fun importPublicFreeConfigs() {
+        if (flags.value.isSyncingSubs) return
+        val feeds = listOf(
+            "Public Free Mix #1" to "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
+            "Public Free Mix #2" to "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
+        )
+        val existing = store.stateFlow.value.subscriptions.map { it.url.trim() }.toSet()
+        feeds.forEach { (name, url) ->
+            if (url !in existing) {
+                store.update { cur ->
+                    cur.copy(subscriptions = cur.subscriptions + SubscriptionGroup(id = UUID.randomUUID().toString(), name = name, url = url))
+                }
+            }
+        }
+        refreshAllSubscriptions()
+    }
+
+    fun verifyActiveGamingDns() {
+        if (flags.value.isVerifyingActiveDns) return
+        scope.launch {
+            flags.value = flags.value.copy(isVerifyingActiveDns = true)
+            val rep = ir.pnifox.core.vpn.WhiteGameOptimizer.verifyActiveGamingDns()
+            flags.value = flags.value.copy(isVerifyingActiveDns = false, activeDnsReport = rep)
+        }
+    }
+
+    fun selectSpeedTestMode(mode: ir.pnifox.core.vpn.SpeedTestMode) {
+        if (flags.value.speedTest.isRunning) return
+        flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(mode = mode))
+    }
+
+    fun startOrStopSpeedTest() {
+        if (flags.value.speedTest.isRunning) {
+            speedTestJob?.cancel()
+            flags.value = flags.value.copy(
+                speedTest = flags.value.speedTest.copy(isRunning = false, phase = ir.pnifox.core.vpn.SpeedTestPhase.IDLE),
+            )
+            return
+        }
+        val mode = flags.value.speedTest.mode
+        val connected = controller.tunnelState.value as? TunnelState.Connected
+        val socksPort = connected?.localSocksPort
+        speedTestJob = scope.launch {
+            ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
+                mode = mode,
+                activeSocksPort = socksPort,
+                onProgress = { snap -> flags.value = flags.value.copy(speedTest = snap) },
+            )
+        }
+    }
+
     fun deleteProfile(id: String) = store.deleteProfile(id)
 
     fun saveQuickEdit(

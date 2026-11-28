@@ -684,7 +684,7 @@ class DesktopStateHolder {
                 .take(28)
             val top4 = kotlinx.coroutines.coroutineScope {
                 unique.map { p ->
-                    kotlinx.coroutines.async {
+                    async {
                         val ms = runCatching {
                             val t0 = System.nanoTime()
                             java.net.Socket().use { s ->

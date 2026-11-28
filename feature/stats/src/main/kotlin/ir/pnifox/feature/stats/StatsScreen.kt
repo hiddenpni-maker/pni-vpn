@@ -331,7 +331,7 @@ private fun ProSpeedTestCard(
         if (!snap.errorMessage.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = snap.errorMessage,
+                text = snap.errorMessage.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
             )

@@ -140,7 +140,7 @@ fun DesktopSpeedTestCard(
                     )
                 }
                 if (!snap.errorMessage.isNullOrBlank()) {
-                    Text(snap.errorMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    Text(snap.errorMessage.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         }

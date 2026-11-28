@@ -120,7 +120,7 @@ class AppUpdateChecker {
     private fun sanitizeReleaseNotes(raw: String): String {
         if (raw.isBlank()) return ""
         val noHtml = raw
-            .replace(Regex("<br\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("</(p|div|h[1-6]|li|tr)>", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("<[^>]+>"), "")
         return noHtml
@@ -133,7 +133,7 @@ class AppUpdateChecker {
                     !line.startsWith("<!--")
             }
             .map { line ->
-                line.replace(Regex("^#{1,6}\s*"), "")
+                line.replace(Regex("^#{1,6}\\s*"), "")
                     .replace("**", "")
                     .replace("`", "")
             }

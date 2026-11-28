@@ -515,7 +515,7 @@ fun DesktopFoxMascot(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         errState.error.suggestions.forEach { action ->
-                            FilledTonalButton(
+                            OutlinedButton(
                                 onClick = { onRecoveryAction(action) },
                                 shape = RoundedCornerShape(8.dp),
                             ) {

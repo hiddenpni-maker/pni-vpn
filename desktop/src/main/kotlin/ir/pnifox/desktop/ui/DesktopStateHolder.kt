@@ -311,7 +311,7 @@ class DesktopStateHolder {
                         masqueTransport = MasqueTransport.HTTP2,
                         psiphonEnabled = true,
                         torEnabled = false,
-                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDARD,
+                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
                     )
                 }
                 controller.startConnection(ActiveSectionEngine.AETHER)

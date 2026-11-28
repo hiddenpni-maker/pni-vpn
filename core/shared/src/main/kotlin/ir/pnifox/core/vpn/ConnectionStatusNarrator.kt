@@ -80,6 +80,7 @@ object ConnectionStatusNarrator {
     fun headlineForState(
         state: TunnelState,
         isFa: Boolean,
+        latestLogLine: String = "",
         rotationSeed: Long = System.currentTimeMillis() / 4500L,
     ): String {
         val line = when (state) {

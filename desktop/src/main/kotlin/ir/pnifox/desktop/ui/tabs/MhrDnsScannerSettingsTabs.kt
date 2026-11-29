@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -939,6 +941,126 @@ fun SettingsDesktopTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = app.customDirectRules, onValueChange = { v -> holder.updateApp { it.copy(customDirectRules = v) } }, label = { Text(dtr("Custom Direct Rules", "دامنه/IP مستقیم")) }, minLines = 2, maxLines = 4, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = app.customBlockRules, onValueChange = { v -> holder.updateApp { it.copy(customBlockRules = v) } }, label = { Text(dtr("Custom Block Rules", "دامنه/IP مسدود")) }, minLines = 2, maxLines = 4, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 3b. Per-App Proxy (Windows WinTUN Split Tunneling by Process .exe)
+        item {
+            var procSearch by remember { mutableStateOf("") }
+            var manualProc by remember { mutableStateOf("") }
+            var runningProcs by remember {
+                mutableStateOf(
+                    runCatching {
+                        ProcessHandle.allProcesses()
+                            .map { it.info().command().orElse("") }
+                            .filter { it.isNotBlank() }
+                            .map { java.io.File(it).name }
+                            .filter { it.endsWith(".exe", ignoreCase = true) }
+                            .distinct()
+                            .sorted()
+                            .toList()
+                    }.getOrDefault(emptyList()),
+                )
+            }
+            DesktopCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(dtr("Per-App Proxy (WinTUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در WinTUN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        runningProcs = runCatching {
+                            ProcessHandle.allProcesses()
+                                .map { it.info().command().orElse("") }
+                                .filter { it.isNotBlank() }
+                                .map { java.io.File(it).name }
+                                .filter { it.endsWith(".exe", ignoreCase = true) }
+                                .distinct()
+                                .sorted()
+                                .toList()
+                        }.getOrDefault(emptyList())
+                    }) { Icon(Icons.Rounded.Refresh, null) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !app.perAppProxyEnabled,
+                        onClick = { holder.updateApp { it.copy(perAppProxyEnabled = false) } },
+                        label = { Text(dtr("Off (All Apps)", "خاموش (همه)")) },
+                    )
+                    FilterChip(
+                        selected = app.perAppProxyEnabled && app.perAppWhitelistMode,
+                        onClick = { holder.updateApp { it.copy(perAppProxyEnabled = true, perAppWhitelistMode = true) } },
+                        label = { Text(dtr("Allow Only (Tunnel)", "فقط مجازها (تونل)")) },
+                    )
+                    FilterChip(
+                        selected = app.perAppProxyEnabled && !app.perAppWhitelistMode,
+                        onClick = { holder.updateApp { it.copy(perAppProxyEnabled = true, perAppWhitelistMode = false) } },
+                        label = { Text(dtr("Bypass (Direct)", "مستثنی (مستقیم)")) },
+                    )
+                }
+                if (app.perAppProxyEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = procSearch,
+                            onValueChange = { procSearch = it },
+                            label = { Text(dtr("Search running apps (.exe)...", "جستجوی برنامه در حال اجرا...")) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(16.dp)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = manualProc,
+                            onValueChange = { manualProc = it },
+                            label = { Text(dtr("Add .exe (e.g. chrome.exe)", "افزودن دستی (مثلاً chrome.exe)")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                val clean = manualProc.trim()
+                                if (clean.isNotBlank()) {
+                                    holder.updateApp { it.copy(perAppPackages = it.perAppPackages + clean) }
+                                    manualProc = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) { Text(dtr("Add", "افزودن")) }
+                    }
+                    if (app.perAppPackages.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            app.perAppPackages.sorted().forEach { proc ->
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { holder.updateApp { it.copy(perAppPackages = it.perAppPackages - proc) } },
+                                    label = { Text("$proc ×", style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                            TextButton(onClick = { holder.updateApp { it.copy(perAppPackages = emptySet()) } }) {
+                                Text(dtr("Clear All", "پاک کردن همه"), color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    val filteredProcs = remember(runningProcs, procSearch, app.perAppPackages) {
+                        val q = procSearch.trim().lowercase()
+                        runningProcs
+                            .filter { it !in app.perAppPackages && (q.isEmpty() || it.lowercase().contains(q)) }
+                            .take(18)
+                    }
+                    if (filteredProcs.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            filteredProcs.forEach { proc ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { holder.updateApp { it.copy(perAppPackages = it.perAppPackages + proc) } },
+                                    label = { Text("+ $proc", style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

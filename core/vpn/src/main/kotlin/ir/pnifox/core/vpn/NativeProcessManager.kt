@@ -348,13 +348,20 @@ class NativeProcessManager @Inject constructor(
             aether
         }
         val effectiveAether = if (isStandaloneCdn && baseAether.psiphonCdnFrontingIps.isBlank()) {
-            onStageUpdate("Resolving live Akamai/CDN edge IPs...", "در حال یافتن خودکار آی‌پی‌های زنده Akamai / CDN...")
-            val autoIps = CdnEdgeAutoResolver.resolveLiveCdnIps(
+            onStageUpdate("Resolving matched CDN edge IPs...", "در حال یافتن خودکار آی‌پی‌های هم‌خوان CDN...")
+            val plan = CdnEdgeAutoResolver.resolveMatchedCdnPlan(
                 cdnSets = baseAether.psiphonCdnSets,
-                maxIps = 12,
+                maxIps = 10,
                 onLog = { msg -> logs.append("CDN-Auto", LogLevel.INFO, msg) },
             )
-            if (autoIps.isNotEmpty()) baseAether.copy(psiphonCdnFrontingIps = autoIps.joinToString(",")) else baseAether
+            if (plan.ips.isNotEmpty()) {
+                baseAether.copy(
+                    psiphonCdnFrontingIps = plan.ips.joinToString(","),
+                    psiphonCdnSets = plan.cdnSet.ifBlank { baseAether.psiphonCdnSets },
+                )
+            } else {
+                baseAether
+            }
         } else {
             baseAether
         }

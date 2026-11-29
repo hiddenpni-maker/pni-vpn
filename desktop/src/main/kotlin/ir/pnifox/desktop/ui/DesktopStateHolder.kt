@@ -106,7 +106,7 @@ data class DesktopUiState(
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.6.10",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.6.12",
 )
 
 private data class RuntimeUiFlags(

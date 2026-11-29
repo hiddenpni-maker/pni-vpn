@@ -186,8 +186,27 @@ object WindowsTunConfigBuilder {
                     put("auto_detect_interface", true)
                 }
                 put("default_domain_resolver", "dns-direct")
-                put("rules", JsonArray(routeRules))
-                put("final", if (dnsChangerOnly) "direct" else "socks-out")
+                val perAppProcs = if (isTunMode && !dnsChangerOnly && appSettings.perAppProxyEnabled) {
+                    appSettings.perAppPackages.map { it.trim() }.filter { it.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+                val finalRules = buildList {
+                    addAll(routeRules)
+                    if (perAppProcs.isNotEmpty()) {
+                        add(
+                            buildJsonObject {
+                                putJsonArray("process_name") {
+                                    perAppProcs.forEach { add(JsonPrimitive(it)) }
+                                }
+                                put("outbound", if (appSettings.perAppWhitelistMode) "socks-out" else "direct")
+                            },
+                        )
+                    }
+                }
+                val perAppWhitelistActive = perAppProcs.isNotEmpty() && appSettings.perAppWhitelistMode
+                put("rules", JsonArray(finalRules))
+                put("final", if (dnsChangerOnly || perAppWhitelistActive) "direct" else "socks-out")
             }
         }
         return root.toString()

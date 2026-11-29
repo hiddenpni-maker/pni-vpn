@@ -584,13 +584,20 @@ class WindowsVpnController(
             innerAether
         }
         val finalAether = if (psiphonStandalone && effectiveAether.psiphonCdnFrontingIps.isBlank()) {
-            onStage("Resolving live Akamai/CDN edge IPs...", "در حال یافتن خودکار آی‌پی‌های زنده Akamai / CDN...")
-            val autoIps = CdnEdgeAutoResolver.resolveLiveCdnIps(
+            onStage("Resolving matched CDN edge IPs...", "در حال یافتن خودکار آی‌پی‌های هم‌خوان CDN...")
+            val plan = CdnEdgeAutoResolver.resolveMatchedCdnPlan(
                 cdnSets = effectiveAether.psiphonCdnSets,
-                maxIps = 12,
+                maxIps = 10,
                 onLog = { msg -> logs.append("CDN-Auto", LogLevel.INFO, msg) },
             )
-            if (autoIps.isNotEmpty()) effectiveAether.copy(psiphonCdnFrontingIps = autoIps.joinToString(",")) else effectiveAether
+            if (plan.ips.isNotEmpty()) {
+                effectiveAether.copy(
+                    psiphonCdnFrontingIps = plan.ips.joinToString(","),
+                    psiphonCdnSets = plan.cdnSet.ifBlank { effectiveAether.psiphonCdnSets },
+                )
+            } else {
+                effectiveAether
+            }
         } else {
             effectiveAether
         }

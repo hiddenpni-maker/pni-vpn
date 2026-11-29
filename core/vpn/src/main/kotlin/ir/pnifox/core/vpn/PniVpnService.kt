@@ -365,6 +365,7 @@ class PniVpnService : VpnService() {
                 mtu = appSettings.mtu,
                 dnsServer = tunDns,
                 ipv6Enabled = appSettings.ipv6Enabled,
+                perAppEnabled = appSettings.perAppProxyEnabled,
                 perAppWhitelist = appSettings.perAppWhitelistMode,
                 packages = appSettings.perAppPackages,
                 dnsOnlyMode = isDnsChangerOnly,
@@ -537,6 +538,7 @@ class PniVpnService : VpnService() {
         mtu: Int,
         dnsServer: String,
         ipv6Enabled: Boolean,
+        perAppEnabled: Boolean,
         perAppWhitelist: Boolean,
         packages: Set<String>,
         dnsOnlyMode: Boolean = false,
@@ -559,14 +561,16 @@ class PniVpnService : VpnService() {
         }
 
         // CRITICAL: Always disallow our own app so native engines never loop back into TUN.
-        if (packages.isNotEmpty() && perAppWhitelist) {
+        if (perAppEnabled && packages.isNotEmpty() && perAppWhitelist) {
             packages.filter { it != packageName }.forEach { pkg ->
                 runCatching { builder.addAllowedApplication(pkg) }
             }
         } else {
             runCatching { builder.addDisallowedApplication(packageName) }
-            packages.forEach { pkg ->
-                runCatching { builder.addDisallowedApplication(pkg) }
+            if (perAppEnabled && packages.isNotEmpty()) {
+                packages.filter { it != packageName }.forEach { pkg ->
+                    runCatching { builder.addDisallowedApplication(pkg) }
+                }
             }
         }
 

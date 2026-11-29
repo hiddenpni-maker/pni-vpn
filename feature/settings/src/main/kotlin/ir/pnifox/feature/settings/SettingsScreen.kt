@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -103,6 +104,7 @@ fun SettingsRoute(
     var expandBinaries by remember { mutableStateOf(true) }
     var expandGuide by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
+    var showPerAppDialog by remember { mutableStateOf(false) }
 
     ResponsiveScreenContainer { metrics ->
         LazyColumn(
@@ -219,6 +221,43 @@ fun SettingsRoute(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("SOCKS5: 127.0.0.1:${state.aetherSettings.localSocksPort} • HTTP LAN: ${state.appSettings.httpProxyPort} • MTU: ${state.appSettings.mtu}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // 2a-0. Per-App Proxy (Split Tunneling by App)
+            item { PnifoxSectionLabel(title = tr("Per-App Proxy (Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy)")) }
+            item {
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    val perAppOn = state.appSettings.perAppProxyEnabled
+                    val isWl = state.appSettings.perAppWhitelistMode
+                    val pkgCount = state.appSettings.perAppPackages.size
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("Choose Which Apps Use VPN", "انتخاب برنامه‌های مجاز / غیرمجاز برای تونل"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = when {
+                                    !perAppOn -> tr("Off — All apps route through VPN", "خاموش — همه برنامه‌ها از VPN رد می‌شوند")
+                                    isWl -> tr("Allow Only: $pkgCount apps use VPN", "حالت مجاز: فقط $pkgCount برنامه از VPN رد می‌شوند")
+                                    else -> tr("Bypass: $pkgCount apps skip VPN (direct)", "حالت مستثنی: $pkgCount برنامه مستقیم بدون VPN")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (perAppOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { showPerAppDialog = true },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(tr("Configure", "انتخاب اپ‌ها"), maxLines = 1)
+                        }
+                    }
                 }
             }
 
@@ -515,6 +554,24 @@ fun SettingsRoute(
                 }
             }
         }
+    }
+
+    if (showPerAppDialog) {
+        PerAppProxyDialog(
+            enabled = state.appSettings.perAppProxyEnabled,
+            whitelistMode = state.appSettings.perAppWhitelistMode,
+            selectedPackages = state.appSettings.perAppPackages,
+            onDismiss = { showPerAppDialog = false },
+            onSave = { en, wl, pkgs ->
+                viewModel.updateApp {
+                    it.copy(
+                        perAppProxyEnabled = en,
+                        perAppWhitelistMode = wl,
+                        perAppPackages = pkgs,
+                    )
+                }
+            },
+        )
     }
 
     if (showLogsSheet) {

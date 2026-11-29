@@ -241,6 +241,7 @@ data class AppSettings(
     val allowLan: Boolean = false,
     val httpProxyPort: Int = 10821,
     val mtu: Int = 1500,
+    val perAppProxyEnabled: Boolean = false,
     val perAppWhitelistMode: Boolean = false,
     val perAppPackages: Set<String> = emptySet(),
     val cleanIpsMultiline: String = "162.159.198.1\n162.159.192.1\n188.114.97.3",

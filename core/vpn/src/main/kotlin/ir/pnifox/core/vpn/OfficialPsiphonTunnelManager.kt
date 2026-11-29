@@ -84,11 +84,14 @@ class OfficialPsiphonTunnelManager(
                 cp.remove("LimitTunnelProtocols")
                 cp.remove("TunnelProtocols")
             }
-            if (aether.psiphonExitCountry.isNotBlank() && !aether.psiphonExitCountry.equals("AUTO", ignoreCase = true)) {
-                base.put("EgressRegion", aether.psiphonExitCountry.trim().uppercase())
-            } else {
-                base.put("EgressRegion", "")
-            }
+            // Standalone Akamai/CDN fronting servers exist in specific regions (e.g. GB/US/ID/JP) and NOT CA;
+            // locking EgressRegion to CA yields firstFrontedMeekCandidate=-1. Always use AUTO ("") here.
+            base.put("EgressRegion", "")
+            // Dial real CDN domain-fronting protocols immediately instead of wasting time on blocked SSH/OSSH/QUIC
+            base.put(
+                "LimitTunnelProtocols",
+                org.json.JSONArray(listOf("FRONTED-MEEK-OSSH", "FRONTED-MEEK-HTTP-OSSH", "FRONTED-MEEK-QUIC-OSSH")),
+            )
             base.toString()
         }.getOrElse { err ->
             return@withContext ConnectionError.ProcessExited(-1, "Invalid Psiphon config: ${err.message}")

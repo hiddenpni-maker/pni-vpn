@@ -67,6 +67,7 @@ class NativeProcessManager @Inject constructor(
     private var activeProcess: Process? = null
     private var secondaryProcess: Process? = null
     private val extraDnsttProcesses = java.util.concurrent.CopyOnWriteArrayList<Process>()
+    private val officialPsiphonManager = OfficialPsiphonTunnelManager(context, logs)
     @Volatile private var dnsttLoadBalancer: LocalTcpLoadBalancer? = null
     private var outputPumpJob: Job? = null
     private var secondaryOutputPumpJob: Job? = null
@@ -336,6 +337,24 @@ class NativeProcessManager @Inject constructor(
             )
         }
         val isStandaloneCdn = appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN || aether.psiphonMode.isStandalone
+        val psiphonCacheDir = File(aetherWorkDir, "psiphon-cache").apply { mkdirs() }
+        if (isStandaloneCdn && aether.psiphonCdnFrontingIps.isBlank() &&
+            officialPsiphonManager.isLibraryBundled() &&
+            officialPsiphonManager.findExistingPsiphonConfig(psiphonCacheDir) != null
+        ) {
+            val aarErr = officialPsiphonManager.startStandalone(
+                aether = aether,
+                psiphonCacheDir = psiphonCacheDir,
+                localSocksPort = aether.localSocksPort,
+                timeoutMs = 75_000L,
+                onStageUpdate = onStageUpdate,
+                onExitInfoDiscovered = onExitInfoDiscovered,
+            )
+            if (aarErr == null) {
+                return@withContext null
+            }
+            logs.append("Psiphon-AAR", LogLevel.WARN, "Official PsiphonTunnel AAR fallback to matched CDN mode: ${aarErr.reasonEn}")
+        }
         val baseAether = if (!isStandaloneCdn && aether.echEnabled && aether.smartEchBootstrap && aether.echBase64Override.isBlank()) {
             onStageUpdate("Bootstrapping Smart ECH (DoH/DoT/53)...", "در حال دریافت هوشمند کلید ECH...")
             val res = EchBootstrapResolver.resolveEchConfig(
@@ -1137,8 +1156,11 @@ class NativeProcessManager @Inject constructor(
         null
     }
 
+    fun reconnectOfficialPsiphonIfActive(): Boolean = officialPsiphonManager.reconnectOnNetworkChange()
+
     fun stopAll() {
         runCatching { mhrEngineManager.stop() }
+        runCatching { officialPsiphonManager.stop() }
         outputPumpJob?.cancel()
         outputPumpJob = null
         secondaryOutputPumpJob?.cancel()

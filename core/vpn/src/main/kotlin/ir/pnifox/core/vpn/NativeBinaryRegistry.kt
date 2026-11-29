@@ -38,6 +38,11 @@ class NativeBinaryRegistry @Inject constructor(
         true
     }.getOrDefault(false)
 
+    fun isPsiphonAarAvailable(): Boolean = runCatching {
+        Class.forName("ca.psiphon.PsiphonTunnel")
+        true
+    }.getOrDefault(false)
+
     fun inspectAll(): List<NativeBinaryStatus> {
         val dir = nativeDir
         return NativeBinaryId.entries.map { bin ->
@@ -47,6 +52,14 @@ class NativeBinaryRegistry @Inject constructor(
                     isAvailable = true,
                     resolvedPath = "classpath:libs/pni-core.aar (Pnixray)",
                     sizeBytes = 1L,
+                )
+            } else if (bin == NativeBinaryId.PSIPHON && isPsiphonAarAvailable()) {
+                val f = File(dir, bin.fileName)
+                NativeBinaryStatus(
+                    binary = bin,
+                    isAvailable = true,
+                    resolvedPath = "classpath:libs/ca.psiphon.aar (PsiphonTunnel v2.0.42)",
+                    sizeBytes = if (f.exists()) f.length() else 1L,
                 )
             } else {
                 val f = File(dir, bin.fileName)

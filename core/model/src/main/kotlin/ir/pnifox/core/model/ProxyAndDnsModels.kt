@@ -116,6 +116,7 @@ enum class ScanProvider(val labelEn: String, val labelFa: String, val defaultSni
     FASTLY("Fastly", "فستلی", "www.fastly.com"),
     GCORE("GCore", "جی‌کور", "gcore.com"),
     WARP("WARP Endpoints", "اندپوینت WARP", "consumer-masque.cloudflareclient.com"),
+    CLOUDFLARE_IPV6("IPv6 (Cloudflare / WARP)", "اسکن IPv6 (کلودفلر / WARP)", "consumer-masque.cloudflareclient.com"),
     SPOOF_SCANNER("Spoof Scanner", "اسکنر Spoof", "speed.cloudflare.com"),
     CUSTOM("Custom CIDRs", "رنج دلخواه", "speed.cloudflare.com"),
 }

@@ -435,7 +435,7 @@ fun DesktopFoxMascot(
                     isConnecting -> (tunnelState as TunnelState.Connecting).let { dtr(it.stageLabelEn, it.stageLabelFa) }
                     isConnected -> (tunnelState as TunnelState.Connected).let { c ->
                         if (c.exitIp.isNotBlank()) {
-                            "${ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(c.exitIp, c.exitLocation)} • ${c.activeEndpoint}"
+                            "${ir.pnifox.core.model.CountryFlagHelper.formatExitIpPlain(c.exitIp, c.exitLocation)} • ${c.activeEndpoint}"
                         } else {
                             c.activeEndpoint
                         }
@@ -444,13 +444,21 @@ fun DesktopFoxMascot(
                     else -> dtr("Tap power to start tunnel", "برای شروع دکمه اتصال را بزنید")
                 }
                 Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isConnected) {
+                        val c = tunnelState as TunnelState.Connected
+                        if (c.exitLocation.isNotBlank()) {
+                            DesktopCountryFlag(locationOrCode = c.exitLocation, width = 18.dp, height = 13.dp)
+                        }
+                    }
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -763,14 +771,19 @@ fun DesktopTelemetryBar(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (exitIp.isNotBlank()) {
-                    Text(
-                        text = dtr("Connected IP: ", "آی‌پی اتصال: ") + ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(exitIp, exitLocation),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (exitLocation.isNotBlank()) {
+                            DesktopCountryFlag(locationOrCode = exitLocation, width = 20.dp, height = 14.dp)
+                        }
+                        Text(
+                            text = dtr("Connected IP: ", "آی‌پی اتصال: ") + ir.pnifox.core.model.CountryFlagHelper.formatExitIpPlain(exitIp, exitLocation),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10B981),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (networkChangeSummary.isNotBlank()) {
                     Text(

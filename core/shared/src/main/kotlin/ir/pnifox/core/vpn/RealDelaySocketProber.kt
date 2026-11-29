@@ -120,7 +120,6 @@ object RealDelaySocketProber {
         readExact(ins, greet)
         check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte()) { "SOCKS5 greeting rejected" }
 
-        val tStart = System.nanoTime()
         val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
         val req = ByteArrayOutputStream(7 + hostBytes.size)
         req.write(byteArrayOf(0x05, 0x01, 0x00, 0x03, hostBytes.size.toByte()))
@@ -152,15 +151,18 @@ object RealDelaySocketProber {
             tlsSock.sslParameters = params
             tlsSock.startHandshake()
 
+            // Measure true single HTTP round-trip (1x RTT) after TCP/TLS setup, matching v2rayNG/Clash/Hiddify
+            val tStart = System.nanoTime()
             val httpReq = "GET $path HTTP/1.1\r\nHost: $targetHost\r\nUser-Agent: pnifox/2.0\r\nConnection: close\r\n\r\n"
             tlsSock.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
             tlsSock.outputStream.flush()
 
             val line = tlsSock.inputStream.bufferedReader().readLine() ?: error("Empty HTTP response")
+            val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
             val statusCode = line.split(' ').getOrNull(1)?.toIntOrNull() ?: error("Malformed HTTP line: $line")
             check(statusCode in 200..499) { "HTTP error $statusCode" }
+            rttMs
         }
-        ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
     }.getOrNull()
 
     fun measureDnsResolverLatencyMs(dns: DnsTunnelSettings, timeoutMs: Int = 3500): Int? = runCatching {

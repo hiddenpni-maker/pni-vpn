@@ -526,7 +526,21 @@ fun DnsDesktopTab(
         if (dns.engineType == DnsEngineType.CUSTOM_DNSTT) {
             item {
                 DesktopCard {
-                    Text(dtr("Custom DNSTT / SlowDNS Credentials", "مشخصات سرور DNSTT / SlowDNS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(dtr("Custom DNSTT / SlowDNS Credentials", "مشخصات سرور DNSTT / SlowDNS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(dtr("Channels:", "کانال موازی:"), style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(
+                                onClick = { holder.updateDns { it.copy(tunnelFrequency = (it.tunnelFrequency - 1).coerceAtLeast(1)) } },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) { Text("-") }
+                            Text(dns.tunnelFrequency.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                onClick = { holder.updateDns { it.copy(tunnelFrequency = (it.tunnelFrequency + 1).coerceAtMost(8)) } },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) { Text("+") }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -688,6 +702,7 @@ fun ScannerDesktopTab(
         "fastly" to "fastly_v4.txt",
         "gcore" to "gcore_v4.txt",
         "akamai" to "akamai_v4.txt",
+        "ipv6" to "cf_v6.txt",
     )
 
     val aether = state.persisted.aetherSettings

@@ -94,14 +94,13 @@ private data class ResolvedSpeedEndpoint(
  * - International (Cloudflare Global Edge: `speed.cloudflare.com`)
  * - Iran Domestic (auto-selected fastest live Tehran datacenter mirror: ArvanCloud / IranServer / Shatel)
  *
- * 1. Idle Ping + Jitter + Packet Loss: warms up 1 connection first, then runs 8 real HTTP RTT probes
- *    on keep-alive connections (discarding cold TLS setup so latency reflects real network RTT).
- * 2. Multi-Stream Parallel Download (4x/6x concurrent streams, or 1x in Single mode):
- *    streams real bytes, trims the first 1.5s TCP slow-start ramp-up, computes Ookla trimmed mean,
- *    and simultaneously measures Download Loaded Latency (bufferbloat).
- * 3. Multi-Stream Parallel Upload (fixed-length POSTs):
- *    measures real sustained upload Mbps after warm-up trim + Upload Loaded Latency.
- * Zero simulated, cached, or synthetic values.
+ * Accuracy guarantees (zero fake or inflated metrics):
+ * 1. `Accept-Encoding: identity` is forced on every HTTP connection so the HTTP stack NEVER
+ *    transparently decompresses `.gz`/gzipped payloads and inflates download byte counts.
+ * 2. Upload counts bytes STRICTLY AFTER the remote server returns HTTP `200..299` (`responseCode`),
+ *    so local OS TCP send-buffer (`SO_SNDBUF`) writes are NEVER miscounted as uploaded bandwidth.
+ * 3. Idle Ping uses Ookla's minimum clean keep-alive RTT after warm-up (excluding cold TLS setup),
+ *    while Jitter & Packet Loss are computed from all live RTT probes.
  */
 object RealSpeedTestEngine {
 
@@ -149,7 +148,9 @@ object RealSpeedTestEngine {
         conn.readTimeout = readTimeoutMs
         conn.useCaches = false
         conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", "pnifox-speedtest/2.6.7")
+        conn.setRequestProperty("User-Agent", "pnifox-speedtest/2.6.10")
+        // CRITICAL: disable transparent gzip decompression so read() counts exact wire bytes
+        conn.setRequestProperty("Accept-Encoding", "identity")
         conn.setRequestProperty("Cache-Control", "no-cache, no-store")
         conn.setRequestProperty("Connection", "keep-alive")
         return conn
@@ -215,9 +216,10 @@ object RealSpeedTestEngine {
         mode: SpeedTestMode,
         activeSocksPort: Int?,
         server: SpeedTestServer = SpeedTestServer.INTERNATIONAL,
+        viaSystemVpn: Boolean = false,
         onProgress: (SpeedTestSnapshot) -> Unit,
     ): SpeedTestSnapshot = withContext(Dispatchers.IO) {
-        val viaTunnel = activeSocksPort != null && activeSocksPort > 0
+        val viaTunnel = viaSystemVpn || (activeSocksPort != null && activeSocksPort > 0)
         var snap = SpeedTestSnapshot(
             isRunning = true,
             server = server,
@@ -235,8 +237,8 @@ object RealSpeedTestEngine {
 
         // 0b. Real Exit IP & Country via Cloudflare trace
         val traceInfo = runCatching {
-            if (viaTunnel) {
-                RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", activeSocksPort!!, timeoutMs = 4500)
+            if (activeSocksPort != null && activeSocksPort > 0) {
+                RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", activeSocksPort, timeoutMs = 4500)
             } else {
                 val c = openUrl("https://1.1.1.1/cdn-cgi/trace", null, 3500, 3500)
                 val body = c.inputStream.bufferedReader().readText()
@@ -264,11 +266,11 @@ object RealSpeedTestEngine {
             val ms = probeEndpointRttMs(endpoint, activeSocksPort, timeoutMs = 3500)
             if (ms != null) latencies += ms
             val sorted = latencies.sorted()
-            val medianOrMin = if (sorted.isNotEmpty()) sorted[sorted.size / 3] else null
+            val minCleanRtt = sorted.firstOrNull() // Ookla-style minimum clean keep-alive RTT
             val curJitter = computeJitter(latencies)
             val loss = (((i + 1 - latencies.size) * 100) / (i + 1)).coerceIn(0, 100)
             snap = snap.copy(
-                pingMs = medianOrMin,
+                pingMs = minCleanRtt,
                 jitterMs = curJitter,
                 packetLossPct = loss,
                 progress = if (mode.includeThroughput) 0.04f + 0.14f * ((i + 1f) / probeCount) else ((i + 1f) / probeCount),
@@ -393,6 +395,8 @@ object RealSpeedTestEngine {
         onProgress(snap)
 
         // 3. Multi-Stream Real Upload Test + Upload Loaded Latency
+        // CRITICAL: Count bytes ONLY AFTER HTTP 200..299 responseCode confirms server receipt,
+        // so local OS TCP send-buffer (SO_SNDBUF) writes NEVER inflate upload Mbps.
         snap = snap.copy(phase = SpeedTestPhase.UPLOAD, progress = 0.62f, liveMbps = 0.0)
         onProgress(snap)
 
@@ -406,7 +410,7 @@ object RealSpeedTestEngine {
             cloudflareEndpoint.uploadUrl
         }
 
-        val ulTotalBytes = AtomicLong(0L)
+        val ulAckedBytes = AtomicLong(0L)
         val ulWarmupBytes = AtomicLong(0L)
         val ulWarmupCaptured = AtomicBoolean(false)
         val ulStop = AtomicBoolean(false)
@@ -414,7 +418,8 @@ object RealSpeedTestEngine {
         val ulWindowSamples = mutableListOf<Double>()
 
         val ulStartMs = System.currentTimeMillis()
-        val uploadChunkBytes = 2 * 1024 * 1024 // 2 MB fixed-length POST blocks per stream
+        // 256 KB per POST block gives fine-grained server-ACKed throughput without buffer inflation
+        val uploadChunkBytes = 256 * 1024
         val payloadBuf = ByteArray(32 * 1024) { ((it * 31) and 0x7F).toByte() }
 
         coroutineScope {
@@ -433,13 +438,18 @@ object RealSpeedTestEngine {
                                     val toWrite = minOf(payloadBuf.size, uploadChunkBytes - sent)
                                     out.write(payloadBuf, 0, toWrite)
                                     sent += toWrite
-                                    ulTotalBytes.addAndGet(toWrite.toLong())
                                 }
                                 out.flush()
                             }
-                            val code = runCatching { c.responseCode }.getOrDefault(0)
+                            val code = c.responseCode
+                            runCatching { c.inputStream.close() }
                             c.disconnect()
-                            code in 200..299
+                            if (code in 200..299 && sent == uploadChunkBytes) {
+                                ulAckedBytes.addAndGet(sent.toLong())
+                                true
+                            } else {
+                                false
+                            }
                         }.getOrDefault(false)
                         if (!ok) delay(250L)
                     }
@@ -459,10 +469,10 @@ object RealSpeedTestEngine {
             var prevBytes = 0L
             var prevTime = System.nanoTime()
             while (isActive) {
-                delay(220L)
+                delay(250L)
                 val nowMs = System.currentTimeMillis()
                 val elapsedMs = nowMs - ulStartMs
-                val curBytes = ulTotalBytes.get()
+                val curBytes = ulAckedBytes.get()
                 if (!ulWarmupCaptured.get() && elapsedMs >= warmupMs) {
                     ulWarmupBytes.set(curBytes)
                     ulWarmupCaptured.set(true)
@@ -473,14 +483,16 @@ object RealSpeedTestEngine {
                 prevBytes = curBytes
                 prevTime = nowNs
 
-                if (elapsedMs >= warmupMs && instMbps > 0.0) {
-                    ulWindowSamples += instMbps
-                }
-                val sustainedMbps = if (ulWarmupCaptured.get() && elapsedMs > warmupMs + 200L) {
+                val sustainedMbps = if (ulWarmupCaptured.get() && elapsedMs > warmupMs + 300L) {
                     val activeSec = (elapsedMs - warmupMs) / 1000.0
                     ((curBytes - ulWarmupBytes.get()).coerceAtLeast(0L) * 8.0) / activeSec / 1_000_000.0
+                } else if (elapsedMs > 400L) {
+                    (curBytes * 8.0) / (elapsedMs / 1000.0) / 1_000_000.0
                 } else {
-                    instMbps
+                    0.0
+                }
+                if (elapsedMs >= warmupMs && sustainedMbps > 0.0) {
+                    ulWindowSamples += sustainedMbps
                 }
                 val loadedAvg = synchronized(ulLoadedSamples) {
                     if (ulLoadedSamples.isNotEmpty()) ulLoadedSamples.average().toInt() else null
@@ -490,7 +502,7 @@ object RealSpeedTestEngine {
                     liveMbps = sustainedMbps,
                     uploadMbps = sustainedMbps,
                     uploadLoadedPingMs = loadedAvg,
-                    uploadSamples = (snap.uploadSamples + instMbps.toFloat()).takeLast(48),
+                    uploadSamples = (snap.uploadSamples + sustainedMbps.toFloat()).takeLast(48),
                     progress = 0.62f + frac * 0.36f,
                 )
                 onProgress(snap)

@@ -122,6 +122,8 @@ class WindowsVpnController(
     @Volatile private var userRequestedDisconnect = false
     @Volatile private var coreProcess: Process? = null
     @Volatile private var secondaryProcess: Process? = null
+    private val extraDnsttProcesses = java.util.concurrent.CopyOnWriteArrayList<Process>()
+    @Volatile private var dnsttLoadBalancer: LocalTcpLoadBalancer? = null
     @Volatile private var gatewayProcess: Process? = null
     @Volatile private var localDesyncServer: LocalDpiDesyncServer? = null
     @Volatile private var activeHttpGatewayPort: Int? = null
@@ -579,11 +581,22 @@ class WindowsVpnController(
         } else {
             innerAether
         }
-        val hasCachedIp = effectiveAether.endpointIp.isNotBlank() || effectiveAether.lastScannedEndpointIp.isNotBlank()
+        val finalAether = if (psiphonStandalone && effectiveAether.psiphonCdnFrontingIps.isBlank()) {
+            onStage("Resolving live Akamai/CDN edge IPs...", "در حال یافتن خودکار آی‌پی‌های زنده Akamai / CDN...")
+            val autoIps = CdnEdgeAutoResolver.resolveLiveCdnIps(
+                cdnSets = effectiveAether.psiphonCdnSets,
+                maxIps = 12,
+                onLog = { msg -> logs.append("CDN-Auto", LogLevel.INFO, msg) },
+            )
+            if (autoIps.isNotEmpty()) effectiveAether.copy(psiphonCdnFrontingIps = autoIps.joinToString(",")) else effectiveAether
+        } else {
+            effectiveAether
+        }
+        val hasCachedIp = finalAether.endpointIp.isNotBlank() || finalAether.lastScannedEndpointIp.isNotBlank()
         val usingCachedAttempt = !forceFreshScan && hasCachedIp && !psiphonStandalone
         val args = argBuilder.buildRunArgs(
             appSettings = innerApp,
-            aether = effectiveAether,
+            aether = finalAether,
             nativeDir = coreLocator.resolveCoresDirectory().absolutePath,
             workDir = dir,
             psiphonServersDatPath = null,
@@ -883,22 +896,57 @@ class WindowsVpnController(
             DnsEngineType.CUSTOM_DNSTT -> {
                 val dnsttExe = coreLocator.binaryFile("dnstt-client.exe")
                 if (!dnsttExe.exists()) return ConnectionError.MissingBinary("dnstt-client.exe", dnsttExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+                val effectiveFreq = (if (dns.mode == DnsTunnelMode.SUPER_DNS) maxOf(dns.tunnelFrequency, 4) else dns.tunnelFrequency).coerceIn(1, 8)
                 val directSocks = dns.innerProtocol == DnsInnerProtocol.SOCKS5
                 val dnsttListenPort = if (directSocks) coreSocksPort else coreSocksPort - 1
-                val dnsttArgs = argBuilder.buildDnsttArgs(dns, localSocksPort = dnsttListenPort)
-                val dnsttProc = ProcessBuilder(listOf(dnsttExe.absolutePath) + dnsttArgs)
-                    .directory(dnsttExe.parentFile)
-                    .redirectErrorStream(true)
-                    .start()
-                if (directSocks) {
-                    coreProcess = dnsttProc
-                    pumpProcessOutput("DNSTT", dnsttProc, onLastLine)
-                    awaitSocksReady("DNSTT", dnsttProc, coreSocksPort, timeoutMs = 12_000L)
+
+                if (effectiveFreq > 1) {
+                    val basePort = 10831
+                    val healthyPorts = mutableListOf<Int>()
+                    logs.append("DNSTT", LogLevel.INFO, "Launching $effectiveFreq parallel DNSTT frequency channels -> 127.0.0.1:$dnsttListenPort")
+                    for (idx in 0 until effectiveFreq) {
+                        val port = basePort + idx
+                        val args = argBuilder.buildDnsttArgs(dns, localSocksPort = port)
+                        val p = ProcessBuilder(listOf(dnsttExe.absolutePath) + args)
+                            .directory(dnsttExe.parentFile)
+                            .redirectErrorStream(true)
+                            .start()
+                        extraDnsttProcesses.add(p)
+                        if (idx == 0) {
+                            if (directSocks) coreProcess = p else secondaryProcess = p
+                        }
+                        pumpProcessOutput("DNSTT#${idx + 1}", p, onLastLine)
+                        val deadline = System.currentTimeMillis() + 5_000L
+                        while (System.currentTimeMillis() < deadline && p.isAlive) {
+                            val ok = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 350) }; true }.getOrDefault(false)
+                            if (ok) { healthyPorts += port; break }
+                            kotlinx.coroutines.delay(150L)
+                        }
+                    }
+                    if (healthyPorts.isEmpty()) return ConnectionError.HandshakeTimeout("No DNSTT frequency channels bound locally.")
+                    val lb = LocalTcpLoadBalancer(listenPort = dnsttListenPort, upstreamPorts = healthyPorts)
+                    if (!lb.start()) return ConnectionError.ProcessExited(-1, "Failed to bind DNSTT load balancer on 127.0.0.1:$dnsttListenPort")
+                    dnsttLoadBalancer = lb
+                    logs.append("DNSTT", LogLevel.INFO, "DNSTT Multi-Frequency active: ${healthyPorts.size}/$effectiveFreq parallel channels -> 127.0.0.1:$dnsttListenPort")
+                    if (directSocks) return null
                 } else {
-                    secondaryProcess = dnsttProc
-                    pumpProcessOutput("DNSTT", dnsttProc, onLastLine)
-                    val innerErr = awaitSocksReady("DNSTT-Inner", dnsttProc, dnsttListenPort, timeoutMs = 10_000L)
-                    if (innerErr != null) return innerErr
+                    val dnsttArgs = argBuilder.buildDnsttArgs(dns, localSocksPort = dnsttListenPort)
+                    val dnsttProc = ProcessBuilder(listOf(dnsttExe.absolutePath) + dnsttArgs)
+                        .directory(dnsttExe.parentFile)
+                        .redirectErrorStream(true)
+                        .start()
+                    if (directSocks) {
+                        coreProcess = dnsttProc
+                        pumpProcessOutput("DNSTT", dnsttProc, onLastLine)
+                        return awaitSocksReady("DNSTT", dnsttProc, coreSocksPort, timeoutMs = 12_000L)
+                    } else {
+                        secondaryProcess = dnsttProc
+                        pumpProcessOutput("DNSTT", dnsttProc, onLastLine)
+                        val innerErr = awaitSocksReady("DNSTT-Inner", dnsttProc, dnsttListenPort, timeoutMs = 10_000L)
+                        if (innerErr != null) return innerErr
+                    }
+                }
+                if (!directSocks) {
                     val sbExe = coreLocator.binaryFile("sing-box.exe")
                     if (!sbExe.exists()) return ConnectionError.MissingBinary("sing-box.exe", sbExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
                     val cfg = File(store.runtimeDir, "singbox-dnstt-ssh.json")
@@ -913,6 +961,8 @@ class WindowsVpnController(
                     coreProcess = sbProc
                     pumpProcessOutput("DNSTT-SSH", sbProc, onLastLine)
                     awaitSocksReady("DNSTT-SSH", sbProc, coreSocksPort, timeoutMs = 15_000L)
+                } else {
+                    null
                 }
             }
         }
@@ -1436,6 +1486,10 @@ class WindowsVpnController(
         coreProcess = null
         killProcessTree(secondaryProcess)
         secondaryProcess = null
+        dnsttLoadBalancer?.stop()
+        dnsttLoadBalancer = null
+        extraDnsttProcesses.forEach { killProcessTree(it) }
+        extraDnsttProcesses.clear()
         localDesyncServer?.stop()
         localDesyncServer = null
         spoofServer.stop()

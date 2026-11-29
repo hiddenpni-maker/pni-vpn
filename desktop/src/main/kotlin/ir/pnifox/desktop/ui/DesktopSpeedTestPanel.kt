@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -133,7 +134,7 @@ fun DesktopSpeedTestCard(
                 } else {
                     val activeBrush = if (isUpload) Brush.sweepGradient(listOf(DeskPurple, DeskPink, DeskPurple)) else Brush.sweepGradient(listOf(DeskBlue, DeskCyan, DeskCyan))
                     val needleColor = if (isUpload) DeskPurple else DeskCyan
-                    Box(modifier = Modifier.size(206.dp).clickable { onToggleRun() }, contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(216.dp).clickable { onToggleRun() }, contentAlignment = Alignment.Center) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val strokeW = 13.dp.toPx()
                             val pad = strokeW + 7.dp.toPx()
@@ -163,8 +164,8 @@ fun DesktopSpeedTestCard(
                             drawLine(needleColor, Offset(cx, cy), Offset(cx + (cos(angleRad) * needleLen).toFloat(), cy + (sin(angleRad) * needleLen).toFloat()), 3.5.dp.toPx(), StrokeCap.Round)
                             drawCircle(needleColor, 5.dp.toPx(), Offset(cx, cy))
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 84.dp)) {
-                            Text(String.format(Locale.US, "%.1f", snap.liveMbps), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 64.dp)) {
+                            Text(String.format(Locale.US, "%.1f", snap.liveMbps), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
                             Text("Mbps", color = needleColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -202,13 +203,23 @@ fun DesktopSpeedTestCard(
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(enabled = !snap.isRunning) { onSelectServer(srv) },
                             ) {
-                                Text(
-                                    text = "${srv.flag} ${if (isFa) srv.labelFa else srv.labelEn}",
-                                    color = if (selected) DeskCyan else Color(0xFFCBD5E1),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
+                                ) {
+                                    if (srv == SpeedTestServer.IRAN_DOMESTIC) {
+                                        DesktopCountryFlag(locationOrCode = "IR", width = 16.dp, height = 11.dp)
+                                    } else {
+                                        Text("🌍", fontSize = 12.sp)
+                                    }
+                                    Text(
+                                        text = if (isFa) srv.labelFa else srv.labelEn,
+                                        color = if (selected) DeskCyan else Color(0xFFCBD5E1),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
                     }
@@ -228,8 +239,14 @@ fun DesktopSpeedTestCard(
                                 onClick = onToggleRun,
                                 shape = RoundedCornerShape(20.dp),
                                 border = BorderStroke(1.dp, if (snap.isRunning) Color(0xFFEF4444) else DeskCyan),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             ) {
-                                Text(if (snap.isRunning) dtr("STOP", "توقف") else dtr("TEST AGAIN", "تست مجدد"), color = if (snap.isRunning) Color(0xFFEF4444) else DeskCyan, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (snap.isRunning) dtr("STOP", "توقف") else dtr("TEST AGAIN", "تست مجدد"),
+                                    color = if (snap.isRunning) Color(0xFFEF4444) else DeskCyan,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
                             }
                         }
                         Text(
@@ -238,21 +255,26 @@ fun DesktopSpeedTestCard(
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
-                    Text(
-                        text = buildString {
-                            val srvLabel = snap.activeServerLabel.ifBlank {
-                                "${snap.server.flag} ${if (isFa) snap.server.labelFa else snap.server.labelEn}"
-                            }
-                            append(srvLabel)
-                            if (snap.exitIp.isNotBlank()) {
-                                append("  •  ")
-                                append(CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation))
-                            }
-                        },
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (snap.exitLocation.isNotBlank()) {
+                            DesktopCountryFlag(locationOrCode = snap.exitLocation, width = 18.dp, height = 12.dp)
+                        }
+                        Text(
+                            text = buildString {
+                                val srvLabel = snap.activeServerLabel.ifBlank {
+                                    if (isFa) snap.server.labelFa else snap.server.labelEn
+                                }
+                                append(srvLabel)
+                                if (snap.exitIp.isNotBlank()) {
+                                    append("  •  ")
+                                    append(CountryFlagHelper.formatExitIpPlain(snap.exitIp, snap.exitLocation))
+                                }
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                     if (!snap.errorMessage.isNullOrBlank()) {
                         Text(snap.errorMessage.orEmpty(), style = MaterialTheme.typography.labelSmall, color = Color(0xFFF87171))
                     }

@@ -1,0 +1,116 @@
+package ir.pnifox.core.vpn
+
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Genuine round-robin TCP load balancer with automatic channel failover for
+ * Multi-Frequency parallel DNSTT tunnels (`tunnelFrequency` = 2..8).
+ *
+ * Accepts local connections on `127.0.0.1:<listenPort>` and distributes each TCP stream
+ * across live parallel `dnstt-client` / `libdnstt.so` upstream channels.
+ */
+class LocalTcpLoadBalancer(
+    private val listenPort: Int,
+    private val upstreamPorts: List<Int>,
+) {
+    private val running = AtomicBoolean(false)
+    private val rrIndex = AtomicInteger(0)
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+    private val executor = Executors.newCachedThreadPool { r ->
+        Thread(r, "pnifox-dnstt-lb").apply { isDaemon = true }
+    }
+
+    fun start(): Boolean {
+        if (upstreamPorts.isEmpty()) return false
+        if (!running.compareAndSet(false, true)) return true
+        return try {
+            val srv = ServerSocket(listenPort, 64, InetAddress.getByName("127.0.0.1"))
+            srv.reuseAddress = true
+            serverSocket = srv
+            executor.submit { acceptLoop(srv) }
+            true
+        } catch (_: Exception) {
+            running.set(false)
+            false
+        }
+    }
+
+    private fun acceptLoop(srv: ServerSocket) {
+        while (running.get() && !srv.isClosed) {
+            val client = try {
+                srv.accept()
+            } catch (_: Exception) {
+                break
+            }
+            executor.submit { handleClient(client) }
+        }
+    }
+
+    private fun handleClient(client: Socket) {
+        val upstream = connectNextHealthyUpstream()
+        if (upstream == null) {
+            runCatching { client.close() }
+            return
+        }
+        runCatching {
+            client.tcpNoDelay = true
+            upstream.tcpNoDelay = true
+        }
+        val t1 = executor.submit { pipe(client.getInputStream(), upstream.getOutputStream(), upstream) }
+        val t2 = executor.submit { pipe(upstream.getInputStream(), client.getOutputStream(), client) }
+        runCatching { t1.get() }
+        runCatching { t2.get() }
+        runCatching { client.close() }
+        runCatching { upstream.close() }
+    }
+
+    private fun connectNextHealthyUpstream(): Socket? {
+        val n = upstreamPorts.size
+        if (n == 0) return null
+        val start = (rrIndex.getAndIncrement() and 0x7FFFFFFF) % n
+        for (attempt in 0 until n) {
+            val port = upstreamPorts[(start + attempt) % n]
+            val sock = try {
+                Socket().apply {
+                    connect(InetSocketAddress("127.0.0.1", port), 2500)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (sock != null) return sock
+        }
+        return null
+    }
+
+    private fun pipe(inp: InputStream, out: OutputStream, peerToShutdown: Socket) {
+        val buf = ByteArray(16 * 1024)
+        try {
+            while (running.get()) {
+                val read = inp.read(buf)
+                if (read <= 0) break
+                out.write(buf, 0, read)
+                out.flush()
+            }
+        } catch (_: Exception) {
+            // Stream closed or reset
+        } finally {
+            runCatching { peerToShutdown.shutdownOutput() }
+        }
+    }
+
+    fun stop() {
+        running.set(false)
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        runCatching { executor.shutdownNow() }
+    }
+}

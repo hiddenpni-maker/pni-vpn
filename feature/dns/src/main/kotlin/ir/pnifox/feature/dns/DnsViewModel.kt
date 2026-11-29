@@ -170,7 +170,7 @@ class DnsViewModel @Inject constructor(
     }
 
     fun setTunnelFrequency(freq: Int) = viewModelScope.launch {
-        preferencesRepo.updateDnsSettings { it.copy(tunnelFrequency = freq.coerceIn(1, 16)) }
+        preferencesRepo.updateDnsSettings { it.copy(tunnelFrequency = freq.coerceIn(1, 8)) }
     }
 
     fun setNameserver(value: String) = viewModelScope.launch {

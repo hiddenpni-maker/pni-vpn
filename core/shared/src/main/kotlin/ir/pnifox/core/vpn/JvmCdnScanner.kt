@@ -9,6 +9,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.math.BigInteger
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,14 +54,29 @@ object JvmCdnScanner {
     ): List<String> {
         val cleaned = cidrs
             .flatMap { it.split(',', ';', '\n', '\r', '\t', ' ') }
-            .map { it.trim() }
-            .filter { it.isNotBlank() && !it.startsWith("#") && !it.contains(':') }
+            .map { it.trim().removePrefix("[").removeSuffix("]") }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
             .distinct()
         if (cleaned.isEmpty()) return emptyList()
 
         val singles = mutableListOf<String>()
         val cidrEntries = mutableListOf<Triple<Long, Int, Long>>()
+        val ipv6Cidrs = mutableListOf<Pair<BigInteger, Int>>()
         for (token in cleaned.shuffled(Random)) {
+            if (token.contains(':')) {
+                if (token.contains('/')) {
+                    val netIp = token.substringBefore('/')
+                    val prefix = token.substringAfter('/').toIntOrNull()?.coerceIn(0, 128) ?: continue
+                    val base = ipv6ToBigInt(netIp) ?: continue
+                    val hostBits = 128 - prefix
+                    val masked = if (hostBits == 128) BigInteger.ZERO else base.shiftRight(hostBits).shiftLeft(hostBits)
+                    ipv6Cidrs += (masked to hostBits)
+                } else {
+                    val canonical = ipv6ToBigInt(token)?.let { bigIntToIpv6(it) }
+                    if (canonical != null && canonical !in excludeIps) singles += canonical
+                }
+                continue
+            }
             if (token.contains('-') && !token.contains('/')) {
                 val startLong = ipToLong(token.substringBefore('-').trim())
                 val endLong = ipToLong(token.substringAfter('-').trim())
@@ -91,6 +108,29 @@ object JvmCdnScanner {
 
         val picked = linkedSetOf<String>()
         singles.forEach { if (picked.size < maxSamples) picked += it }
+        if (ipv6Cidrs.isNotEmpty()) {
+            val v6Target = if (cidrEntries.isEmpty()) maxSamples else (maxSamples - picked.size) / 2
+            var v6Guard = 0
+            val v6Order = ipv6Cidrs.indices.shuffled(Random).toMutableList()
+            var v6Idx = 0
+            while (picked.size < maxSamples && picked.size < singles.size + v6Target && v6Guard < maxSamples * 6) {
+                v6Guard++
+                if (v6Idx >= v6Order.size) {
+                    v6Order.shuffle(Random)
+                    v6Idx = 0
+                }
+                val (netAddr, hostBits) = ipv6Cidrs[v6Order[v6Idx++]]
+                val candidate = if (hostBits <= 0) {
+                    bigIntToIpv6(netAddr)
+                } else {
+                    val randBytes = ByteArray(16).also { Random.nextBytes(it) }
+                    val randBig = BigInteger(1, randBytes)
+                    val hostMask = BigInteger.ONE.shiftLeft(hostBits).subtract(BigInteger.ONE)
+                    bigIntToIpv6(netAddr.or(randBig.and(hostMask)))
+                }
+                if (candidate !in excludeIps) picked += candidate
+            }
+        }
         if (cidrEntries.isEmpty()) return picked.take(maxSamples)
 
         // Round-robin across ALL shuffled prefixes first so 100 samples span up to 100 distinct subnets
@@ -341,6 +381,23 @@ object JvmCdnScanner {
 
     private fun isIpv4(s: String): Boolean =
         Regex("""^\d{1,3}(\.\d{1,3}){3}$""").matches(s)
+
+    private fun ipv6ToBigInt(raw: String): BigInteger? = runCatching {
+        val clean = raw.trim().removePrefix("[").removeSuffix("]")
+        if (!clean.contains(':')) return null
+        val bytes = InetAddress.getByName(clean).address
+        if (bytes.size != 16) return null
+        BigInteger(1, bytes)
+    }.getOrNull()
+
+    private fun bigIntToIpv6(value: BigInteger): String {
+        val raw = value.toByteArray()
+        val buf = ByteArray(16)
+        val srcStart = if (raw.size > 16) raw.size - 16 else 0
+        val copyLen = minOf(raw.size, 16)
+        System.arraycopy(raw, srcStart, buf, 16 - copyLen, copyLen)
+        return InetAddress.getByAddress(buf).hostAddress ?: "::1"
+    }
 
     private fun ipToLong(ip: String): Long? {
         val parts = ip.split('.')

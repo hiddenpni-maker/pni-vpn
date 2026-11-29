@@ -356,6 +356,7 @@ class ScannerViewModel @Inject constructor(
                 ScanProvider.FASTLY -> "scanner/fastly_v4.txt"
                 ScanProvider.GCORE -> "scanner/gcore_v4.txt"
                 ScanProvider.WARP -> "scanner/warp_cidrs.txt"
+                ScanProvider.CLOUDFLARE_IPV6 -> "scanner/cf_v6.txt"
                 ScanProvider.CUSTOM -> null
             }
             val lines = if (assetFile != null) {

@@ -65,6 +65,8 @@ class NativeProcessManager @Inject constructor(
     private val geoLock = Any()
     private var activeProcess: Process? = null
     private var secondaryProcess: Process? = null
+    private val extraDnsttProcesses = java.util.concurrent.CopyOnWriteArrayList<Process>()
+    @Volatile private var dnsttLoadBalancer: LocalTcpLoadBalancer? = null
     private var outputPumpJob: Job? = null
     private var secondaryOutputPumpJob: Job? = null
     @Volatile private var xrayStarted = false
@@ -333,7 +335,7 @@ class NativeProcessManager @Inject constructor(
             )
         }
         val isStandaloneCdn = appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN || aether.psiphonMode.isStandalone
-        val effectiveAether = if (!isStandaloneCdn && aether.echEnabled && aether.smartEchBootstrap && aether.echBase64Override.isBlank()) {
+        val baseAether = if (!isStandaloneCdn && aether.echEnabled && aether.smartEchBootstrap && aether.echBase64Override.isBlank()) {
             onStageUpdate("Bootstrapping Smart ECH (DoH/DoT/53)...", "در حال دریافت هوشمند کلید ECH...")
             val res = EchBootstrapResolver.resolveEchConfig(
                 targetDomain = aether.echDomain.ifBlank { "cloudflare-ech.com" },
@@ -343,6 +345,17 @@ class NativeProcessManager @Inject constructor(
             if (res != null) aether.copy(echBase64Override = res.echConfigBase64) else aether
         } else {
             aether
+        }
+        val effectiveAether = if (isStandaloneCdn && baseAether.psiphonCdnFrontingIps.isBlank()) {
+            onStageUpdate("Resolving live Akamai/CDN edge IPs...", "در حال یافتن خودکار آی‌پی‌های زنده Akamai / CDN...")
+            val autoIps = CdnEdgeAutoResolver.resolveLiveCdnIps(
+                cdnSets = baseAether.psiphonCdnSets,
+                maxIps = 12,
+                onLog = { msg -> logs.append("CDN-Auto", LogLevel.INFO, msg) },
+            )
+            if (autoIps.isNotEmpty()) baseAether.copy(psiphonCdnFrontingIps = autoIps.joinToString(",")) else baseAether
+        } else {
+            baseAether
         }
         val usePsiphon = argBuilder.isPsiphonActive(appSettings, aether)
         val useTor = argBuilder.isTorActive(appSettings, aether)
@@ -516,18 +529,30 @@ class NativeProcessManager @Inject constructor(
             )
         }
 
+        val effectiveFreq = (if (dns.mode == DnsTunnelMode.SUPER_DNS) maxOf(dns.tunnelFrequency, 4) else dns.tunnelFrequency).coerceIn(1, 8)
         val innerDnsttPort = 10823
         when (dns.innerProtocol) {
             DnsInnerProtocol.SOCKS5 -> {
-                val args = argBuilder.buildDnsttArgs(dns, localSocksPort)
-                launchAndAwaitCoreReady(
-                    tag = "DNSTT",
-                    command = listOf(exe.absolutePath) + args,
-                    socksPort = localSocksPort,
-                    timeoutMs = 18_000L,
-                    verifySocksReply = true,
-                    socksReplyReadTimeoutMs = 4_500,
-                )
+                if (effectiveFreq <= 1) {
+                    val args = argBuilder.buildDnsttArgs(dns, localSocksPort)
+                    launchAndAwaitCoreReady(
+                        tag = "DNSTT",
+                        command = listOf(exe.absolutePath) + args,
+                        socksPort = localSocksPort,
+                        timeoutMs = 18_000L,
+                        verifySocksReply = true,
+                        socksReplyReadTimeoutMs = 4_500,
+                    )
+                } else {
+                    launchParallelDnsttPool(
+                        exe = exe,
+                        dns = dns,
+                        channels = effectiveFreq,
+                        listenPort = localSocksPort,
+                        timeoutMs = 18_000L,
+                        verifySocksReply = true,
+                    )
+                }
             }
             DnsInnerProtocol.SSH -> {
                 if (dns.sshUsername.isBlank()) {
@@ -544,9 +569,20 @@ class NativeProcessManager @Inject constructor(
                         buildHint = "Build sing-box core.",
                     )
                 }
-                // Step 1: Launch dnstt-client forwarding DNS tunnel TCP onto innerDnsttPort
-                val dnsttArgs = argBuilder.buildDnsttArgs(dns, innerDnsttPort)
-                val dnsttErr = launchSecondaryAndAwaitTcpBind("DNSTT", listOf(exe.absolutePath) + dnsttArgs, innerDnsttPort, 8_000L)
+                // Step 1: Launch single or multi-frequency parallel dnstt-client channels onto innerDnsttPort
+                val dnsttErr = if (effectiveFreq <= 1) {
+                    val dnsttArgs = argBuilder.buildDnsttArgs(dns, innerDnsttPort)
+                    launchSecondaryAndAwaitTcpBind("DNSTT", listOf(exe.absolutePath) + dnsttArgs, innerDnsttPort, 8_000L)
+                } else {
+                    launchParallelDnsttPool(
+                        exe = exe,
+                        dns = dns,
+                        channels = effectiveFreq,
+                        listenPort = innerDnsttPort,
+                        timeoutMs = 10_000L,
+                        verifySocksReply = false,
+                    )
+                }
                 if (dnsttErr != null) {
                     stopAll()
                     return@withContext dnsttErr
@@ -574,14 +610,25 @@ class NativeProcessManager @Inject constructor(
                         lastLogLine = "Paste a valid vless:// link for DNSTT + VLESS mode.",
                     )
                 }
-                val dnsttArgs = argBuilder.buildDnsttArgs(dns, innerDnsttPort)
-                val dnsttErr = launchAndAwaitCoreReady(
-                    tag = "DNSTT",
-                    command = listOf(exe.absolutePath) + dnsttArgs,
-                    socksPort = innerDnsttPort,
-                    timeoutMs = 8_000L,
-                    verifySocksReply = false,
-                )
+                val dnsttErr = if (effectiveFreq <= 1) {
+                    val dnsttArgs = argBuilder.buildDnsttArgs(dns, innerDnsttPort)
+                    launchAndAwaitCoreReady(
+                        tag = "DNSTT",
+                        command = listOf(exe.absolutePath) + dnsttArgs,
+                        socksPort = innerDnsttPort,
+                        timeoutMs = 8_000L,
+                        verifySocksReply = false,
+                    )
+                } else {
+                    launchParallelDnsttPool(
+                        exe = exe,
+                        dns = dns,
+                        channels = effectiveFreq,
+                        listenPort = innerDnsttPort,
+                        timeoutMs = 10_000L,
+                        verifySocksReply = false,
+                    )
+                }
                 if (dnsttErr != null) {
                     stopAll()
                     return@withContext dnsttErr
@@ -999,6 +1046,89 @@ class NativeProcessManager @Inject constructor(
         )
     }
 
+    /**
+     * Launches [channels] real parallel `libdnstt.so` processes on consecutive loopback ports
+     * (`10831..10838`) and binds a genuine round-robin [LocalTcpLoadBalancer] on [listenPort].
+     */
+    private suspend fun launchParallelDnsttPool(
+        exe: File,
+        dns: DnsTunnelSettings,
+        channels: Int,
+        listenPort: Int,
+        timeoutMs: Long,
+        verifySocksReply: Boolean,
+    ): ConnectionError? = withContext(Dispatchers.IO) {
+        val basePort = 10831
+        val healthyPorts = mutableListOf<Int>()
+        logs.append("DNSTT", LogLevel.INFO, "Launching $channels parallel DNSTT frequency channels -> 127.0.0.1:$listenPort")
+        for (idx in 0 until channels) {
+            val port = basePort + idx
+            val args = argBuilder.buildDnsttArgs(dns, port)
+            val pb = ProcessBuilder(listOf(exe.absolutePath) + args)
+                .directory(aetherWorkDir)
+                .redirectErrorStream(true)
+            val proc = runCatching { pb.start() }.getOrNull() ?: continue
+            extraDnsttProcesses.add(proc)
+            if (idx == 0) {
+                activeProcess = proc
+            }
+            scope.launch {
+                runCatching {
+                    proc.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { l -> logs.append("DNSTT#${idx + 1}", LogLevel.INFO, l) }
+                    }
+                }
+            }
+            val deadline = System.currentTimeMillis() + (timeoutMs / channels.coerceAtLeast(1)).coerceIn(3_000L, 8_000L)
+            var ready = false
+            while (System.currentTimeMillis() < deadline && proc.isAlive) {
+                if (runCatching { Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", port), 350) }; true }.getOrDefault(false)) {
+                    ready = true
+                    break
+                }
+                delay(150L)
+            }
+            if (ready) {
+                healthyPorts += port
+            }
+        }
+        if (healthyPorts.isEmpty()) {
+            stopAll()
+            return@withContext ConnectionError.HandshakeTimeout(
+                reasonEn = "None of $channels DNSTT frequency channels bound locally.",
+                reasonFa = "هیچ‌کدام از $channels کانال موازی DNSTT راه‌اندازی نشد.",
+            )
+        }
+        val lb = LocalTcpLoadBalancer(listenPort = listenPort, upstreamPorts = healthyPorts)
+        if (!lb.start()) {
+            stopAll()
+            return@withContext ConnectionError.ProcessExited(-1, "Failed to bind DNSTT load balancer on 127.0.0.1:$listenPort")
+        }
+        dnsttLoadBalancer = lb
+        logs.append("DNSTT", LogLevel.INFO, "DNSTT Multi-Frequency active: ${healthyPorts.size}/$channels parallel channels -> 127.0.0.1:$listenPort")
+        if (verifySocksReply) {
+            val ok = runCatching {
+                Socket().use { s ->
+                    s.connect(InetSocketAddress("127.0.0.1", listenPort), 1500)
+                    s.soTimeout = 4_500
+                    s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                    s.getOutputStream().flush()
+                    val reply = ByteArray(2)
+                    val n = s.getInputStream().read(reply)
+                    n == 2 && reply[0] == 0x05.toByte()
+                }
+            }.getOrDefault(false)
+            if (!ok) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout(
+                    reasonEn = "DNSTT multi-channel tunnel did not complete SOCKS5 greeting.",
+                    reasonFa = "تونل چندکاناله DNSTT پاسخ SOCKS5 برنگرداند.",
+                )
+            }
+        }
+        null
+    }
+
     fun stopAll() {
         runCatching { mhrEngineManager.stop() }
         outputPumpJob?.cancel()
@@ -1013,6 +1143,10 @@ class NativeProcessManager @Inject constructor(
             terminateProcessGracefully(proc)
         }
         secondaryProcess = null
+        dnsttLoadBalancer?.stop()
+        dnsttLoadBalancer = null
+        extraDnsttProcesses.forEach { proc -> terminateProcessGracefully(proc) }
+        extraDnsttProcesses.clear()
         killOrphanedProcesses("libpsiphon.so")
         if (xrayStarted) {
             runCatching {

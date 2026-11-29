@@ -387,14 +387,20 @@ fun main() = application {
                                 DesktopTab.MHR -> MhrDesktopTab(state, holder)
                                 DesktopTab.DNS -> DnsDesktopTab(state, holder)
                                 DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
-                                DesktopTab.STATS -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    ir.pnifox.desktop.ui.DesktopSpeedTestCard(
-                                        snap = state.speedTest,
-                                        onSelectMode = holder::selectSpeedTestMode,
-                                        onSelectServer = holder::selectSpeedTestServer,
-                                        onToggleRun = holder::startOrStopSpeedTest,
-                                    )
-                                    DesktopCard {
+                                DesktopTab.STATS -> androidx.compose.foundation.lazy.LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    item {
+                                        ir.pnifox.desktop.ui.DesktopSpeedTestCard(
+                                            snap = state.speedTest,
+                                            onSelectMode = holder::selectSpeedTestMode,
+                                            onSelectServer = holder::selectSpeedTestServer,
+                                            onToggleRun = holder::startOrStopSpeedTest,
+                                        )
+                                    }
+                                    item {
+                                        DesktopCard {
                                     Text(dtr("Session & Lifetime Traffic", "نمودار و آمار مصرف"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(10.dp))
                                     Text(dtr("Session Download: ", "دانلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionRxBytes))
@@ -402,6 +408,7 @@ fun main() = application {
                                     Spacer(Modifier.height(8.dp))
                                     Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
                                     Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                                        }
                                     }
                                 }
                                 DesktopTab.SETTINGS -> SettingsDesktopTab(state, holder)

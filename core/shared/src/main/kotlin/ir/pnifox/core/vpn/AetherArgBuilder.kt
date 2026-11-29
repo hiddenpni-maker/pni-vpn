@@ -239,6 +239,8 @@ class AetherArgBuilder @Inject constructor() {
         }
 
         if (psiphonStandalone) {
+            add("--dns")
+            add(appSettings.localDns.trim().ifBlank { "1.1.1.1" })
             if (routesFile != null && routesFile.exists()) {
                 add("--routes")
                 add(routesFile.absolutePath)
@@ -270,11 +272,10 @@ class AetherArgBuilder @Inject constructor() {
             add(transport.cliFlag)
         }
 
-        add("--ip")
-        add(aether.ipVersion.cliValue)
-
         val effectiveMasqueTransport = if (psiphonReverse) MasqueTransport.HTTP2 else aether.masqueTransport
         val cachedIp = aether.endpointIp.trim().ifBlank { aether.lastScannedEndpointIp.trim() }
+        add("--ip")
+        add(if (!forceFreshScan && cachedIp.contains(':')) "v6" else aether.ipVersion.cliValue)
         val rawCachedPort = if (aether.endpointIp.isNotBlank()) aether.endpointPort else aether.lastScannedEndpointPort
         // Prevent 2-minute hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE HTTP/2 (TCP/443)
         val cachedPort = when {
@@ -295,7 +296,8 @@ class AetherArgBuilder @Inject constructor() {
                 add("20")
             }
         } else {
-            val peerSpec = "$cachedIp:$cachedPort"
+            val cleanHost = cachedIp.removePrefix("[").removeSuffix("]")
+            val peerSpec = if (cleanHost.contains(':')) "[$cleanHost]:$cachedPort" else "$cleanHost:$cachedPort"
             when (effectiveProto) {
                 AetherProtocol.MASQUE -> {
                     add("--peer")

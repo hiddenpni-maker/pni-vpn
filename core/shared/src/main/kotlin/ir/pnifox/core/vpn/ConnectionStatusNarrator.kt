@@ -56,14 +56,14 @@ object ConnectionStatusNarrator {
 
     private val psiphonLines = listOf(
         FunStatusLine("Waking up Psiphon layer for anti-sanction exit... 🛡️", "داریم لایه سایفون رو بیدار می‌کنیم تحریم‌ها بپرن... 🛡️"),
-        FunStatusLine("Chaining Psiphon inside WARP — double stealth! 🧅⚡", "زنجیر کردن سایفون داخل WARP — استتار دوبل! ⚡"),
+        FunStatusLine("Negotiating encrypted Psiphon tunnel... ⚡", "در حال برقراری تونل رمزنگاری‌شده سایفون... ⚡"),
         FunStatusLine("Psiphon is picking the cleanest foreign exit... 🌍", "سایفون داره بهترین خروجی خارجی رو سوا می‌کنه... 🌍"),
         FunStatusLine("Almost there — Psiphon is warming up its engines 🔥", "یه کم دیگه مونده — موتور سایفون گرم شد 🔥"),
     )
 
     private val akamaiLines = listOf(
         FunStatusLine("Sneaking through Akamai/CDN fronting... 🌐🕵️", "در حال عبور مخفیانه از لبه Akamai/CDN... 🌐🕵️"),
-        FunStatusLine("Testing CDN SNI hostnames (including pypi.org)... 🚀", "در حال تست SNIهای CDN برای پیدا کردن مسیر باز... 🚀"),
+        FunStatusLine("Testing clean CDN fronting routes... 🚀", "در حال تست مسیرهای CDN Fronting... 🚀"),
         FunStatusLine("Disguising traffic as normal CDN requests... 🎭", "ترافیک رو شبیه درخواست عادی CDN گریم کردیم... 🎭"),
     )
 
@@ -93,9 +93,9 @@ object ConnectionStatusNarrator {
             is TunnelState.Connecting -> {
                 val lower = state.stageLabelEn.lowercase()
                 when {
-                    lower.contains("akamai") || lower.contains("cdn") -> pick(akamaiLines, rotationSeed)
+                    lower.contains("akamai") || lower.contains("cdn fronting") -> pick(akamaiLines, rotationSeed)
                     lower.contains("psiphon") -> pick(psiphonLines, rotationSeed)
-                    lower.contains("tor") -> pick(torLines, rotationSeed)
+                    Regex("\\btor\\b").containsMatchIn(lower) || lower.contains("onion") -> pick(torLines, rotationSeed)
                     lower.contains("scan") -> pick(scanningLines, rotationSeed)
                     else -> pick(handshakeLines, rotationSeed)
                 }
@@ -106,6 +106,7 @@ object ConnectionStatusNarrator {
 
     fun fromLogLine(rawLine: String): FunStatusLine? {
         val line = rawLine.lowercase()
+        if (line.contains("launching:") || line.contains("aether::sysprofile")) return null
         val seed = System.nanoTime() / 1_000_000L
         return when {
             line.contains("registering") || line.contains("no warp identity") ->
@@ -114,7 +115,7 @@ object ConnectionStatusNarrator {
                 pick(scanningLines, seed)
             line.contains("selected masque") || line.contains("best gateway") || line.contains("selected endpoint") ->
                 FunStatusLine("Jackpot! Found a clean fast IP — locking in 🎯", "ایول! یه آی‌پی تمیز و موشکی پیدا شد — قفلش کردیم 🎯")
-            line.contains("fronted-meek") || line.contains("cdn") || line.contains("akamai") ->
+            line.contains("no tunnel underneath") || line.contains("psiphon shape: cdn") || line.contains("fronted-meek") ->
                 pick(akamaiLines, seed)
             line.contains("starting psiphon") || line.contains("dialing psiphon") || line.contains("psiphon can leave") ->
                 pick(psiphonLines, seed)
@@ -122,7 +123,7 @@ object ConnectionStatusNarrator {
                 FunStatusLine("Psiphon exit locked! Almost ready... 🌍✨", "آی‌پی خروجی سایفون قفل شد! یه لحظه دیگه وصلی... 🌍✨")
             line.contains("masque exit:") ->
                 FunStatusLine("MASQUE tunnel is live! Verifying exit... ⚡", "تونل MASQUE برقرار شد! در حال تایید خروجی... ⚡")
-            line.contains("bootstrapped") || line.contains("tor") ->
+            line.contains("aether::tor") || line.contains("bootstrapped ") || line.contains("tor is ready") || line.contains("starting tor") || line.contains("tor circuit") ->
                 pick(torLines, seed)
             line.contains("tunnel startup timed out") || line.contains("validation timed out") ->
                 FunStatusLine("That IP ghosted us — hunting a fresher one! 👻🔍", "این آی‌پی جواب نداد و پیچوند — داریم یکی تازه پیدا می‌کنیم! 👻🔍")

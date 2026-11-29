@@ -326,7 +326,11 @@ fun DnsRoute(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${state.settings.resolverAddress} • Frequency: ${state.settings.tunnelFrequency}",
+                                text = if (state.settings.engineType == DnsEngineType.CUSTOM_DNSTT) {
+                                    "${state.settings.resolverAddress} • ${tr("Channels", "کانال موازی")}: ${state.settings.tunnelFrequency}"
+                                } else {
+                                    state.settings.resolverAddress
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -345,11 +349,13 @@ fun DnsRoute(
                         ) {
                             Text(tr("Auto Select Server", "انتخاب سرور DNS"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        OutlinedButton(
-                            onClick = { showFreqDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Freq: ${state.settings.tunnelFrequency}", maxLines = 1)
+                        if (state.settings.engineType == DnsEngineType.CUSTOM_DNSTT) {
+                            OutlinedButton(
+                                onClick = { showFreqDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text("${tr("Channels", "فرکانس")}: ${state.settings.tunnelFrequency}", maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -641,13 +647,20 @@ fun DnsRoute(
             title = { Text(tr("Number of Tunnel Frequency", "تعداد فرکانس تونل")) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(selectedPreset?.let { if (isFa) it.titleFa else it.titleEn } ?: "DNS Tunnel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = tr(
+                            "Opens parallel DNSTT tunnel channels behind a local TCP load balancer (1–8).",
+                            "تعداد کانال‌های موازی واقعی DNSTT را با لودبالانسر محلی تنظیم می‌کند (۱ تا ۸ کانال).",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(14.dp))
                     Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                             IconButton(onClick = { freq = (freq - 1).coerceAtLeast(1) }) { Icon(Icons.Rounded.Remove, contentDescription = "-") }
                             Text(freq.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.width(40.dp))
-                            IconButton(onClick = { freq = (freq + 1).coerceAtMost(16) }) { Icon(Icons.Rounded.Add, contentDescription = "+") }
+                            IconButton(onClick = { freq = (freq + 1).coerceAtMost(8) }) { Icon(Icons.Rounded.Add, contentDescription = "+") }
                         }
                     }
                 }

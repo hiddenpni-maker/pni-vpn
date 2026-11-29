@@ -23,6 +23,7 @@ import ir.pnifox.core.model.PsiphonChainMode
 import ir.pnifox.core.model.ScenarioGoalId
 import ir.pnifox.core.model.ScenarioProfile
 import ir.pnifox.core.model.SubscriptionGroup
+import ir.pnifox.core.model.TransportMode
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
 import ir.pnifox.core.network.AppUpdateChecker
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -104,7 +106,7 @@ data class DesktopUiState(
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
-    val appVersion: String = "2.6.6",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.6.10",
 )
 
 private data class RuntimeUiFlags(
@@ -745,12 +747,16 @@ class DesktopStateHolder {
         val mode = flags.value.speedTest.mode
         val server = flags.value.speedTest.server
         val connected = controller.tunnelState.value as? TunnelState.Connected
-        val socksPort = connected?.localSocksPort
+        val isWinTunActive = connected != null && store.stateFlow.value.appSettings.transportMode == TransportMode.VPN
+        // When WinTUN VPN is active on Windows, all JVM traffic already routes through the VPN adapter;
+        // passing SOCKS5 double-proxy causes Java HttpURLConnection failures.
+        val socksPort = if (isWinTunActive) null else connected?.localSocksPort
         speedTestJob = scope.launch {
             ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
                 mode = mode,
                 activeSocksPort = socksPort,
                 server = server,
+                viaSystemVpn = isWinTunActive,
                 onProgress = { snap -> flags.value = flags.value.copy(speedTest = snap) },
             )
         }
@@ -815,13 +821,30 @@ class DesktopStateHolder {
         scope.launch {
             flags.value = flags.value.copy(isTestingAllServers = true)
             val list = store.stateFlow.value.profiles
-            var ok = 0
-            for (p in list) {
-                val ms = measureSingleProfileHttpDelay(p)
-                if (ms != null) ok++
-                store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
+            val okCount = java.util.concurrent.atomic.AtomicInteger(0)
+            try {
+                val sem = kotlinx.coroutines.sync.Semaphore(4)
+                kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                    kotlinx.coroutines.coroutineScope {
+                        list.map { p ->
+                            async(kotlinx.coroutines.Dispatchers.IO) {
+                                sem.withPermit {
+                                    val ms = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                        runCatching { measureSingleProfileHttpDelay(p) }.getOrNull()
+                                    }
+                                    if (ms != null) okCount.incrementAndGet()
+                                    store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                }
+            } finally {
+                flags.value = flags.value.copy(
+                    isTestingAllServers = false,
+                    statusBanner = "Real Delay probe finished: ${okCount.get()}/${list.size} reachable.",
+                )
             }
-            flags.value = flags.value.copy(isTestingAllServers = false, statusBanner = "Real Delay probe finished: $ok/${list.size} reachable.")
         }
     }
 

@@ -486,6 +486,7 @@ class WindowsVpnController(
                             )
                             return@withLock
                         }
+                        activeSocksGatewayPort = internalSocksPort
                         logs.append("WinTUN", LogLevel.INFO, "Wintun adapter 'pnifox-tun' active for all Windows apps & games.")
                     } else {
                         val gwErr = awaitSocksReady("WinGateway", gwProc, gatewaySocksPort, timeoutMs = 8_000L)
@@ -506,7 +507,7 @@ class WindowsVpnController(
                     startClashTrafficMonitor(clashPort = clashPort, clashSecret = clashSecret)
                 }
 
-                val exposedSocksPort = if (isMhrProxyOnly) internalSocksPort else gatewaySocksPort
+                val exposedSocksPort = if (isMhrProxyOnly || tunMode == WindowsTunnelMode.TUN_WINTUN) internalSocksPort else gatewaySocksPort
                 val activeDnsLabel = if (section == ActiveSectionEngine.GAMING) persisted.gamingSettings.selectedDnsIp else app.localDns.ifBlank { "1.1.1.1" }
                 val modeStr = if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) "Wintun VPN" else "System Proxy"
                 val netSummary = "$modeStr • DNS $activeDnsLabel" + if (app.bypassIranEnabled) " • Bypass IR" else ""
@@ -532,10 +533,11 @@ class WindowsVpnController(
                 delay(800L)
                 refreshActiveRealDelay()
                 val exitPair = withContext(Dispatchers.IO) {
-                    if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) {
+                    if (isDnsChangerOnly) {
                         RealDelaySocketProber.fetchExitIpDirect()
                     } else {
                         RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", exposedSocksPort)
+                            ?: RealDelaySocketProber.fetchExitIpDirect()
                     }
                 }
                 if (exitPair != null) {
@@ -634,6 +636,9 @@ class WindowsVpnController(
             if (psiphonStandalone) "در حال اتصال از طریق Akamai CDN..." else "در حال برقراری اتصال AETHER...",
         )
 
+        if (usesPsiphon) {
+            killOrphanedPsiphonWindows()
+        }
         val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
         val curPath = pb.environment()["PATH"].orEmpty()
         pb.environment()["PATH"] = "${bin.parentFile.absolutePath};$curPath"
@@ -1096,8 +1101,6 @@ class WindowsVpnController(
                     RealDelaySocketProber.measureDnsResolverLatencyMs(
                         persisted.dnsSettings.copy(mode = DnsTunnelMode.UDP, resolverAddress = persisted.gamingSettings.selectedDnsIp),
                     )
-                persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN ->
-                    RealDelaySocketProber.probeHttp204Direct()
                 else -> RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", activeSocksGatewayPort ?: connected.localSocksPort)
             }
             val cur = _tunnelState.value
@@ -1508,6 +1511,7 @@ class WindowsVpnController(
         }
         killProcessTree(coreProcess)
         coreProcess = null
+        killOrphanedPsiphonWindows()
         killProcessTree(secondaryProcess)
         secondaryProcess = null
         dnsttLoadBalancer?.stop()
@@ -1523,6 +1527,22 @@ class WindowsVpnController(
         _txSpeedBps.value = 0L
         if (updateState) {
             _tunnelState.value = TunnelState.Disconnected
+        }
+    }
+
+    private fun killOrphanedPsiphonWindows() {
+        runCatching {
+            ProcessHandle.allProcesses().forEach { ph ->
+                val cmd = ph.info().command().orElse("").lowercase()
+                if (cmd.endsWith("psiphon-tunnel-core.exe")) {
+                    runCatching { ph.destroyForcibly() }
+                }
+            }
+        }
+        runCatching {
+            val cacheDir = File(store.aetherDir, "psiphon-cache")
+            File(cacheDir, "psiphon.boltdb.lock").delete()
+            File(cacheDir, "psiphon.datastore.db.lock").delete()
         }
     }
 

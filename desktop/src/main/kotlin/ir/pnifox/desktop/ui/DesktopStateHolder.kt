@@ -748,10 +748,19 @@ class DesktopStateHolder {
         val mode = flags.value.speedTest.mode
         val server = flags.value.speedTest.server
         val connected = controller.tunnelState.value as? TunnelState.Connected
-        val isWinTunActive = connected != null && store.stateFlow.value.windowsTunnelMode == ir.pnifox.desktop.model.WindowsTunnelMode.TUN_WINTUN
-        // When WinTUN VPN is active on Windows, all JVM traffic already routes through the VPN adapter;
-        // passing SOCKS5 double-proxy causes Java HttpURLConnection failures.
-        val socksPort = if (isWinTunActive) null else connected?.localSocksPort
+        val persisted = store.stateFlow.value
+        val isDnsOnly = connected != null && (
+            (connected.section == ActiveSectionEngine.DNS && persisted.dnsSettings.engineType == ir.pnifox.core.model.DnsEngineType.DNS_CHANGER) ||
+                (connected.section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == ir.pnifox.core.model.GamingMode.DNS_ANTI_SANCTION)
+            )
+        val bypassDomestic = server == ir.pnifox.core.vpn.SpeedTestServer.IRAN_DOMESTIC && persisted.appSettings.bypassIranEnabled
+        val isWinTunActive = connected != null && persisted.windowsTunnelMode == ir.pnifox.desktop.model.WindowsTunnelMode.TUN_WINTUN
+        // Route through the active core's local SOCKS5 port (10818 in WinTUN, 10820 in System Proxy)
+        // because pnifox.exe itself is bypassed by WinTUN to prevent routing loops.
+        val socksPort = when {
+            connected == null || isDnsOnly || bypassDomestic -> null
+            else -> connected.localSocksPort.takeIf { it > 0 }
+        }
         speedTestJob = scope.launch {
             ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
                 mode = mode,

@@ -73,8 +73,17 @@ class OfficialPsiphonTunnelManager(
             base.put("DataRootDirectory", psiphonCacheDir.absolutePath)
             base.put("UseIndistinguishableTLS", true)
             base.put("EmitDiagnosticNotices", true)
-            // Remove any upstream WARP proxy so Psiphon connects 100% standalone via Android native DNS
+            // Remove any upstream WARP proxy and Aether-fork-only protocol overrides (e.g. FRONTED-MEEK-CDN-OSSH)
+            // so official PsiphonTunnel Android AAR negotiates all standard CDN fronting / OSSH / QUIC / Inproxy protocols cleanly
             base.remove("UpstreamProxyURL")
+            base.remove("LimitTunnelProtocols")
+            base.remove("TunnelProtocol")
+            base.remove("TunnelProtocols")
+            base.remove("DisableLocalSocksProxy")
+            base.optJSONObject("ClientParameters")?.let { cp ->
+                cp.remove("LimitTunnelProtocols")
+                cp.remove("TunnelProtocols")
+            }
             if (aether.psiphonExitCountry.isNotBlank() && !aether.psiphonExitCountry.equals("AUTO", ignoreCase = true)) {
                 base.put("EgressRegion", aether.psiphonExitCountry.trim().uppercase())
             } else {

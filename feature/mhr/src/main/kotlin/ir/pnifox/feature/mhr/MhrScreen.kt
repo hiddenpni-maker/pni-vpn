@@ -748,7 +748,10 @@ fun MhrRoute(
     }
 
     if (showImportDialog) {
-        var rawShare by remember { mutableStateOf(clipboard.getText()?.text.orEmpty()) }
+        var rawShare by remember {
+            val clip = clipboard.getText()?.text.orEmpty().trim()
+            mutableStateOf(if (clip.startsWith("mhrv-rs://", ignoreCase = true)) clip else "")
+        }
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
             title = { Text(tr("Import mhrv-rs:// Config", "ورود کانفیگ mhrv-rs://")) },

@@ -747,7 +747,7 @@ class DesktopStateHolder {
         val mode = flags.value.speedTest.mode
         val server = flags.value.speedTest.server
         val connected = controller.tunnelState.value as? TunnelState.Connected
-        val isWinTunActive = connected != null && store.stateFlow.value.windowsTunnelMode == ir.pnifox.desktop.core.WindowsTunnelMode.TUN_WINTUN
+        val isWinTunActive = connected != null && store.stateFlow.value.windowsTunnelMode == ir.pnifox.desktop.model.WindowsTunnelMode.TUN_WINTUN
         // When WinTUN VPN is active on Windows, all JVM traffic already routes through the VPN adapter;
         // passing SOCKS5 double-proxy causes Java HttpURLConnection failures.
         val socksPort = if (isWinTunActive) null else connected?.localSocksPort

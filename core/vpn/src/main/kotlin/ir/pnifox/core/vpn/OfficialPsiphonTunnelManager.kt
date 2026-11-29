@@ -172,6 +172,7 @@ class OfficialPsiphonTunnelManager(
             val tunnel = newTunnel.invoke(null, proxy)
                 ?: return@withContext ConnectionError.ProcessExited(-1, "PsiphonTunnel.newPsiphonTunnel returned null")
             activeTunnel = tunnel
+            runCatching { tunnelCls.getMethod("setVpnMode", Boolean::class.javaPrimitiveType).invoke(tunnel, true) }
 
             logs.append("Psiphon-AAR", LogLevel.INFO, "Starting official PsiphonTunnel Android AAR (native Android DNS, no Aether/WARP)...")
             onStageUpdate(

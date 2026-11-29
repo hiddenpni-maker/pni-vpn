@@ -473,6 +473,13 @@ fun DnsDesktopTab(
                                     label = { Text(if (isFa) et.labelFa else et.labelEn) },
                                 )
                             }
+                            ir.pnifox.desktop.ui.DesktopInfoPopupButton(
+                                title = dtr("DNS Modes & Scanner Guide", "راهنمای بخش DNS و اسکنر"),
+                                body = dtr(
+                                    "• Auto DNS Firewall Tunnel: Connects automatically without needing a custom DNSTT key.\n\n• DNSTT Anti-Censorship Tunnel: Tunnels traffic inside encrypted DNS queries (Port 53) for severe shutdowns; adjust Multi-Frequency (1-8 channels) below for higher speed.\n\n• Anti-Sanction DNS Changer: Zero-speed-loss DNS switch for games & sanctioned services (Shecan, Electro, 403, Radar). Does NOT unblock filtered sites.\n\n• Port-53 Scanner: Ranks clean anti-sanction DNSes by real UDP/53 latency in DNS Changer mode, and detects ISP 10.10.34.x poisoning in Tunnel modes.",
+                                    "• تونل از فایروال DNS (خودکار): بدون نیاز به سرور یا کلید اختصاصی، به‌صورت خودکار متصل می‌شود.\n\n• تونل ضدفیلتر DNSTT: برای زمان‌های محدودیت شدید اینترنت؛ ترافیک را داخل کوئری‌های DNS رمزنگاری‌شده می‌فرستد. می‌توانید تعداد کانال‌های چندفرکانسه (۱ تا ۸) را برای سرعت بهتر تنظیم کنید.\n\n• فقط تغییر DNS ضدتحریم (مناسب گیم): بدون افت سرعت فقط DNS سیستم را تغییر می‌دهد تا تحریم بازی‌ها و سرویس‌ها رفع شود (برای رفع فیلتر یوتیوب/تلگرام نیست).\n\n• اسکنر پورت ۵۳: در حالت تغییر DNS، سرعت واقعی DNSهای ضدتحریم (شکن، الکترو، ۴۰۳، رادار، بگذر...) را رتبه‌بندی می‌کند؛ در حالت‌های تونل، مسموم‌سازی اپراتور (10.10.34.x) را بررسی می‌کند.",
+                                ),
+                            )
                         }
                     }
                     Spacer(Modifier.width(16.dp))
@@ -502,6 +509,7 @@ fun DnsDesktopTab(
                                 selectedPresetId = preset.id,
                                 mode = preset.mode,
                                 resolverAddress = preset.address,
+                                secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(preset.address),
                             )
                         }
                     },
@@ -516,13 +524,22 @@ fun DnsDesktopTab(
                     onSelect = { m -> holder.updateDns { it.copy(mode = m) } },
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = dns.resolverAddress,
-                    onValueChange = { v -> holder.updateDns { it.copy(resolverAddress = v) } },
-                    label = { Text(dtr("Resolver Address (e.g. 1.1.1.1:53 or DoH URL)", "آدرس Resolver")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = dns.resolverAddress,
+                        onValueChange = { v -> holder.updateDns { it.copy(resolverAddress = v) } },
+                        label = { Text(dtr("Primary DNS (Preferred)", "DNS اول / اصلی")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = dns.secondaryResolverAddress,
+                        onValueChange = { v -> holder.updateDns { it.copy(secondaryResolverAddress = v) } },
+                        label = { Text(dtr("Alternate DNS (Failover, Optional)", "DNS دوم / جایگزین (پشتیبان اختیاری)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
@@ -665,7 +682,7 @@ fun DnsDesktopTab(
                                     if (res.isReachable && !res.isPoisoned) {
                                         OutlinedButton(
                                             onClick = {
-                                                holder.updateDns { it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "${res.ip}:53") }
+                                                holder.updateDns { it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "${res.ip}:53", secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(res.ip)) }
                                                 holder.updateGaming { it.copy(selectedDnsIp = res.ip) }
                                                 holder.setBanner("Applied clean DNS ${res.ip}:53")
                                             },

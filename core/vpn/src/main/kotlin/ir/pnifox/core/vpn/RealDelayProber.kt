@@ -11,6 +11,7 @@ import ir.pnifox.core.model.ProxyProfile
 import ir.pnifox.core.model.ProxyProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -72,6 +73,26 @@ class RealDelayProber @Inject constructor(
         appSettings: AppSettings,
         timeoutMs: Int,
     ): ProfilePingResult {
+        val xrayBin = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
+        if (xrayBin.exists()) {
+            return measureCliBinaryProfileDelay(
+                profile = profile,
+                bin = xrayBin,
+                argsBuilder = { cfgPath -> listOf(xrayBin.absolutePath, "run", "-c", cfgPath) },
+                configBuilder = { port ->
+                    ConfigBuilders.buildXrayConfig(
+                        profile = profile,
+                        appSettings = appSettings.copy(bypassIranEnabled = false, blockAdsEnabled = false),
+                        socksPort = port,
+                        errorLogPath = null,
+                        hasGeoAssets = false,
+                    )
+                },
+                label = "Xray",
+                timeoutMs = minOf(timeoutMs, 4000),
+            )
+        }
+
         if (processManager.isXrayActive()) {
             if (processManager.activeXrayProfileId == profile.id) {
                 val ms = measureXrayRunningDelay(DEFAULT_PROBE_URL, timeoutMs)
@@ -93,6 +114,7 @@ class RealDelayProber @Inject constructor(
                 errorLogPath = null,
                 hasGeoAssets = false,
             )
+
             var startedTemp = false
             try {
                 runCatching {
@@ -125,37 +147,86 @@ class RealDelayProber @Inject constructor(
     ): ProfilePingResult {
         val sbBin = File(context.applicationInfo.nativeLibraryDir, "libpnisingbox.so")
         if (!sbBin.exists()) return ProfilePingResult.Failed("libpnisingbox.so missing")
+        return measureCliBinaryProfileDelay(
+            profile = profile,
+            bin = sbBin,
+            argsBuilder = { cfgPath -> listOf(sbBin.absolutePath, "--mode", "singbox", "--config", cfgPath) },
+            configBuilder = { port -> ConfigBuilders.buildSingBoxConfig(profile, appSettings, socksPort = port) },
+            label = "Sing-box",
+            timeoutMs = minOf(timeoutMs, 4000),
+        )
+    }
+
+    private suspend fun measureCliBinaryProfileDelay(
+        profile: ProxyProfile,
+        bin: File,
+        argsBuilder: (cfgPath: String) -> List<String>,
+        configBuilder: (port: Int) -> String,
+        label: String,
+        timeoutMs: Int,
+    ): ProfilePingResult = withContext(Dispatchers.IO) {
         val freePort = findUnusedLocalPort() ?: 10836
-        val tmpCfg = File(context.cacheDir, "ping-sb-${System.nanoTime()}.json")
-        var proc: Process? = null
-        return try {
-            tmpCfg.writeText(ConfigBuilders.buildSingBoxConfig(profile, appSettings, socksPort = freePort))
-            proc = ProcessBuilder(sbBin.absolutePath, "--mode", "singbox", "--config", tmpCfg.absolutePath)
-                .redirectErrorStream(true)
-                .start()
+        val tmpCfg = File(context.cacheDir, "ping-${label.lowercase()}-${System.nanoTime()}.json")
+        val procRef = java.util.concurrent.atomic.AtomicReference<Process?>(null)
+        val sockRef = java.util.concurrent.atomic.AtomicReference<Socket?>(null)
+        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watchdog = launch {
+            delay(5_500L)
+            timedOut.set(true)
+            runCatching { sockRef.get()?.close() }
+            runCatching { procRef.get()?.destroyForcibly() }
+        }
+        try {
+            tmpCfg.writeText(configBuilder(freePort))
+            val pb = ProcessBuilder(argsBuilder(tmpCfg.absolutePath))
+            runCatching {
+                val devNull = File("/dev/null")
+                pb.redirectOutput(devNull)
+                pb.redirectError(devNull)
+            }
+            pb.environment()["XRAY_LOCATION_ASSET"] = processManager.geoDir.absolutePath
+            val proc = pb.start()
+            procRef.set(proc)
             val deadline = System.currentTimeMillis() + 2500L
             var portUp = false
-            while (System.currentTimeMillis() < deadline) {
+            while (System.currentTimeMillis() < deadline && !timedOut.get()) {
                 val alive = runCatching { proc.exitValue(); false }.getOrDefault(true)
                 if (!alive) break
                 val ok = runCatching {
-                    Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", freePort), 250) }
+                    Socket().use { s ->
+                        sockRef.set(s)
+                        s.connect(InetSocketAddress("127.0.0.1", freePort), 220)
+                    }
                     true
                 }.getOrDefault(false)
                 if (ok) {
                     portUp = true
                     break
                 }
-                delay(120L)
+                delay(80L)
             }
-            if (!portUp) return ProfilePingResult.Failed("Sing-box startup timeout")
-            val ms = probeHttp204ViaSocks5("127.0.0.1", freePort, timeoutMs = timeoutMs)
+            if (!portUp || timedOut.get()) return@withContext ProfilePingResult.Failed("$label startup timeout")
+            val ms = RealDelaySocketProber.probeHttp204ViaSocks5(
+                socksHost = "127.0.0.1",
+                socksPort = freePort,
+                timeoutMs = timeoutMs,
+                fastSingleTarget = true,
+                shouldAbort = { timedOut.get() },
+                onSocketOpened = { s ->
+                    sockRef.set(s)
+                    if (timedOut.get()) runCatching { s.close() }
+                },
+            )
             if (ms != null) ProfilePingResult.Success(ms) else ProfilePingResult.Failed("Timeout / No 204 response")
         } catch (t: Throwable) {
-            ProfilePingResult.Failed(t.message ?: "Sing-box ping failed")
+            val msg = t.message ?: "$label ping failed"
+            logs.append("RealPing", LogLevel.WARN, "${profile.name}: $msg")
+            ProfilePingResult.Failed(msg)
         } finally {
-            runCatching { proc?.destroy() }
-            runCatching { proc?.destroyForcibly() }
+            watchdog.cancel()
+            runCatching { sockRef.get()?.close() }
+            runCatching { procRef.get()?.destroy() }
+            runCatching { procRef.get()?.destroyForcibly() }
             runCatching { tmpCfg.delete() }
         }
     }

@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
@@ -816,30 +817,55 @@ class DesktopStateHolder {
         }
     }
 
+    private var pingAllJob: kotlinx.coroutines.Job? = null
+
     fun pingAllProfiles() {
-        if (flags.value.isTestingAllServers) return
-        scope.launch {
-            flags.value = flags.value.copy(isTestingAllServers = true)
-            val list = store.stateFlow.value.profiles
+        if (flags.value.isTestingAllServers) {
+            pingAllJob?.cancel()
+            pingAllJob = null
+            flags.value = flags.value.copy(
+                isTestingAllServers = false,
+                statusBanner = "تست پینگ متوقف شد",
+            )
+            return
+        }
+        val list = store.stateFlow.value.profiles
+        if (list.isEmpty()) return
+        pingAllJob = scope.launch {
+            flags.value = flags.value.copy(
+                isTestingAllServers = true,
+                statusBanner = "تست پینگ... 0/${list.size}",
+            )
             val okCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
             try {
-                val sem = kotlinx.coroutines.sync.Semaphore(4)
-                kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                val sem = kotlinx.coroutines.sync.Semaphore(6)
+                kotlinx.coroutines.withTimeoutOrNull(35_000L) {
                     kotlinx.coroutines.coroutineScope {
                         list.map { p ->
                             async(kotlinx.coroutines.Dispatchers.IO) {
                                 sem.withPermit {
-                                    val ms = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                                        runCatching { measureSingleProfileHttpDelay(p) }.getOrNull()
-                                    }
+                                    if (!isActive || cancelled.get()) return@withPermit
+                                    val ms = measureSingleProfileHttpDelay(p, hardTimeoutMs = 5_000L, cancelled = cancelled)
                                     if (ms != null) okCount.incrementAndGet()
+                                    val done = doneCount.incrementAndGet()
                                     store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
+                                    if (isActive) {
+                                        flags.value = flags.value.copy(
+                                            statusBanner = "تست پینگ... $done/${list.size} (${okCount.get()} سالم)",
+                                        )
+                                    }
                                 }
                             }
                         }.awaitAll()
                     }
                 }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                cancelled.set(true)
             } finally {
+                cancelled.set(true)
+                pingAllJob = null
                 flags.value = flags.value.copy(
                     isTestingAllServers = false,
                     statusBanner = "Real Delay probe finished: ${okCount.get()}/${list.size} reachable.",
@@ -848,7 +874,11 @@ class DesktopStateHolder {
         }
     }
 
-    private suspend fun measureSingleProfileHttpDelay(profile: ProxyProfile): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    private suspend fun measureSingleProfileHttpDelay(
+        profile: ProxyProfile,
+        hardTimeoutMs: Long = 5_000L,
+        cancelled: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
+    ): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val freePort = runCatching { java.net.ServerSocket(0).use { it.localPort } }.getOrDefault(10845)
         val app = store.stateFlow.value.appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false)
         val tmpCfg = File(store.runtimeDir, "ping-${System.nanoTime()}.json")
@@ -862,20 +892,31 @@ class DesktopStateHolder {
             ir.pnifox.core.vpn.ConfigBuilders.buildXrayConfig(profile, app, socksPort = freePort, hasGeoAssets = false)
         }
         tmpCfg.writeText(jsonCfg, Charsets.UTF_8)
-        var proc: Process? = null
+        val procRef = java.util.concurrent.atomic.AtomicReference<Process?>(null)
+        val sockRef = java.util.concurrent.atomic.AtomicReference<java.net.Socket?>(null)
+        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watchdog = launch {
+            kotlinx.coroutines.delay(hardTimeoutMs)
+            timedOut.set(true)
+            runCatching { sockRef.get()?.close() }
+            runCatching { procRef.get()?.destroyForcibly() }
+        }
         try {
             val pb = ProcessBuilder(bin.absolutePath, "run", "-c", tmpCfg.absolutePath)
                 .directory(bin.parentFile)
-                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
             pb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
-            proc = pb.start()
-            val deadline = System.currentTimeMillis() + 5500L
+            val proc = pb.start()
+            procRef.set(proc)
+            val deadline = System.currentTimeMillis() + 2800L
             var ready = false
-            while (System.currentTimeMillis() < deadline && proc.isAlive) {
+            while (System.currentTimeMillis() < deadline && proc.isAlive && !timedOut.get() && !cancelled.get()) {
                 val up = runCatching {
                     java.net.Socket().use { s ->
-                        s.soTimeout = 300
-                        s.connect(java.net.InetSocketAddress("127.0.0.1", freePort), 250)
+                        sockRef.set(s)
+                        s.soTimeout = 250
+                        s.connect(java.net.InetSocketAddress("127.0.0.1", freePort), 200)
                         s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
                         s.getOutputStream().flush()
                         val b0 = s.getInputStream().read()
@@ -886,12 +927,24 @@ class DesktopStateHolder {
                     ready = true
                     break
                 }
-                kotlinx.coroutines.delay(120L)
+                kotlinx.coroutines.delay(80L)
             }
-            if (!ready) return@withContext null
-            RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", freePort, timeoutMs = 6000)
+            if (!ready || timedOut.get() || cancelled.get()) return@withContext null
+            RealDelaySocketProber.probeHttp204ViaSocks5(
+                socksHost = "127.0.0.1",
+                socksPort = freePort,
+                timeoutMs = 3500,
+                fastSingleTarget = true,
+                shouldAbort = { timedOut.get() || cancelled.get() },
+                onSocketOpened = { s ->
+                    sockRef.set(s)
+                    if (timedOut.get() || cancelled.get()) runCatching { s.close() }
+                },
+            )
         } finally {
-            runCatching { proc?.destroyForcibly() }
+            watchdog.cancel()
+            runCatching { sockRef.get()?.close() }
+            runCatching { procRef.get()?.destroyForcibly() }
             WindowsSecurityHelper.secureWipeAndDelete(tmpCfg)
         }
     }

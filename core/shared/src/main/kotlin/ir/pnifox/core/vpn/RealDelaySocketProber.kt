@@ -26,14 +26,22 @@ object RealDelaySocketProber {
         targetPort: Int = 443,
         path: String = "/generate_204",
         timeoutMs: Int = 5500,
+        fastSingleTarget: Boolean = false,
+        shouldAbort: () -> Boolean = { false },
+        onSocketOpened: ((Socket) -> Unit)? = null,
     ): Int? {
-        val targets = listOf(
-            Triple(targetHost, targetPort, path),
-            Triple("cp.cloudflare.com", 443, "/generate_204"),
-            Triple("connectivitycheck.gstatic.com", 443, "/generate_204"),
-        ).distinct()
+        val targets = if (fastSingleTarget) {
+            listOf(Triple(targetHost, targetPort, path))
+        } else {
+            listOf(
+                Triple(targetHost, targetPort, path),
+                Triple("cp.cloudflare.com", 443, "/generate_204"),
+                Triple("connectivitycheck.gstatic.com", 443, "/generate_204"),
+            ).distinct()
+        }
         for ((h, p, reqPath) in targets) {
-            val ms = probeSingleHttp204ViaSocks5(socksHost, socksPort, h, p, reqPath, timeoutMs)
+            if (shouldAbort() || Thread.currentThread().isInterrupted) return null
+            val ms = probeSingleHttp204ViaSocks5(socksHost, socksPort, h, p, reqPath, timeoutMs, onSocketOpened)
             if (ms != null) return ms
         }
         return null
@@ -42,6 +50,81 @@ object RealDelaySocketProber {
     /**
      * Fetches the active tunnel's public Exit IP and location/colo via Cloudflare trace over SOCKS5.
      */
+    /**
+     * Measures true 1x HTTP/204 RTT directly via the OS network stack (used when WinTUN system VPN is active).
+     */
+    fun probeHttp204Direct(
+        targetHost: String = "www.gstatic.com",
+        targetPort: Int = 443,
+        path: String = "/generate_204",
+        timeoutMs: Int = 5500,
+    ): Int? {
+        val targets = listOf(
+            Triple(targetHost, targetPort, path),
+            Triple("cp.cloudflare.com", 443, "/generate_204"),
+            Triple("connectivitycheck.gstatic.com", 443, "/generate_204"),
+        ).distinct()
+        for ((h, p, reqPath) in targets) {
+            val ms = runCatching {
+                val rawSocket = Socket()
+                rawSocket.soTimeout = timeoutMs
+                rawSocket.connect(InetSocketAddress(h, p), minOf(2500, timeoutMs))
+                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                val ssl = factory.createSocket(rawSocket, h, p, true) as SSLSocket
+                ssl.use { tlsSock ->
+                    tlsSock.soTimeout = timeoutMs
+                    val params = tlsSock.sslParameters
+                    params.serverNames = listOf(SNIHostName(h))
+                    tlsSock.sslParameters = params
+                    tlsSock.startHandshake()
+                    val tStart = System.nanoTime()
+                    val httpReq = "GET $reqPath HTTP/1.1\r\nHost: $h\r\nUser-Agent: pnifox/2.0\r\nConnection: close\r\n\r\n"
+                    tlsSock.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
+                    tlsSock.outputStream.flush()
+                    val line = tlsSock.inputStream.bufferedReader().readLine() ?: error("Empty HTTP response")
+                    val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+                    val statusCode = line.split(' ').getOrNull(1)?.toIntOrNull() ?: error("Malformed HTTP line: $line")
+                    check(statusCode in 200..499) { "HTTP error $statusCode" }
+                    rttMs
+                }
+            }.getOrNull()
+            if (ms != null) return ms
+        }
+        return null
+    }
+
+    /**
+     * Fetches the active tunnel's public Exit IP directly via the OS network stack (used in WinTUN mode).
+     */
+    fun fetchExitIpDirect(timeoutMs: Int = 4500): Pair<String, String>? = runCatching {
+        val rawSocket = Socket()
+        rawSocket.soTimeout = timeoutMs
+        rawSocket.connect(InetSocketAddress("1.1.1.1", 443), minOf(2500, timeoutMs))
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        val ssl = factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+        var ip = ""
+        var loc = ""
+        var colo = ""
+        ssl.use { tls ->
+            tls.soTimeout = timeoutMs
+            tls.startHandshake()
+            val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n"
+            tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
+            tls.outputStream.flush()
+            val body = tls.inputStream.bufferedReader().readText()
+            body.lineSequence().forEach { line ->
+                when {
+                    line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
+                    line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
+                    line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
+                }
+            }
+        }
+        check(ip.isNotBlank())
+        val locLabel = listOf(loc, colo).filter { it.isNotBlank() }.joinToString(" / ")
+        ip to locLabel
+    }.getOrNull()
+
     fun fetchExitIpViaSocks5(
         socksHost: String = "127.0.0.1",
         socksPort: Int,
@@ -106,10 +189,12 @@ object RealDelaySocketProber {
         targetPort: Int,
         path: String,
         timeoutMs: Int,
+        onSocketOpened: ((Socket) -> Unit)? = null,
     ): Int? = runCatching {
         val rawSocket = Socket()
+        onSocketOpened?.invoke(rawSocket)
         rawSocket.soTimeout = timeoutMs
-        rawSocket.connect(InetSocketAddress(socksHost, socksPort), 1500)
+        rawSocket.connect(InetSocketAddress(socksHost, socksPort), minOf(1500, timeoutMs))
 
         val out = rawSocket.getOutputStream()
         val ins = rawSocket.getInputStream()

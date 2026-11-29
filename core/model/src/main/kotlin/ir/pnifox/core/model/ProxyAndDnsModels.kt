@@ -98,6 +98,7 @@ data class DnsTunnelSettings(
     val mode: DnsTunnelMode = DnsTunnelMode.UDP,
     val selectedPresetId: String = "cf_udp_1",
     val resolverAddress: String = "1.1.1.1:53",
+    val secondaryResolverAddress: String = "",
     val tunnelFrequency: Int = 1,
     val timeoutMs: Int = 4000,
     val nameserver: String = "",

@@ -690,28 +690,37 @@ class NativeProcessManager @Inject constructor(
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
         if (profile.spoofLocalhost40443 && !profile.rawUri.trimStart().startsWith("{")) {
-            runCatching {
-                val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
-                val startSpoof = cls.getMethod(
-                    "startSniSpoof",
-                    String::class.java,
-                    String::class.java,
-                    String::class.java,
-                    String::class.java,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                )
-                val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
-                startSpoof.invoke(
-                    null,
-                    "127.0.0.1:40443",
-                    "${profile.address}:${profile.port}",
-                    fakeSni,
-                    "fragment",
-                    12,
-                    5,
-                )
-                logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof proxy 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+            val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
+            val xrayBin = File(nativeDir, "libxray.so")
+            if (xrayBin.exists()) {
+                runCatching {
+                    val sp = ProcessBuilder(
+                        xrayBin.absolutePath, "sni-spoof",
+                        "--listen", "127.0.0.1:40443",
+                        "--target", "${profile.address}:${profile.port}",
+                        "--fake-sni", fakeSni,
+                        "--method", "fragment",
+                        "--frag-len", "12",
+                        "--frag-delay", "5",
+                    ).redirectErrorStream(true).start()
+                    secondaryProcess = sp
+                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof (libxray.so) 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+                }
+            } else {
+                runCatching {
+                    val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
+                    val startSpoof = cls.getMethod(
+                        "startSniSpoof",
+                        String::class.java,
+                        String::class.java,
+                        String::class.java,
+                        String::class.java,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                    )
+                    startSpoof.invoke(null, "127.0.0.1:40443", "${profile.address}:${profile.port}", fakeSni, "fragment", 12, 5)
+                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof proxy 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+                }
             }
         }
 
@@ -770,6 +779,14 @@ class NativeProcessManager @Inject constructor(
         xrayErrFile: File,
         logLabel: String,
     ): ConnectionError? {
+        val xrayBin = File(nativeDir, "libxray.so")
+        if (xrayBin.exists()) {
+            val cfg = File(context.filesDir, "xray-active.json").apply { writeText(xrayConfig) }
+            activeXrayProfileId = profileId
+            logs.append("Xray", LogLevel.INFO, logLabel)
+            return launchAndAwaitCoreReady("Xray", listOf(xrayBin.absolutePath, "run", "-c", cfg.absolutePath), socksPort, 10_000L, verifySocksReply = true)
+        }
+
         val aarResult = runCatching {
             runCatching {
                 Class.forName("go.Seq").getMethod("setContext", Context::class.java).invoke(null, context)
@@ -784,12 +801,6 @@ class NativeProcessManager @Inject constructor(
         if (aarResult.isSuccess) {
             startXrayErrorTailer(xrayErrFile)
             return awaitLocalSocksReady("Xray", null, socksPort, 8_000L, verifySocksReply = true)
-        }
-
-        val xrayBin = File(nativeDir, "libxray.so")
-        if (xrayBin.exists()) {
-            val cfg = File(context.filesDir, "xray-active.json").apply { writeText(xrayConfig) }
-            return launchAndAwaitCoreReady("Xray", listOf(xrayBin.absolutePath, "run", "-c", cfg.absolutePath), socksPort, 10_000L, verifySocksReply = true)
         }
 
         val rawErr = aarResult.exceptionOrNull()
@@ -899,6 +910,7 @@ class NativeProcessManager @Inject constructor(
             val pb = ProcessBuilder(command)
                 .directory(aetherWorkDir)
                 .redirectErrorStream(true)
+            pb.environment()["XRAY_LOCATION_ASSET"] = geoDir.absolutePath
             runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.start()
         }.getOrElse { err ->

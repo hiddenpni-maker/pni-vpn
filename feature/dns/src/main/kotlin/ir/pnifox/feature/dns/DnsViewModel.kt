@@ -165,7 +165,7 @@ class DnsViewModel @Inject constructor(
 
     fun applyPreset(preset: DnsResolverPreset) = viewModelScope.launch {
         preferencesRepo.updateDnsSettings {
-            it.copy(selectedPresetId = preset.id, resolverAddress = preset.address, mode = preset.mode)
+            it.copy(selectedPresetId = preset.id, resolverAddress = preset.address, secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(preset.address), mode = preset.mode)
         }
     }
 
@@ -183,6 +183,10 @@ class DnsViewModel @Inject constructor(
 
     fun setResolverAddress(value: String) = viewModelScope.launch {
         preferencesRepo.updateDnsSettings { it.copy(resolverAddress = value) }
+    }
+
+    fun setSecondaryResolverAddress(value: String) = viewModelScope.launch {
+        preferencesRepo.updateDnsSettings { it.copy(secondaryResolverAddress = value) }
     }
 
     fun setInnerProtocol(proto: DnsInnerProtocol) = viewModelScope.launch {
@@ -304,7 +308,8 @@ class DnsViewModel @Inject constructor(
                 isScanningE2e = true,
                 e2eScanProgress = "Scanning Port-53 resolvers (No ICMP)...",
             )
-            val results = DnsE2EScanner.scanResolvers(extraIpsCsv = extraCsv) { done, total ->
+            val probeHost = if (uiState.value.settings.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
+            val results = DnsE2EScanner.scanResolvers(extraIpsCsv = extraCsv, probeDomain = probeHost) { done, total ->
                 runtimeFlags.value = runtimeFlags.value.copy(e2eScanProgress = "Scanned $done/$total resolvers (UDP/53)...")
             }
             val clean = results.count { it.isReachable && !it.isPoisoned }
@@ -321,7 +326,7 @@ class DnsViewModel @Inject constructor(
     fun applyScannedDnsIp(ip: String) {
         viewModelScope.launch {
             preferencesRepo.updateDnsSettings {
-                it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "$ip:53")
+                it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "$ip:53", secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(ip))
             }
             preferencesRepo.updateGamingSettings {
                 it.copy(selectedDnsIp = ip)

@@ -53,8 +53,40 @@ object DnsE2EScanner {
         DnsResolverCandidate("403 Online", "10.202.10.202", "Gaming"),
         DnsResolverCandidate("Begzar DNS", "185.55.226.26", "Gaming"),
         DnsResolverCandidate("Shecan DNS", "178.22.122.100", "Gaming"),
+        DnsResolverCandidate("Shecan Alt", "185.51.200.2", "Gaming"),
         DnsResolverCandidate("Electro DNS", "78.157.42.100", "Gaming"),
+        DnsResolverCandidate("Electro Alt", "78.157.42.101", "Gaming"),
+        DnsResolverCandidate("403 Alt", "10.202.10.102", "Gaming"),
+        DnsResolverCandidate("Radar Alt", "10.202.10.11", "Gaming"),
+        DnsResolverCandidate("Shelter DNS", "94.103.125.157", "Gaming"),
     )
+
+    fun pairedSecondaryFor(primaryAddress: String): String {
+        val cleanIp = primaryAddress.trim()
+            .removePrefix("https://").removePrefix("http://")
+            .removePrefix("tls://").removePrefix("quic://")
+            .substringBefore('/').substringBefore(':')
+        return when (cleanIp) {
+            "178.22.122.100" -> "185.51.200.2:53"
+            "185.51.200.2" -> "178.22.122.100:53"
+            "78.157.42.100" -> "78.157.42.101:53"
+            "78.157.42.101" -> "78.157.42.100:53"
+            "10.202.10.202" -> "10.202.10.102:53"
+            "10.202.10.102" -> "10.202.10.202:53"
+            "10.202.10.10" -> "10.202.10.11:53"
+            "10.202.10.11" -> "10.202.10.10:53"
+            "185.55.226.26" -> "185.55.225.25:53"
+            "94.103.125.157" -> "94.103.125.158:53"
+            "1.1.1.1" -> "1.0.0.1:53"
+            "1.0.0.1" -> "1.1.1.1:53"
+            "8.8.8.8" -> "8.8.4.4:53"
+            "8.8.4.4" -> "8.8.8.8:53"
+            "9.9.9.9" -> "149.112.112.112:53"
+            "208.67.222.222" -> "208.67.220.220:53"
+            "94.140.14.14" -> "94.140.15.15:53"
+            else -> ""
+        }
+    }
 
     suspend fun scanResolvers(
         extraIpsCsv: String = "",

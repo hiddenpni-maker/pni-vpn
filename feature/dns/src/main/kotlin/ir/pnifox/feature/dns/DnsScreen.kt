@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,6 +93,7 @@ fun DnsRoute(
     var showFreqDialog by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
+    var showDnsGuideDialog by remember { mutableStateOf(false) }
 
     val selectedPreset = state.presets.firstOrNull { it.id == state.settings.selectedPresetId }
 
@@ -142,6 +144,21 @@ fun DnsRoute(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                        modifier = Modifier.clickable { showDnsGuideDialog = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Info, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -380,7 +397,15 @@ fun DnsRoute(
                     OutlinedTextField(
                         value = state.settings.resolverAddress,
                         onValueChange = viewModel::setResolverAddress,
-                        label = { Text(tr("Resolver (e.g. 1.1.1.1:53 or DoH URL)", "آدرس DNS یا DoH")) },
+                        label = { Text(tr("Primary DNS / Resolver (e.g. 178.22.122.100:53 or DoH)", "DNS اول / اصلی (مثلاً 178.22.122.100:53 یا DoH)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.settings.secondaryResolverAddress,
+                        onValueChange = viewModel::setSecondaryResolverAddress,
+                        label = { Text(tr("Alternate / Secondary DNS (Optional failover)", "DNS دوم / جایگزین (پشتیبان اختیاری، مثلاً 185.51.200.2:53)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -576,6 +601,27 @@ fun DnsRoute(
             onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
             onClear = viewModel::clearLogs,
             onDismiss = { showLogsSheet = false },
+        )
+    }
+
+    if (showDnsGuideDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDnsGuideDialog = false },
+            title = { Text(tr("DNS Modes & Scanner Guide", "راهنمای بخش DNS و اسکنر")) },
+            text = {
+                Text(
+                    text = tr(
+                        "• Auto DNS Firewall Tunnel: Connects automatically via built-in DoH/DoT/AETHER without needing a custom DNSTT server.\n\n• DNSTT Anti-Censorship Tunnel: Tunnels traffic inside encrypted DNS queries (Port 53) for severe shutdowns; use Multi-Frequency (1-8 channels) for better throughput.\n\n• Anti-Sanction DNS Changer: Changes system DNS only (zero speed drop) to bypass sanctions & games (Shecan, Electro, 403, Radar). Does NOT unblock filtered sites like YouTube/Telegram.\n\n• Port-53 Scanner: In DNS Changer mode it ranks real UDP/53 latency for anti-sanction DNSes; in Tunnel modes it detects ISP 10.10.34.x poisoning on filtered domains.",
+                        "• تونل از فایروال DNS (خودکار): بدون نیاز به سرور یا کلید اختصاصی، به‌صورت خودکار متصل می‌شود.\n\n• تونل ضدفیلتر DNSTT: برای زمان‌های محدودیت شدید اینترنت؛ ترافیک را داخل کوئری‌های DNS رمزنگاری‌شده (پورت ۵۳) می‌فرستد. در این حالت می‌توانید چندفرکانسه (۱ تا ۸ کانال) را برای سرعت بهتر فعال کنید.\n\n• فقط تغییر DNS ضدتحریم (مناسب گیم): بدون افت سرعت و بدون VPN، فقط DNS را عوض می‌کند تا تحریم بازی‌ها، هوش مصنوعی و سایت‌های تحریمی باز شود (سایت‌های فیلتر مثل یوتیوب/تلگرام را باز نمی‌کند).\n\n• اسکنر پورت ۵۳: در حالت تغییر DNS، سرعت واقعی DNSهای ضدتحریم (شکن، الکترو، ۴۰۳، رادار، بگذر...) را رتبه‌بندی می‌کند؛ در حالت‌های تونل، مسموم‌سازی اپراتور (10.10.34.x) را هم بررسی می‌کند.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showDnsGuideDialog = false }) {
+                    Text(tr("Got it", "متوجه شدم"))
+                }
+            },
         )
     }
 

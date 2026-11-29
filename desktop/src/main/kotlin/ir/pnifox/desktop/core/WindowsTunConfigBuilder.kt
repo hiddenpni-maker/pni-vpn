@@ -29,6 +29,7 @@ object WindowsTunConfigBuilder {
         bypassTargetIps: List<String> = emptyList(),
         dnsChangerOnly: Boolean = false,
         overrideResolver: String? = null,
+        secondaryOverrideResolver: String? = null,
     ): String {
         val excludeCidrs = linkedSetOf<String>()
         if (appSettings.bypassPrivateLanEnabled) {
@@ -76,6 +77,7 @@ object WindowsTunConfigBuilder {
             isTunMode = true,
             dnsChangerOnly = dnsChangerOnly,
             overrideResolver = overrideResolver,
+            secondaryOverrideResolver = secondaryOverrideResolver,
         )
     }
 
@@ -89,6 +91,7 @@ object WindowsTunConfigBuilder {
         bypassTargetIps: List<String> = emptyList(),
         dnsChangerOnly: Boolean = false,
         overrideResolver: String? = null,
+        secondaryOverrideResolver: String? = null,
     ): String {
         val listenAddr = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val safeHttpPort = if (httpListenPort == socksListenPort) socksListenPort + 1 else httpListenPort
@@ -121,6 +124,7 @@ object WindowsTunConfigBuilder {
             isTunMode = false,
             dnsChangerOnly = dnsChangerOnly,
             overrideResolver = overrideResolver,
+            secondaryOverrideResolver = secondaryOverrideResolver,
         )
     }
 
@@ -134,6 +138,7 @@ object WindowsTunConfigBuilder {
         isTunMode: Boolean,
         dnsChangerOnly: Boolean = false,
         overrideResolver: String? = null,
+        secondaryOverrideResolver: String? = null,
     ): String {
         val resolvedDns = buildSingBoxDnsServer(
             raw = overrideResolver?.ifBlank { null } ?: appSettings.localDns,
@@ -152,13 +157,18 @@ object WindowsTunConfigBuilder {
                 }
             }
             putJsonObject("dns") {
+                val fallbackDirectIp = if (dnsChangerOnly && !secondaryOverrideResolver.isNullOrBlank()) {
+                    secondaryOverrideResolver.trim().substringBefore(':')
+                } else {
+                    appSettings.antiSanctionDns.trim().substringBefore(':').ifBlank { "178.22.122.100" }
+                }
                 putJsonArray("servers") {
                     add(resolvedDns)
                     add(
                         buildJsonObject {
                             put("tag", "dns-direct")
                             put("type", "udp")
-                            put("server", appSettings.antiSanctionDns.trim().substringBefore(':').ifBlank { "178.22.122.100" })
+                            put("server", fallbackDirectIp)
                         },
                     )
                 }

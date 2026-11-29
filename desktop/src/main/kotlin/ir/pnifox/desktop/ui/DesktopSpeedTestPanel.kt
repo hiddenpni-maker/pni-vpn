@@ -97,7 +97,16 @@ fun DesktopSpeedTestCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("SPEEDTEST", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("SPEEDTEST", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, style = MaterialTheme.typography.titleMedium)
+                    DesktopInfoPopupButton(
+                        title = dtr("Speed Test Guide", "راهنمای تست سرعت واقعی"),
+                        body = dtr(
+                            "• International (Cloudflare): Measures real speed to Cloudflare global edge — ideal for testing VPN speed.\n• Iran Domestic (Tehran): Auto-picks fastest live Tehran datacenter (IranServer / ArvanCloud / Shatel). If 'Bypass Iran' is enabled, Tehran traffic goes direct without VPN.\n\n• Idle Ping: Clean minimum RTT before load.\n• Loaded Ping (↓ / ↑): Latency under full download/upload load (shows bufferbloat).\n• Jitter & Loss: Stability for online gaming and calls.\n• Modes: Multi (4 streams, standard), Single (1 stream), Stress (6 streams), Gaming (Ping/Jitter/Loss only).",
+                            "• سرور بین‌الملل (Cloudflare): سرعت واقعی تا شبکه جهانی کلودفلر را می‌سنجد — مناسب بررسی سرعت واقعی VPN.\n• سرور داخل ایران (تهران): سریع‌ترین دیتاسنتر تهران (ایران‌سرور / آروان‌کلود / شاتل) را خودکار انتخاب می‌کند. اگر گزینه «عبور مستقیم سایت‌های ایرانی» روشن باشد، تست داخل ایران مستقیم از اینترنت خودتان انجام می‌شود.\n\n• پینگ پایه (Idle Ping): کمترین تأخیر تمیز قبل از فشار روی خط.\n• پینگ زیر بار (دانلود/آپلود): میزان افزایش پینگ هنگام دانلود یا آپلود سنگین (بافربلوت).\n• جیتر و پکت‌لاس: معیار پایداری برای بازی آنلاین و تماس صوتی/تصویری.\n• حالت‌ها: ۴ استریم (استاندارد)، تک‌کانکشن، ۶ استریم (سنگین) و گیمینگ (فقط پینگ، جیتر و پکت‌لاس).",
+                        ),
+                    )
+                }
                 Text(
                     text = if (snap.routedViaTunnel) dtr("VPN TUNNEL", "از داخل VPN") else dtr("DIRECT ISP", "اینترنت مستقیم"),
                     color = if (snap.routedViaTunnel) DeskCyan else Color(0xFF94A3B8),

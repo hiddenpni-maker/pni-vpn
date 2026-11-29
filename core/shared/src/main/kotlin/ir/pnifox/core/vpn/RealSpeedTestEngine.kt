@@ -106,21 +106,21 @@ object RealSpeedTestEngine {
 
     private val iranMirrors = listOf(
         ResolvedSpeedEndpoint(
-            displayName = "🇮🇷 IranServer (Tehran)",
+            displayName = "IranServer (Tehran)",
             pingUrl = "https://mirror.iranserver.com/ubuntu/",
             pingMethod = "HEAD",
             downloadUrl = "https://mirror.iranserver.com/ubuntu/ls-lR.gz",
             uploadUrl = "https://speedtest.pishgaman.net/backend/empty.php",
         ),
         ResolvedSpeedEndpoint(
-            displayName = "🇮🇷 ArvanCloud (Tehran)",
+            displayName = "ArvanCloud (Tehran)",
             pingUrl = "https://mirror.arvancloud.ir/ubuntu/",
             pingMethod = "HEAD",
             downloadUrl = "https://mirror.arvancloud.ir/ubuntu/ls-lR.gz",
             uploadUrl = "https://speedtest.pishgaman.net/backend/empty.php",
         ),
         ResolvedSpeedEndpoint(
-            displayName = "🇮🇷 Shatel (Tehran)",
+            displayName = "Shatel (Tehran)",
             pingUrl = "https://mirror.shatel.ir/debian/",
             pingMethod = "HEAD",
             downloadUrl = "https://mirror.shatel.ir/debian/ls-lR.gz",
@@ -129,7 +129,7 @@ object RealSpeedTestEngine {
     )
 
     private val cloudflareEndpoint = ResolvedSpeedEndpoint(
-        displayName = "🌍 Cloudflare Global Edge",
+        displayName = "Cloudflare Global Edge",
         pingUrl = "https://speed.cloudflare.com/__down?bytes=0",
         pingMethod = "GET",
         downloadUrl = "https://speed.cloudflare.com/__down?bytes=25000000",

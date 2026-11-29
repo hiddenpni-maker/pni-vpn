@@ -523,17 +523,23 @@ object ConfigBuilders {
         hasGeoAssets: Boolean = true,
         exposeLocalHttpProxy: Boolean = false,
     ): String {
-        val raw = dnsSettings.resolverAddress.trim().ifBlank { "1.1.1.1" }
-        val formattedServer = when {
-            raw.startsWith("http://", ignoreCase = true) ||
-                raw.startsWith("https://", ignoreCase = true) ||
-                raw.startsWith("quic://", ignoreCase = true) ||
-                raw.startsWith("tls://", ignoreCase = true) -> raw
-            dnsSettings.mode == DnsTunnelMode.DOH -> "https://$raw/dns-query"
-            dnsSettings.mode == DnsTunnelMode.DOT -> "tls://${raw.substringBefore(':')}"
-            dnsSettings.mode == DnsTunnelMode.PDOQ -> "quic://${raw.substringBefore(':')}"
-            else -> raw.substringBefore(':')
+        fun formatDnsServer(rawInput: String): String {
+            val r = rawInput.trim()
+            return when {
+                r.startsWith("http://", ignoreCase = true) ||
+                    r.startsWith("https://", ignoreCase = true) ||
+                    r.startsWith("quic://", ignoreCase = true) ||
+                    r.startsWith("tls://", ignoreCase = true) -> r
+                dnsSettings.mode == DnsTunnelMode.DOH -> "https://$r/dns-query"
+                dnsSettings.mode == DnsTunnelMode.DOT -> "tls://${r.substringBefore(':')}"
+                dnsSettings.mode == DnsTunnelMode.PDOQ -> "quic://${r.substringBefore(':')}"
+                else -> r.substringBefore(':')
+            }
         }
+        val raw = dnsSettings.resolverAddress.trim().ifBlank { "1.1.1.1" }
+        val formattedServer = formatDnsServer(raw)
+        val rawSecondary = dnsSettings.secondaryResolverAddress.trim()
+        val formattedSecondary = if (rawSecondary.isNotBlank()) formatDnsServer(rawSecondary) else null
 
         val adHosts = if (appSettings.blockAdsEnabled || appSettings.customBlockRules.isNotBlank()) {
             buildXrayAdHostsMap(appSettings, hasGeoAssets)
@@ -551,6 +557,9 @@ object ConfigBuilders {
             putJsonObject("dns") {
                 putJsonArray("servers") {
                     add(JsonPrimitive(formattedServer))
+                    if (!formattedSecondary.isNullOrBlank() && formattedSecondary != formattedServer) {
+                        add(JsonPrimitive(formattedSecondary))
+                    }
                 }
                 if (adHosts.isNotEmpty()) {
                     putJsonObject("hosts") {

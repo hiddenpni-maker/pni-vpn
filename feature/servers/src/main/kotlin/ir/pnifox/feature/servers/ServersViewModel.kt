@@ -30,6 +30,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
@@ -323,29 +328,57 @@ class ServersViewModel @Inject constructor(
         }
     }
 
+    private var pingAllJob: Job? = null
+
     fun pingAllProfiles() {
-        if (runtimeFlags.value.isTestingAllPings) return
-        val targets = uiState.value.profiles
-        if (targets.isEmpty()) return
-        viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingAllPings = true, statusMessage = "Testing real HTTP delays (${targets.size} servers)...")
-            var reachable = 0
-            for (profile in targets) {
-                val res = runSingleRealPing(profile)
-                if (res is ProfilePingResult.Success) {
-                    reachable++
-                } else if (res is ProfilePingResult.XrayBusyWithOtherProfile) {
-                    runtimeFlags.value = runtimeFlags.value.copy(
-                        statusMessage = "Disconnect current Xray server before batch testing all Xray profiles.",
-                    )
-                    runtimeFlags.value = runtimeFlags.value.copy(isTestingAllPings = false)
-                    return@launch
-                }
-            }
+        if (runtimeFlags.value.isTestingAllPings) {
+            pingAllJob?.cancel()
+            pingAllJob = null
             runtimeFlags.value = runtimeFlags.value.copy(
                 isTestingAllPings = false,
-                statusMessage = "Real Delay test finished: $reachable/${targets.size} servers responsive.",
+                pingingProfileIds = emptySet(),
+                statusMessage = "تست پینگ متوقف شد",
             )
+            return
+        }
+        val targets = uiState.value.profiles
+        if (targets.isEmpty()) return
+        pingAllJob = viewModelScope.launch {
+            runtimeFlags.value = runtimeFlags.value.copy(
+                isTestingAllPings = true,
+                statusMessage = "تست پینگ... 0/${targets.size}",
+            )
+            val reachable = java.util.concurrent.atomic.AtomicInteger(0)
+            val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
+            try {
+                val sem = Semaphore(4)
+                coroutineScope {
+                    targets.map { profile ->
+                        async {
+                            sem.withPermit {
+                                if (!isActive) return@withPermit
+                                val res = runSingleRealPing(profile)
+                                if (res is ProfilePingResult.Success) {
+                                    reachable.incrementAndGet()
+                                }
+                                val done = doneCount.incrementAndGet()
+                                if (isActive) {
+                                    runtimeFlags.value = runtimeFlags.value.copy(
+                                        statusMessage = "تست پینگ... $done/${targets.size} (${reachable.get()} سالم)",
+                                    )
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+            } finally {
+                pingAllJob = null
+                runtimeFlags.value = runtimeFlags.value.copy(
+                    isTestingAllPings = false,
+                    pingingProfileIds = emptySet(),
+                    statusMessage = "Real Delay test finished: ${reachable.get()}/${targets.size} servers responsive.",
+                )
+            }
         }
     }
 

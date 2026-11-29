@@ -397,6 +397,13 @@ class WindowsVpnController(
                         dns.resolverAddress.ifBlank { "1.1.1.1" }
                     else -> null
                 }
+                val secondaryOverrideResolver = when {
+                    section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
+                        DnsE2EScanner.pairedSecondaryFor(persisted.gamingSettings.selectedDnsIp).ifBlank { null }
+                    section == ActiveSectionEngine.DNS && dns.engineType == DnsEngineType.DNS_CHANGER ->
+                        dns.secondaryResolverAddress.trim().ifBlank { null }
+                    else -> null
+                }
 
                 if (err != null) {
                     disconnectSync(updateState = false)
@@ -443,6 +450,7 @@ class WindowsVpnController(
                             bypassTargetIps = bypassIps,
                             dnsChangerOnly = isDnsChangerOnly,
                             overrideResolver = overrideResolver,
+                            secondaryOverrideResolver = secondaryOverrideResolver,
                         )
                     } else {
                         WindowsTunConfigBuilder.buildSystemGatewayConfig(
@@ -455,6 +463,7 @@ class WindowsVpnController(
                             bypassTargetIps = bypassIps,
                             dnsChangerOnly = isDnsChangerOnly,
                             overrideResolver = overrideResolver,
+                            secondaryOverrideResolver = secondaryOverrideResolver,
                         )
                     }
                     gatewayFile.writeText(gatewayJson, Charsets.UTF_8)
@@ -523,7 +532,11 @@ class WindowsVpnController(
                 delay(800L)
                 refreshActiveRealDelay()
                 val exitPair = withContext(Dispatchers.IO) {
-                    RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", exposedSocksPort)
+                    if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) {
+                        RealDelaySocketProber.fetchExitIpDirect()
+                    } else {
+                        RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", exposedSocksPort)
+                    }
                 }
                 if (exitPair != null) {
                     val cur = _tunnelState.value
@@ -1083,7 +1096,9 @@ class WindowsVpnController(
                     RealDelaySocketProber.measureDnsResolverLatencyMs(
                         persisted.dnsSettings.copy(mode = DnsTunnelMode.UDP, resolverAddress = persisted.gamingSettings.selectedDnsIp),
                     )
-                else -> RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", connected.localSocksPort)
+                persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN ->
+                    RealDelaySocketProber.probeHttp204Direct()
+                else -> RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", activeSocksGatewayPort ?: connected.localSocksPort)
             }
             val cur = _tunnelState.value
             if (cur is TunnelState.Connected) {
@@ -1631,8 +1646,10 @@ class WindowsVpnController(
         extraCsv: String = "",
         onProgress: ((Int, Int) -> Unit)? = null,
     ): List<DnsE2EResult> = withContext(Dispatchers.IO) {
+        val probeHost = if (store.stateFlow.value.dnsSettings.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
         val results = DnsE2EScanner.scanResolvers(
             extraIpsCsv = extraCsv,
+            probeDomain = probeHost,
             onProgress = onProgress,
         )
         val cleanCount = results.count { it.isReachable && !it.isPoisoned }

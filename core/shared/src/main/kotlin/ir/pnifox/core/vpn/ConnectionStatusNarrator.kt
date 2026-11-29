@@ -40,7 +40,7 @@ object ConnectionStatusNarrator {
 
     private val scanningLines = listOf(
         FunStatusLine("Sniffing out the fastest clean edge IP... 🦊🔍", "روباهه داره دنبال تمیزترین آی‌پی بو می‌کشه... 🦊🔍"),
-        FunStatusLine("Hunting ninja Cloudflare/Akamai IPs... 🥷", "در حال شکار آی‌پی‌های نینجا و بی‌سروصدا... 🥷"),
+        FunStatusLine("Hunting ninja clean edge IPs... 🥷", "در حال شکار آی‌پی‌های نینجا و بی‌سروصدا... 🥷"),
         FunStatusLine("Testing secret tunnels past the wall... 🕳️", "داریم سوراخ‌سمبه‌های فیلترینگ رو چک می‌کنیم... 🕳️"),
         FunStatusLine("Sorting the speed demons from the turtles... 🐢⚡", "داریم آی‌پی‌های موشکی رو از لاک‌پشت‌ها جدا می‌کنیم... 🐢⚡"),
         FunStatusLine("Radar locked — scanning clean edges... 📡", "رادار قفل شد — اسکن آی‌پی‌های تمیز... 📡"),
@@ -93,7 +93,7 @@ object ConnectionStatusNarrator {
             is TunnelState.Connecting -> {
                 val lower = state.stageLabelEn.lowercase()
                 when {
-                    lower.contains("akamai") || lower.contains("cdn fronting") -> pick(akamaiLines, rotationSeed)
+                    lower.contains("akamai cdn") || lower.contains("akamai / psiphon") || lower.contains("cdn fronting") -> pick(akamaiLines, rotationSeed)
                     lower.contains("psiphon") -> pick(psiphonLines, rotationSeed)
                     Regex("\\btor\\b").containsMatchIn(lower) || lower.contains("onion") -> pick(torLines, rotationSeed)
                     lower.contains("scan") -> pick(scanningLines, rotationSeed)

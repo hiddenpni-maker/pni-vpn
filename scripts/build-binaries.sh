@@ -104,15 +104,15 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
 done
 
 echo "[6/6] Fetching official Psiphon Android Library (ca.psiphon.aar v2.0.42)..."
-mkdir -p "$ROOT/app/libs"
+mkdir -p "$ROOT_DIR/app/libs"
 PSIPHON_AAR_ZIP="$TMP/Psiphon-Android-Library.zip"
 if curl -fsSL -o "$PSIPHON_AAR_ZIP" "https://github.com/Psiphon-Labs/psiphon-tunnel-core/releases/download/v2.0.42/Psiphon-Android-Library.zip"; then
   mkdir -p "$TMP/psiphon-aar"
   unzip -o "$PSIPHON_AAR_ZIP" -d "$TMP/psiphon-aar" >/dev/null
   FOUND_AAR=$(find "$TMP/psiphon-aar" -name "*.aar" | head -n 1 || true)
   if [ -n "$FOUND_AAR" ]; then
-    cp "$FOUND_AAR" "$ROOT/app/libs/ca.psiphon.aar"
-    ls -lh "$ROOT/app/libs/ca.psiphon.aar"
+    cp "$FOUND_AAR" "$ROOT_DIR/app/libs/ca.psiphon.aar"
+    ls -lh "$ROOT_DIR/app/libs/ca.psiphon.aar"
   fi
 fi
 

@@ -9,6 +9,7 @@ import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.ConnectionError
 import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsInnerProtocol
+import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingMode

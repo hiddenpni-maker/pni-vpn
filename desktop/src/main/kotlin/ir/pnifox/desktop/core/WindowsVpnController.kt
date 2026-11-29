@@ -38,7 +38,9 @@ import ir.pnifox.core.vpn.JvmScanProgress
 import ir.pnifox.core.vpn.LocalDpiDesyncServer
 import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.vpn.MhrConfigBuilder
+import ir.pnifox.core.vpn.CdnEdgeAutoResolver
 import ir.pnifox.core.vpn.ConnectionStatusNarrator
+import ir.pnifox.core.vpn.LocalTcpLoadBalancer
 import ir.pnifox.core.vpn.RealDelaySocketProber
 import ir.pnifox.core.vpn.SniSpoofServer
 import ir.pnifox.desktop.model.WindowsBinaryStatus

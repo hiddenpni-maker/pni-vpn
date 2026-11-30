@@ -34,7 +34,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "pnifox"
-            packageVersion = "2.7.3"
+            packageVersion = "2.7.4"
             description = "pnifox — Multi-Engine Censorship Circumvention Client (AETHER, Xray, Sing-box, MHR, DNSTT)"
             vendor = "pnifox"
             includeAllModules = true

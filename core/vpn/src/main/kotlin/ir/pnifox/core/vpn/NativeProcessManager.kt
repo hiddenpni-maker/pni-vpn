@@ -1068,11 +1068,20 @@ class NativeProcessManager @Inject constructor(
 
     private fun ensureAndroidCaBundlePem(): File {
         val out = File(firefoxVpnDir, "cacerts.pem")
-        if (out.exists() && out.length() > 8_192L) return out
+        val hasExtraRoots = out.exists() && out.length() > 8_192L &&
+            runCatching { out.readText(Charsets.UTF_8).contains("GlobalSign Root R46") }.getOrDefault(false)
+        if (hasExtraRoots) return out
         runCatching {
+            val sb = StringBuilder(262_144)
+            // 1. Append Mozilla/Fastly required GlobalSign Root R46 & E46 (missing on many Android system stores)
+            runCatching {
+                context.assets.open("firefox_extra_roots.pem").bufferedReader(Charsets.UTF_8).use { r ->
+                    sb.append(r.readText()).append('\n')
+                }
+            }
+            // 2. Append Android system CA store
             val ks = java.security.KeyStore.getInstance("AndroidCAStore")
             ks.load(null, null)
-            val sb = StringBuilder(262_144)
             val aliases = ks.aliases()
             while (aliases.hasMoreElements()) {
                 val alias = aliases.nextElement()

@@ -54,7 +54,8 @@ import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.LogEntry
-import ir.pnifox.core.model.TrafficSnapshot
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
@@ -72,7 +73,6 @@ import ir.pnifox.core.model.NativeBinaryId
 import ir.pnifox.core.vpn.NativeBinaryRegistry
 import ir.pnifox.core.vpn.NativeProcessManager
 import ir.pnifox.core.vpn.VpnController
-import ir.pnifox.core.vpn.VpnStateHolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +84,10 @@ import javax.inject.Inject
 data class FirefoxVpnUiState(
     val appSettings: AppSettings = AppSettings(),
     val tunnelState: TunnelState = TunnelState.Disconnected,
-    val traffic: TrafficSnapshot = TrafficSnapshot(),
+    val rxSpeedBps: Long = 0L,
+    val txSpeedBps: Long = 0L,
+    val sessionRxBytes: Long = 0L,
+    val sessionTxBytes: Long = 0L,
     val logs: List<LogEntry> = emptyList(),
     val isTestingPing: Boolean = false,
     val isCoreAvailable: Boolean = true,
@@ -95,7 +98,6 @@ data class FirefoxVpnUiState(
 class FirefoxVpnViewModel @Inject constructor(
     private val preferencesRepo: PreferencesRepository,
     private val vpnController: VpnController,
-    private val vpnStateHolder: VpnStateHolder,
     private val processManager: NativeProcessManager,
     private val binaryRegistry: NativeBinaryRegistry,
     private val logRingBuffer: LogRingBuffer,
@@ -104,18 +106,23 @@ class FirefoxVpnViewModel @Inject constructor(
     private val isTestingPingFlow = MutableStateFlow(false)
     private val statusNoteFlow = MutableStateFlow("")
 
+    private val trafficFlow = combine(vpnController.rxSpeedBps, vpnController.txSpeedBps, vpnController.sessionRxBytes, vpnController.sessionTxBytes) { rx, tx, sRx, sTx -> longArrayOf(rx, tx, sRx, sTx) }
+
     val uiState: StateFlow<FirefoxVpnUiState> = combine(
         preferencesRepo.appSettingsFlow,
-        vpnStateHolder.tunnelState,
-        vpnStateHolder.traffic,
-        logRingBuffer.logs,
+        vpnController.tunnelState,
+        trafficFlow,
+        logRingBuffer.logsFlow,
         combine(isTestingPingFlow, statusNoteFlow) { p, n -> p to n },
     ) { app, tunnel, traffic, logs, extra ->
         val coreOk = binaryRegistry.inspectAll().firstOrNull { it.binary == NativeBinaryId.FIREFOX_VPN }?.isAvailable ?: false
         FirefoxVpnUiState(
             appSettings = app,
             tunnelState = tunnel,
-            traffic = traffic,
+            rxSpeedBps = traffic[0],
+            txSpeedBps = traffic[1],
+            sessionRxBytes = traffic[2],
+            sessionTxBytes = traffic[3],
             logs = logs.takeLast(80),
             isTestingPing = extra.first,
             isCoreAvailable = coreOk,
@@ -167,6 +174,7 @@ class FirefoxVpnViewModel @Inject constructor(
     }
 
     fun clearLogs() = logRingBuffer.clear()
+    fun exportLogs(): String = logRingBuffer.exportPlainText()
 }
 
 @Composable
@@ -175,6 +183,7 @@ fun FirefoxVpnRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var showGuideDialog by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
@@ -268,6 +277,7 @@ fun FirefoxVpnRoute(
                     FoxConnectionMascot(
                         tunnelState = state.tunnelState,
                         section = ActiveSectionEngine.FIREFOX_VPN,
+                        onSuggestionClick = { _ -> viewModel.openAccountPanel { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } } },
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -300,9 +310,13 @@ fun FirefoxVpnRoute(
             item {
                 val connected = (state.tunnelState as? TunnelState.Connected)?.takeIf { it.section == ActiveSectionEngine.FIREFOX_VPN }
                 TunnelTelemetryRow(
-                    traffic = state.traffic,
+                    rxSpeedBps = state.rxSpeedBps,
+                    txSpeedBps = state.txSpeedBps,
+                    sessionRxBytes = state.sessionRxBytes,
+                    sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    isConnected = connected != null,
+                    modeLabel = "Fastly HTTP/2-3",
+                    isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
                     exitIp = connected?.exitIp.orEmpty(),
@@ -355,10 +369,12 @@ fun FirefoxVpnRoute(
 
             item {
                 LiveActivityLogPanel(
-                    logs = state.logs,
                     tunnelState = state.tunnelState,
-                    onExpand = { showLogsSheet = true },
-                    onClear = viewModel::clearLogs,
+                    section = ActiveSectionEngine.FIREFOX_VPN,
+                    logs = state.logs,
+                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
+                    onExpandAll = { showLogsSheet = true },
+                    cardPadding = metrics.cardPadding,
                 )
             }
         }
@@ -388,6 +404,7 @@ fun FirefoxVpnRoute(
     if (showLogsSheet) {
         CoreLogsModalSheet(
             logs = state.logs,
+            onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
             onClear = viewModel::clearLogs,
             onDismiss = { showLogsSheet = false },
         )

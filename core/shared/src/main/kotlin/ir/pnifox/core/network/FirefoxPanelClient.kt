@@ -228,6 +228,14 @@ class FirefoxPanelClient(
         return executeJson("POST", "/signin", payload).map { parseSignIn(it) }
     }
 
+    suspend fun startBrowserSignIn(email: String, sessionToken: String): Result<FirefoxSignInState> {
+        val payload = buildJsonObject {
+            put("email", email.trim())
+            put("session_token", sessionToken.trim())
+        }.toString()
+        return executeJson("POST", "/signin/browser", payload).map { parseSignIn(it) }
+    }
+
     suspend fun getSignIn(id: String): Result<FirefoxSignInState> =
         executeJson("GET", "/signin/$id").map { parseSignIn(it) }
 

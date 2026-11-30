@@ -12,6 +12,8 @@ import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -115,7 +117,7 @@ private enum class HubSubSection(
 ) {
     UNBLOCK("Unblock", "رفع فیلتر", Icons.Rounded.Bolt),
     GAMING("Gaming", "گیمینگ", Icons.Rounded.SportsEsports),
-    MHR("MHR Relay", "رله MHR", Icons.Rounded.Shield),
+    MHR("MHR", "MHR", Icons.Rounded.Shield),
     FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
 }
 
@@ -410,8 +412,9 @@ private fun PnifoxRootScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         HubSubSection.entries.forEach { sub ->
                             val isSelected = activeHubSection == sub
@@ -420,8 +423,7 @@ private fun PnifoxRootScreen(
                                 selected = isSelected,
                                 onClick = { activeHubSection = sub },
                                 leadingIcon = { Icon(sub.icon, null, modifier = Modifier.size(16.dp)) },
-                                label = { Text(lbl, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f),
+                                label = { Text(lbl, maxLines = 1, softWrap = false, fontSize = 12.sp) },
                             )
                         }
                     }

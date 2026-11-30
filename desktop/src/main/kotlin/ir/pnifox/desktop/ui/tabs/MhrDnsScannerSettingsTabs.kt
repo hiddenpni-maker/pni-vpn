@@ -1584,6 +1584,9 @@ fun FirefoxVpnDesktopTab(
                             Spacer(Modifier.width(4.dp))
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
                         }
+                        OutlinedButton(onClick = { holder.openExternal("https://accounts.firefox.com/settings") }) {
+                            Text(dtr("Google/Apple Account? Set Password", "حساب گوگل/اپل دارید؟ (تنظیم رمز)"))
+                        }
                         if (signIn?.isBotBlocked == true) {
                             OutlinedButton(onClick = { holder.openFirefoxAccountPanel() }) {
                                 Text(dtr("Fallback: Browser Panel", "ورود جایگزین مرورگر"))

@@ -97,7 +97,7 @@ fun responsiveListPadding(metrics: ViewportMetrics): PaddingValues = PaddingValu
 fun PnifoxCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.48f),
+    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
     contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -215,7 +215,7 @@ fun PnifoxSwitchRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedTrackColor = Color(0xFF10B981),
                 uncheckedThumbColor = Color(0xFFCBD5E1),
                 uncheckedTrackColor = Color(0xFF283347),
                 uncheckedBorderColor = Color(0xFF475569),

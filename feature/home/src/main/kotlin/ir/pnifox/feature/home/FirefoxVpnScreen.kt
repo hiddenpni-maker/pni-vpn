@@ -5,6 +5,16 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import android.annotation.SuppressLint
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import org.json.JSONObject
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -290,6 +300,31 @@ class FirefoxVpnViewModel @Inject constructor(
         }
     }
 
+    fun startBrowserSignIn(email: String, sessionToken: String) {
+        viewModelScope.launch {
+            panelStateFlow.update {
+                it.copy(
+                    isSubmittingSignIn = true,
+                    bannerMessage = "توکن ورود گوگل/موزیلا دریافت شد؛ در حال تکمیل ورود...",
+                    bannerIsError = false,
+                )
+            }
+            processManager.ensureFirefoxPanelDaemon()
+            panelClient.startBrowserSignIn(email, sessionToken).onSuccess { session ->
+                panelStateFlow.update { it.copy(isSubmittingSignIn = false, signIn = session) }
+                pollSignInUntilPausedOrDone(session.id)
+            }.onFailure { err ->
+                panelStateFlow.update {
+                    it.copy(
+                        isSubmittingSignIn = false,
+                        bannerMessage = err.message ?: "خطا در تکمیل ورود مرورگر",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
     fun submitSignInAnswer(value: String) {
         val currentId = panelStateFlow.value.signIn?.id.orEmpty()
         if (currentId.isBlank() || value.isBlank()) return
@@ -539,6 +574,7 @@ fun FirefoxVpnRoute(
     var showGuideDialog by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
+    var showBrowserSignInDialog by remember { mutableStateOf(false) }
 
     var emailInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
@@ -964,6 +1000,17 @@ fun FirefoxVpnRoute(
                             }
                         }
 
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showBrowserSignInDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Public, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr("Sign In with Google / Apple (In-App Browser)", "ورود با حساب گوگل / اپل (مرورگر داخلی)"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
                         // Fallback browser login ONLY when Fastly bot check rejects direct login
                         if (signIn?.isBotBlocked == true) {
                             Spacer(Modifier.height(8.dp))
@@ -991,29 +1038,36 @@ fun FirefoxVpnRoute(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Icon(Icons.Rounded.Public, null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = tr("Countries & Servers", "کشورها و سرورهای فایرفاکس"),
+                                text = tr("Countries & Servers", "کشورها و سرورها"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         OutlinedButton(
                             enabled = !state.isPingingLocations,
                             onClick = { viewModel.pingAllLocations() },
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             if (state.isPingingLocations) {
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr("Testing...", "در حال تست..."), style = MaterialTheme.typography.labelSmall)
+                                Text(tr("Testing...", "در حال تست..."), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                             } else {
                                 Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(tr("Test Ping", "تست پینگ"), style = MaterialTheme.typography.labelSmall)
+                                Text(tr("Test Ping", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1336,5 +1390,137 @@ fun FirefoxVpnRoute(
             onApplyAndReconnect = { showRulesetsSheet = false; viewModel.reconnect() },
             onDismiss = { showRulesetsSheet = false },
         )
+    }
+
+    if (showBrowserSignInDialog) {
+        FirefoxGoogleBrowserSignInDialog(
+            onSessionCaptured = { capturedEmail, token ->
+                showBrowserSignInDialog = false
+                viewModel.startBrowserSignIn(capturedEmail, token)
+            },
+            onDismiss = { showBrowserSignInDialog = false },
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun FirefoxGoogleBrowserSignInDialog(
+    onSessionCaptured: (email: String, sessionToken: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokenRegex = remember { Regex("^[0-9a-f]{64}$") }
+    var capturedOnce by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr("Sign In with Google / Apple / Mozilla", "ورود با گوگل / اپل / موزیلا"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = tr("Sign in below — pnifox captures the session automatically", "وارد شوید؛ pnifox نشست حساب شما را خودکار دریافت می‌کند"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(tr("Close", "بستن"))
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.userAgentString = "Mozilla/5.0 (Android 14; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0"
+
+                            val hookJs = """
+                                (function(){
+                                  if(window.__pniFxaHooked) return;
+                                  window.__pniFxaHooked = true;
+                                  var onCh = function(e){
+                                    var d = e.detail;
+                                    if(typeof d === 'string'){ try { d = JSON.parse(d); } catch(err){ return; } }
+                                    if(d && d.message){
+                                      try { window.PniFxaBridge.onMessage(JSON.stringify(d)); } catch(err){}
+                                    }
+                                  };
+                                  window.addEventListener('WebChannelMessageToChrome', onCh);
+                                  document.addEventListener('WebChannelMessageToChrome', onCh);
+                                  window.__pniFxaReply = function(id, msgId, cmd, data){
+                                    var detail = { id: id, message: { messageId: msgId, command: cmd, data: data } };
+                                    window.dispatchEvent(new CustomEvent('WebChannelMessageToContent', { detail: detail }));
+                                    document.dispatchEvent(new CustomEvent('WebChannelMessageToContent', { detail: detail }));
+                                  };
+                                })();
+                            """.trimIndent()
+
+                            addJavascriptInterface(
+                                object {
+                                    @JavascriptInterface
+                                    fun onMessage(raw: String) {
+                                        runCatching {
+                                            val detail = JSONObject(raw)
+                                            val id = detail.optString("id")
+                                            val msg = detail.optJSONObject("message") ?: return
+                                            val cmd = msg.optString("command")
+                                            val msgId = msg.opt("messageId")
+                                            when (cmd) {
+                                                "fxaccounts:fxa_status" -> {
+                                                    val js = "window.__pniFxaReply(${JSONObject.quote(id)}, ${JSONObject.quote(msgId?.toString().orEmpty())}, 'fxaccounts:fxa_status', {capabilities:{}, signedInUser:null});"
+                                                    post { evaluateJavascript(js, null) }
+                                                }
+                                                "fxaccounts:can_link_account" -> {
+                                                    val js = "window.__pniFxaReply(${JSONObject.quote(id)}, ${JSONObject.quote(msgId?.toString().orEmpty())}, 'fxaccounts:can_link_account', {ok:true});"
+                                                    post { evaluateJavascript(js, null) }
+                                                }
+                                                "fxaccounts:login", "fxaccounts:oauth_login" -> {
+                                                    val data = msg.optJSONObject("data") ?: return
+                                                    val tok = data.optString("sessionToken").ifBlank { data.optString("token") }
+                                                    val em = data.optString("email")
+                                                    if (!capturedOnce && tokenRegex.matches(tok)) {
+                                                        capturedOnce = true
+                                                        post { onSessionCaptured(em, tok) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "PniFxaBridge",
+                            )
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    view?.evaluateJavascript(hookJs, null)
+                                }
+                            }
+                            loadUrl("https://accounts.firefox.com/?context=fx_desktop_v3&service=sync&action=email")
+                        }
+                    },
+                )
+            }
+        }
     }
 }

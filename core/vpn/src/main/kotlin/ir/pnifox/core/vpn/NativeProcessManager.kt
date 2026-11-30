@@ -911,6 +911,8 @@ class NativeProcessManager @Inject constructor(
                 .directory(aetherWorkDir)
                 .redirectErrorStream(true)
             pb.environment()["XRAY_LOCATION_ASSET"] = geoDir.absolutePath
+            val caPem = ensureAndroidCaBundlePem()
+            if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
             pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.start()
@@ -1064,6 +1066,34 @@ class NativeProcessManager @Inject constructor(
     @Volatile
     private var firefoxPanelProcess: Process? = null
 
+    private fun ensureAndroidCaBundlePem(): File {
+        val out = File(firefoxVpnDir, "cacerts.pem")
+        if (out.exists() && out.length() > 8_192L) return out
+        runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidCAStore")
+            ks.load(null, null)
+            val sb = StringBuilder(262_144)
+            val aliases = ks.aliases()
+            while (aliases.hasMoreElements()) {
+                val alias = aliases.nextElement()
+                val cert = ks.getCertificate(alias) as? java.security.cert.X509Certificate ?: continue
+                val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.NO_WRAP)
+                sb.append("-----BEGIN CERTIFICATE-----\n")
+                var i = 0
+                while (i < b64.length) {
+                    val end = minOf(i + 64, b64.length)
+                    sb.append(b64, i, end).append('\n')
+                    i = end
+                }
+                sb.append("-----END CERTIFICATE-----\n")
+            }
+            if (sb.length > 1024) {
+                out.writeText(sb.toString(), Charsets.UTF_8)
+            }
+        }
+        return out
+    }
+
     fun firefoxDataDir(): File = firefoxVpnDir
 
     suspend fun ensureFirefoxPanelDaemon(): Boolean = withContext(Dispatchers.IO) {
@@ -1083,6 +1113,8 @@ class NativeProcessManager @Inject constructor(
             val pb = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath)
                 .directory(firefoxVpnDir)
                 .redirectErrorStream(true)
+            val caPem = ensureAndroidCaBundlePem()
+            if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
             pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             pb.start()
         }.getOrNull() ?: return@withContext false

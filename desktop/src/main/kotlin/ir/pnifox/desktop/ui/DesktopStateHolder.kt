@@ -131,7 +131,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.2",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.3",
 )
 
 private data class RuntimeUiFlags(

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -75,6 +77,7 @@ import ir.pnifox.desktop.ui.dtr
 import ir.pnifox.desktop.ui.tabs.AetherDesktopTab
 import ir.pnifox.desktop.ui.tabs.DnsDesktopTab
 import ir.pnifox.desktop.ui.tabs.GamingDesktopTab
+import ir.pnifox.desktop.ui.tabs.FirefoxVpnDesktopTab
 import ir.pnifox.desktop.ui.tabs.MhrDesktopTab
 import ir.pnifox.desktop.ui.tabs.ScannerDesktopTab
 import ir.pnifox.desktop.ui.tabs.ServersDesktopTab
@@ -322,11 +325,12 @@ fun main() = application {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR) {
+                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN) {
                                 listOf(
                                     DesktopTab.AETHER to dtr("Unblock", "رفع فیلتر"),
                                     DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
                                     DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
+                                    DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
                                 ).forEach { (t, lbl) ->
                                     FilterChip(
                                         selected = state.selectedTab == t,
@@ -385,6 +389,7 @@ fun main() = application {
                                 DesktopTab.GAMING -> GamingDesktopTab(state, holder)
                                 DesktopTab.SERVERS -> ServersDesktopTab(state, holder)
                                 DesktopTab.MHR -> MhrDesktopTab(state, holder)
+                                DesktopTab.FIREFOX_VPN -> FirefoxVpnDesktopTab(state, holder)
                                 DesktopTab.DNS -> DnsDesktopTab(state, holder)
                                 DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
                                 DesktopTab.STATS -> androidx.compose.foundation.lazy.LazyColumn(
@@ -473,18 +478,41 @@ fun main() = application {
                 )
             } else if (state.startupUpdateModal != null) {
                 val upd = state.startupUpdateModal!!
+                val dl = state.updateDownloadState
+                val isDownloading = dl is ir.pnifox.core.model.UpdateDownloadState.Downloading
                 AlertDialog(
-                    onDismissRequest = { holder.dismissStartupUpdate(null) },
+                    onDismissRequest = { if (!isDownloading) holder.dismissStartupUpdate(null) },
                     title = { Text(dtr("Update Available (${upd.latestTag})", "نسخه جدید منتشر شد (${upd.latestTag})")) },
-                    text = { Text("${upd.releaseName}\n${upd.changelog.take(350)}") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${upd.releaseName}\n${upd.changelog.take(350)}")
+                            when (dl) {
+                                is ir.pnifox.core.model.UpdateDownloadState.Downloading -> {
+                                    val pct = (dl.progress * 100f).toInt()
+                                    val doneMb = String.format(java.util.Locale.US, "%.1f", dl.downloadedBytes / 1048576.0)
+                                    val totMb = if (dl.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", dl.totalBytes / 1048576.0) else "..."
+                                    LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
+                                    Text(dtr("Downloading: $pct% ($doneMb / $totMb MB)", "در حال دانلود مستقیم: $pct% ($doneMb از $totMb مگابایت)"), style = MaterialTheme.typography.labelSmall)
+                                }
+                                is ir.pnifox.core.model.UpdateDownloadState.Error -> {
+                                    Text(dl.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                }
+                                else -> Unit
+                            }
+                        }
+                    },
                     confirmButton = {
-                        Button(onClick = {
-                            holder.dismissStartupUpdate(null)
-                            holder.openExternal(upd.releaseUrl)
-                        }) { Text(dtr("Download", "دانلود")) }
+                        Button(
+                            enabled = !isDownloading,
+                            onClick = { holder.downloadAndInstallUpdate(upd) },
+                        ) {
+                            Text(if (isDownloading) dtr("Downloading...", "در حال دانلود...") else dtr("Download & Install", "دانلود و نصب مستقیم"))
+                        }
                     },
                     dismissButton = {
-                        TextButton(onClick = { holder.dismissStartupUpdate(upd.latestTag) }) { Text(dtr("Later", "بعداً")) }
+                        if (!isDownloading) {
+                            TextButton(onClick = { holder.dismissStartupUpdate(upd.latestTag) }) { Text(dtr("Later", "بعداً")) }
+                        }
                     },
                 )
             }

@@ -75,7 +75,10 @@ import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.PnifoxUsageGuideCatalog
 import ir.pnifox.core.model.ThemeModePref
 import ir.pnifox.core.model.TunnelState
+import kotlinx.coroutines.launch
 import ir.pnifox.core.model.UpdateCheckState
+import ir.pnifox.core.model.UpdateDownloadState
+import ir.pnifox.core.vpn.AndroidInAppUpdater
 import androidx.compose.ui.text.font.FontFamily
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.LocalAppLanguage
@@ -503,22 +506,64 @@ fun SettingsRoute(
                     }
                     val avail = state.updateState as? UpdateCheckState.UpdateAvailable
                     if (avail != null) {
+                        var dlState by remember(avail.info.latestTag) { mutableStateOf<UpdateDownloadState>(UpdateDownloadState.Idle) }
+                        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+                        val isDownloading = dlState is UpdateDownloadState.Downloading
                         Spacer(Modifier.height(8.dp))
                         if (avail.info.changelog.isNotBlank()) {
                             Text(avail.info.changelog.take(300), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
                         }
-                        OutlinedButton(
+                        when (val st = dlState) {
+                            is UpdateDownloadState.Downloading -> {
+                                val pct = (st.progress * 100f).toInt()
+                                val doneMb = String.format(java.util.Locale.US, "%.1f", st.downloadedBytes / 1048576.0)
+                                val totMb = if (st.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", st.totalBytes / 1048576.0) else "..."
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { st.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    tr("Downloading: $pct% ($doneMb / $totMb MB)", "در حال دانلود مستقیم: $pct% ($doneMb از $totMb مگابایت)"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            is UpdateDownloadState.Error -> {
+                                Text(st.message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            else -> Unit
+                        }
+                        val ready = dlState as? UpdateDownloadState.ReadyToInstall
+                        Button(
+                            enabled = !isDownloading,
                             onClick = {
-                                val target = avail.info.apkDownloadUrl ?: avail.info.releaseUrl
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                                if (ready != null) {
+                                    AndroidInAppUpdater.launchApkInstaller(context, java.io.File(ready.filePath))
+                                } else {
+                                    coroutineScope.launch {
+                                        AndroidInAppUpdater.downloadAndInstall(
+                                            context = context,
+                                            info = avail.info,
+                                            onState = { dlState = it },
+                                        )
+                                    }
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr("Download APK / Open Release (${avail.info.latestTag})", "دانلود نسخه جدید (${avail.info.latestTag})"))
+                            Text(
+                                when {
+                                    isDownloading -> tr("Downloading...", "در حال دانلود...")
+                                    ready != null -> tr("Install ${avail.info.latestTag}", "نصب نسخه ${avail.info.latestTag}")
+                                    else -> tr("Download & Install (${avail.info.latestTag})", "دانلود و نصب مستقیم (${avail.info.latestTag})")
+                                },
+                            )
                         }
                     }
                 }

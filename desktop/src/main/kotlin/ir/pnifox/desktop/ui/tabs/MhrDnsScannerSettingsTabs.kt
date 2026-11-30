@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -1134,11 +1136,32 @@ fun SettingsDesktopTab(
                 }
                 val avail = state.updateState as? UpdateCheckState.UpdateAvailable
                 if (avail != null) {
+                    val dl = state.updateDownloadState
+                    val isDownloading = dl is ir.pnifox.core.model.UpdateDownloadState.Downloading
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { holder.openExternal(avail.info.releaseUrl) }) {
+                    when (dl) {
+                        is ir.pnifox.core.model.UpdateDownloadState.Downloading -> {
+                            val pct = (dl.progress * 100f).toInt()
+                            val doneMb = String.format(java.util.Locale.US, "%.1f", dl.downloadedBytes / 1048576.0)
+                            val totMb = if (dl.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", dl.totalBytes / 1048576.0) else "..."
+                            LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(4.dp))
+                            Text(dtr("Downloading: $pct% ($doneMb / $totMb MB)", "در حال دانلود مستقیم: $pct% ($doneMb از $totMb مگابایت)"), style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        is ir.pnifox.core.model.UpdateDownloadState.Error -> {
+                            Text(dl.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        else -> Unit
+                    }
+                    Button(
+                        enabled = !isDownloading,
+                        onClick = { holder.downloadAndInstallUpdate(avail.info) },
+                    ) {
                         Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(dtr("Open Release ${avail.info.latestTag}", "باز کردن صفحه دانلود ${avail.info.latestTag}"))
+                        Text(if (isDownloading) dtr("Downloading...", "در حال دانلود...") else dtr("Download & Install ${avail.info.latestTag}", "دانلود و نصب مستقیم ${avail.info.latestTag}"))
                     }
                 }
             }
@@ -1199,6 +1222,77 @@ fun SettingsDesktopTab(
                             Text(if (isFa) card.howToUseFa else card.howToUseEn, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun FirefoxVpnDesktopTab(
+    state: DesktopUiState,
+    holder: DesktopStateHolder,
+) {
+    val isConnected = state.tunnelState is TunnelState.Connected && state.tunnelState.section == ActiveSectionEngine.FIREFOX_VPN
+    val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.FIREFOX_VPN
+    val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
+
+    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            DesktopCard {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        DesktopFoxMascot(
+                            tunnelState = state.tunnelState,
+                            section = ActiveSectionEngine.FIREFOX_VPN,
+                            onFallbackSystemProxy = { holder.connectViaSystemProxyFallback(ActiveSectionEngine.FIREFOX_VPN) },
+                            onRestartAdmin = { holder.relaunchAsAdmin() },
+                            showTunSuggestion = showTunHint,
+                            onEnableTunMode = { holder.enableTunAndReconnect(ActiveSectionEngine.FIREFOX_VPN) },
+                            onDismissTunSuggestion = { holder.dismissTunSuggestion() },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DesktopBadgePill(dtr("50 GB/mo Free (Fastly HTTP/2-3)", "۵۰ گیگ رایگان ماهانه • Fastly"))
+                            ir.pnifox.desktop.ui.DesktopInfoPopupButton(
+                                title = dtr("Firefox VPN Guide", "راهنمای فایرفاکس VPN (موزیلا)"),
+                                body = dtr(
+                                    "• Uses Mozilla's built-in Firefox VPN (IP Protection) over Fastly HTTP/2 & HTTP/3 — no VPS required.\n• Free 50 GB/month per Mozilla account (promo unlimited until Jan 31, 2027), with automatic multi-account rotation.\n• Supports web & app ports (TCP 80/443/8080/8443 & UDP 80/443/3478/8080/8443/49152-65534).\n• Step 1: Click 'Sign In & Manage Mozilla Accounts' below to log into your Firefox account.\n• Step 2: Click Connect here to tunnel all Windows apps through WinTUN with Bypass Iran & Per-App Proxy.",
+                                    "• از سرورهای Fastly سرویس رایگان فایرفاکس (موزیلا) با تونل رمزنگاری‌شده HTTP/2 و HTTP/3 استفاده می‌کند و نیازی به خرید سرور ندارد.\n• هر حساب رایگان موزیلا ماهانه ۵۰ گیگ حجم دارد (تا ۳۱ ژانویه ۲۰۲۷ موقتاً نامحدود است) و می‌توانید چند اکانت اضافه کنید تا خودکار جابه‌جا شوند.\n• مناسب وب‌گردی، تلگرام، یوتیوب و هوش مصنوعی (پورت‌های 80/443/8080/8443)؛ برای بازی‌های با پورت خاص یا SSH/22 نیست.\n• مرحله ۱: روی دکمه «ورود به حساب موزیلا و انتخاب سرور» کلیک کنید و وارد حسابتان شوید.\n• مرحله ۲: اینجا دکمه اتصال را بزنید تا کل ویندوز (همراه با Bypass Iran و Per-App Proxy) از طریق آن متصل شود.",
+                                ),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    DesktopConnectButton(
+                        isConnected = isConnected,
+                        isConnecting = isConnecting,
+                        onClick = { holder.toggleConnect(ActiveSectionEngine.FIREFOX_VPN) },
+                    )
+                }
+            }
+        }
+
+        item {
+            DesktopCard {
+                Text(dtr("Mozilla Account, Quota & Fastly Servers", "مدیریت حساب موزیلا، حجم و انتخاب سرور"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = dtr(
+                        "Click below to open the local management dashboard (http://127.0.0.1:10820/app/) in your browser. Add one or more Mozilla/Firefox accounts, check remaining 50GB/unlimited quota, pick a server or Auto, and switch HTTP/2 vs HTTP/3.",
+                        "با کلیک روی دکمه زیر پنل محلی مدیریت حساب (http://127.0.0.1:10820/app/) در مرورگر باز می‌شود؛ آنجا با یک یا چند حساب رایگان فایرفاکس وارد شوید، حجم باقی‌مانده را ببینید و سرور یا پروتکل HTTP/2-3 را انتخاب کنید.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = { holder.openFirefoxAccountPanel() }) {
+                    Icon(Icons.Rounded.Public, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(dtr("Sign In & Manage Mozilla Accounts / Servers", "ورود به حساب موزیلا و انتخاب سرور"))
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                 }
             }
         }

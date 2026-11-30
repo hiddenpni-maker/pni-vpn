@@ -254,12 +254,14 @@ class WindowsVpnController(
 
                 val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr)
                 val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr)
-                val internalSocksPort = if (section == ActiveSectionEngine.MHR) {
-                    val safeMhrHttp = mhr.listenPort.coerceIn(1024, 65535)
-                    val safeMhrSocks = mhr.socks5Port.coerceIn(1024, 65535)
-                    if (safeMhrSocks == safeMhrHttp) safeMhrHttp + 1 else safeMhrSocks
-                } else {
-                    pickInternalCoreSocksPort(gatewaySocksPort, gatewayHttpPort)
+                val internalSocksPort = when (section) {
+                    ActiveSectionEngine.MHR -> {
+                        val safeMhrHttp = mhr.listenPort.coerceIn(1024, 65535)
+                        val safeMhrSocks = mhr.socks5Port.coerceIn(1024, 65535)
+                        if (safeMhrSocks == safeMhrHttp) safeMhrHttp + 1 else safeMhrSocks
+                    }
+                    ActiveSectionEngine.FIREFOX_VPN -> 10810
+                    else -> pickInternalCoreSocksPort(gatewaySocksPort, gatewayHttpPort)
                 }
 
                 val engine = resolveEngine(section, profile, dns, persisted.gamingSettings)
@@ -375,6 +377,10 @@ class WindowsVpnController(
                         val httpPort = mhr.listenPort.coerceIn(1024, 65535)
                         activeEndpointLabel = "${mhr.mode.labelEn} • ${mhr.googleIp} (HTTP:$httpPort / SOCKS:$internalSocksPort)"
                         startMhr(app, aether, mhr, internalSocksPort) { lastLogLine = it }
+                    }
+                    ActiveSectionEngine.FIREFOX_VPN -> {
+                        activeEndpointLabel = "Mozilla Fastly (HTTP/2-3)"
+                        startFirefoxVpnCore(internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
                         val cleanDnsHost = dns.resolverAddress.removePrefix("https://").removePrefix("quic://").removePrefix("tls://").substringBefore('/').substringBefore(':')
@@ -1530,6 +1536,59 @@ class WindowsVpnController(
         }
     }
 
+    @Volatile
+    private var firefoxPanelProcess: Process? = null
+
+    fun ensureFirefoxPanelRunning(): Boolean {
+        val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
+        if (!bin.exists()) {
+            logs.append("FirefoxVPN", LogLevel.ERROR, "firefox-vpn-core.exe missing from resources")
+            return false
+        }
+        val alreadyUp = runCatching {
+            java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress("127.0.0.1", 10820), 250) }
+            true
+        }.getOrDefault(false)
+        if (alreadyUp) return true
+        killProcessTree(firefoxPanelProcess)
+        val dataDir = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
+        val proc = runCatching {
+            ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
+                .directory(dataDir)
+                .redirectErrorStream(true)
+                .start()
+        }.getOrNull() ?: return false
+        firefoxPanelProcess = proc
+        pumpProcessOutput("FirefoxVPN", proc) {}
+        val deadline = System.currentTimeMillis() + 4500L
+        while (System.currentTimeMillis() < deadline && proc.isAlive) {
+            val up = runCatching {
+                java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress("127.0.0.1", 10820), 250) }
+                true
+            }.getOrDefault(false)
+            if (up) return true
+            Thread.sleep(150L)
+        }
+        return proc.isAlive
+    }
+
+    private suspend fun startFirefoxVpnCore(socksPort: Int): ConnectionError? {
+        val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
+        if (!bin.exists()) {
+            return ConnectionError.MissingBinary("firefox-vpn-core.exe", bin.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+        }
+        killProcessTree(firefoxPanelProcess)
+        firefoxPanelProcess = null
+        val dataDir = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
+        val proc = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
+            .directory(dataDir)
+            .redirectErrorStream(true)
+            .start()
+        coreProcess = proc
+        pumpProcessOutput("FirefoxVPN", proc) {}
+        return awaitSocksReady("FirefoxVPN", proc, socksPort, timeoutMs = 15_000L)
+    }
+
     private fun killOrphanedPsiphonWindows() {
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
@@ -1593,6 +1652,7 @@ class WindowsVpnController(
                 GamingMode.CUSTOM_SERVER -> resolveEngine(ActiveSectionEngine.SERVER, profile, dns, gaming)
             }
             ActiveSectionEngine.MHR -> CoreEngine.MHR
+            ActiveSectionEngine.FIREFOX_VPN -> CoreEngine.FIREFOX_VPN
             ActiveSectionEngine.DNS -> when (dns.engineType) {
                 DnsEngineType.AUTO_TUNNEL -> CoreEngine.AETHER
                 DnsEngineType.DNS_CHANGER -> CoreEngine.XRAY

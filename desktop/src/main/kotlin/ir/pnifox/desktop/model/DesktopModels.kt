@@ -41,6 +41,7 @@ enum class DesktopTab(
     GAMING("Gaming", "گیمینگ"),
     SERVERS("Servers", "سرورها"),
     MHR("MHR Relay", "رله MHR"),
+    FIREFOX_VPN("Firefox VPN", "فایرفاکس VPN"),
     DNS("DNS Tunnel", "تونل DNS"),
     SCANNER("IP Scanner", "اسکنر IP"),
     STATS("Traffic Stats", "نمودار مصرف"),

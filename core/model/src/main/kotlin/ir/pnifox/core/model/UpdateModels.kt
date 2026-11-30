@@ -11,6 +11,10 @@ data class AppUpdateInfo(
     val releaseUrl: String,
     val apkDownloadUrl: String? = null,
     val apkSizeBytes: Long = 0L,
+    val windowsExeDownloadUrl: String? = null,
+    val windowsExeSizeBytes: Long = 0L,
+    val windowsZipDownloadUrl: String? = null,
+    val windowsZipSizeBytes: Long = 0L,
     val publishedAt: String = "",
 )
 
@@ -23,4 +27,15 @@ sealed interface UpdateCheckState {
         val currentVersion: String,
     ) : UpdateCheckState
     data class Error(val message: String) : UpdateCheckState
+}
+
+sealed interface UpdateDownloadState {
+    data object Idle : UpdateDownloadState
+    data class Downloading(
+        val progress: Float,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+    ) : UpdateDownloadState
+    data class ReadyToInstall(val filePath: String) : UpdateDownloadState
+    data class Error(val message: String) : UpdateDownloadState
 }

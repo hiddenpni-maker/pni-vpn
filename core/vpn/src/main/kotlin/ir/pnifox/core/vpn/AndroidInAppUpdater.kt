@@ -1,0 +1,85 @@
+package ir.pnifox.core.vpn
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import ir.pnifox.core.model.AppUpdateInfo
+import ir.pnifox.core.model.UpdateDownloadState
+import ir.pnifox.core.network.AppUpdateChecker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Genuine in-app Android APK downloader & installer (zero browser / GitHub redirect required).
+ * Downloads the release APK with live byte progress and triggers Android's native PackageInstaller
+ * via FileProvider (`${packageName}.fileprovider`).
+ */
+object AndroidInAppUpdater {
+
+    suspend fun downloadAndInstall(
+        context: Context,
+        info: AppUpdateInfo,
+        activeSocksPort: Int? = null,
+        onState: (UpdateDownloadState) -> Unit,
+    ) {
+        val url = info.apkDownloadUrl
+        if (url.isNullOrBlank()) {
+            onState(UpdateDownloadState.Error("فایل APK در این ریلیز پیدا نشد"))
+            return
+        }
+        onState(UpdateDownloadState.Downloading(0f, 0L, info.apkSizeBytes))
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        // Remove old cached APKs to keep storage clean
+        updatesDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".apk")) runCatching { f.delete() }
+        }
+        val destFile = File(updatesDir, "pnifox-${info.versionName}.apk")
+        val res = AppUpdateChecker().downloadAsset(
+            url = url,
+            destFile = destFile,
+            socksPort = activeSocksPort,
+            onProgress = { done, total ->
+                val effectiveTotal = if (total > 0L) total else info.apkSizeBytes
+                val frac = if (effectiveTotal > 0L) (done.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f) else 0f
+                onState(UpdateDownloadState.Downloading(frac, done, effectiveTotal))
+            },
+        )
+        res.onSuccess { apkFile ->
+            onState(UpdateDownloadState.ReadyToInstall(apkFile.absolutePath))
+            withContext(Dispatchers.Main) {
+                launchApkInstaller(context, apkFile)
+            }
+        }.onFailure { err ->
+            onState(UpdateDownloadState.Error(err.message ?: "خطا در دانلود آپدیت"))
+        }
+    }
+
+    fun launchApkInstaller(context: Context, apkFile: File): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(permIntent) }
+            return false
+        }
+        val contentUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile,
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(installIntent)
+            true
+        }.getOrDefault(false)
+    }
+}

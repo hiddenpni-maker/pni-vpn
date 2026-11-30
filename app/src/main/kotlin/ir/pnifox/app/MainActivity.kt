@@ -43,8 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
 import ir.pnifox.core.model.UpdateCheckState
+import ir.pnifox.core.model.UpdateDownloadState
+import ir.pnifox.core.vpn.AndroidInAppUpdater
 import ir.pnifox.core.network.AppUpdateChecker
 import ir.pnifox.feature.mhr.MhrRoute
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,7 @@ import ir.pnifox.core.ui.R as UiR
 import ir.pnifox.core.ui.tr
 import ir.pnifox.feature.dns.DnsRoute
 import ir.pnifox.feature.home.GamingRoute
+import ir.pnifox.feature.home.FirefoxVpnRoute
 import ir.pnifox.feature.home.HomeRoute
 import ir.pnifox.feature.scanner.ScannerRoute
 import ir.pnifox.feature.servers.ServersRoute
@@ -111,6 +115,7 @@ private enum class HubSubSection(
     UNBLOCK("Unblock", "رفع فیلتر", Icons.Rounded.Bolt),
     GAMING("Gaming", "گیمینگ", Icons.Rounded.SportsEsports),
     MHR("MHR Relay", "رله MHR", Icons.Rounded.Shield),
+    FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
 }
 
 private const val ROUTE_SETTINGS = "settings"
@@ -183,8 +188,10 @@ class MainActivity : ComponentActivity() {
                     )
                 } else if (availableUpdate != null) {
                     val upd = availableUpdate!!
+                    var dlState by remember(upd.latestTag) { mutableStateOf<UpdateDownloadState>(UpdateDownloadState.Idle) }
+                    val isDownloading = dlState is UpdateDownloadState.Downloading
                     AlertDialog(
-                        onDismissRequest = { availableUpdate = null },
+                        onDismissRequest = { if (!isDownloading) availableUpdate = null },
                         title = {
                             Text(
                                 text = tr("Update Available (${upd.latestTag})", "نسخه جدید منتشر شد (${upd.latestTag})"),
@@ -192,7 +199,7 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = tr(
                                         "Current: $installedVersion -> New: ${upd.versionName}",
@@ -201,32 +208,80 @@ class MainActivity : ComponentActivity() {
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (upd.changelog.isNotBlank()) {
-                                    Text(text = upd.changelog.take(400))
+                                    Text(text = upd.changelog.take(360))
+                                }
+                                when (val st = dlState) {
+                                    is UpdateDownloadState.Downloading -> {
+                                        val pct = (st.progress * 100f).toInt()
+                                        val doneMb = String.format(java.util.Locale.US, "%.1f", st.downloadedBytes / 1048576.0)
+                                        val totMb = if (st.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", st.totalBytes / 1048576.0) else "..."
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            progress = { st.progress },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Text(
+                                            text = tr("Downloading in-app: $pct% ($doneMb / $totMb MB)", "در حال دانلود درون‌برنامه‌ای: $pct% ($doneMb از $totMb مگابایت)"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                    is UpdateDownloadState.ReadyToInstall -> {
+                                        Text(
+                                            text = tr("Download complete! Tap Install below.", "دانلود کامل شد! اگر صفحه نصب باز نشد دکمه «نصب» را بزنید."),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    is UpdateDownloadState.Error -> {
+                                        Text(
+                                            text = st.message,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                    UpdateDownloadState.Idle -> Unit
                                 }
                             }
                         },
                         confirmButton = {
+                            val ready = dlState as? UpdateDownloadState.ReadyToInstall
                             Button(
+                                enabled = !isDownloading,
                                 onClick = {
-                                    val url = upd.apkDownloadUrl ?: upd.releaseUrl
-                                    availableUpdate = null
-                                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                },
-                            ) {
-                                Text(tr("Download Update", "دانلود آپدیت"))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(
-                                onClick = {
-                                    val tag = upd.latestTag
-                                    availableUpdate = null
-                                    lifecycleScope.launch {
-                                        preferencesRepo.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
+                                    if (ready != null) {
+                                        AndroidInAppUpdater.launchApkInstaller(this@MainActivity, java.io.File(ready.filePath))
+                                    } else {
+                                        lifecycleScope.launch {
+                                            AndroidInAppUpdater.downloadAndInstall(
+                                                context = this@MainActivity,
+                                                info = upd,
+                                                onState = { dlState = it },
+                                            )
+                                        }
                                     }
                                 },
                             ) {
-                                Text(tr("Later", "بعداً"))
+                                Text(
+                                    when {
+                                        isDownloading -> tr("Downloading...", "در حال دانلود...")
+                                        ready != null -> tr("Install Now", "نصب نسخه جدید")
+                                        else -> tr("Download & Install", "دانلود و نصب مستقیم")
+                                    },
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            if (!isDownloading) {
+                                TextButton(
+                                    onClick = {
+                                        val tag = upd.latestTag
+                                        availableUpdate = null
+                                        lifecycleScope.launch {
+                                            preferencesRepo.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
+                                        }
+                                    },
+                                ) {
+                                    Text(tr("Later", "بعداً"))
+                                }
                             }
                         },
                     )
@@ -309,6 +364,10 @@ private fun PnifoxRootScreen(
                 activeHubSection = HubSubSection.MHR
                 navigateToTab(BottomTab.HUB.route)
             }
+            ActiveSectionEngine.FIREFOX_VPN -> {
+                activeHubSection = HubSubSection.FIREFOX_VPN
+                navigateToTab(BottomTab.HUB.route)
+            }
             ActiveSectionEngine.SERVER -> navigateToTab(BottomTab.SERVERS.route)
             ActiveSectionEngine.DNS -> navigateToTab(BottomTab.DNS.route)
         }
@@ -383,6 +442,7 @@ private fun PnifoxRootScreen(
                                 onOpenTelegram = onOpenTelegram,
                             )
                             HubSubSection.MHR -> MhrRoute()
+                            HubSubSection.FIREFOX_VPN -> FirefoxVpnRoute()
                         }
                     }
                 }

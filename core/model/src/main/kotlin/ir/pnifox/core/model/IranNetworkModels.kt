@@ -50,6 +50,11 @@ enum class NativeBinaryId(
         displayTitle = "MasterHttpRelay (libmhrv_rs.so)",
         requiredFor = "Google Apps Script / SNI Front HTTP Relay → 127.0.0.1:10820",
     ),
+    FIREFOX_VPN(
+        fileName = "libfirefoxvpn.so",
+        displayTitle = "Firefox VPN Core (libfirefoxvpn.so)",
+        requiredFor = "Mozilla IP Protection (50GB/mo free over Fastly HTTP/2 & HTTP/3)",
+    ),
 }
 
 data class NativeBinaryStatus(

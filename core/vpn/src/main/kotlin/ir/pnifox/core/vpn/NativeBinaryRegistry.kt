@@ -103,6 +103,7 @@ class NativeBinaryRegistry @Inject constructor(
             else -> CoreEngine.XRAY
         }
         ActiveSectionEngine.MHR -> CoreEngine.MHR
+        ActiveSectionEngine.FIREFOX_VPN -> CoreEngine.FIREFOX_VPN
     }
 
     fun verifyRequiredBinaries(
@@ -177,6 +178,7 @@ class NativeBinaryRegistry @Inject constructor(
                     }
                 }
                 ActiveSectionEngine.MHR -> add(NativeBinaryId.MHR)
+                ActiveSectionEngine.FIREFOX_VPN -> add(NativeBinaryId.FIREFOX_VPN)
             }
         }
 

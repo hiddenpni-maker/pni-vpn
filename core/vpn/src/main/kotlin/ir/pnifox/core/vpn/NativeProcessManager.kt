@@ -1057,6 +1057,70 @@ class NativeProcessManager @Inject constructor(
         false
     }.getOrDefault(true)
 
+    val firefoxVpnDir: File
+        get() = File(context.filesDir, "firefox-vpn").apply { mkdirs() }
+
+    @Volatile
+    private var firefoxPanelProcess: Process? = null
+
+    suspend fun ensureFirefoxPanelDaemon(): Boolean = withContext(Dispatchers.IO) {
+        val bin = File(nativeDir, "libfirefoxvpn.so")
+        if (!bin.exists()) {
+            logs.append("FirefoxVPN", LogLevel.ERROR, "libfirefoxvpn.so missing from nativeLibraryDir")
+            return@withContext false
+        }
+        val alreadyUp = runCatching {
+            Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", 10820), 250) }
+            true
+        }.getOrDefault(false)
+        if (alreadyUp) return@withContext true
+
+        runCatching { firefoxPanelProcess?.destroyForcibly() }
+        val proc = runCatching {
+            ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath)
+                .directory(firefoxVpnDir)
+                .redirectErrorStream(true)
+                .start()
+        }.getOrNull() ?: return@withContext false
+        firefoxPanelProcess = proc
+        val deadline = System.currentTimeMillis() + 4500L
+        while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
+            val up = runCatching {
+                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", 10820), 250) }
+                true
+            }.getOrDefault(false)
+            if (up) return@withContext true
+            delay(150L)
+        }
+        isProcessAlive(proc)
+    }
+
+    suspend fun startFirefoxVpnDaemon(
+        localSocksPort: Int = 10810,
+        onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? = withContext(Dispatchers.IO) {
+        stopAll()
+        runCatching { firefoxPanelProcess?.destroyForcibly() }
+        firefoxPanelProcess = null
+        val bin = File(nativeDir, "libfirefoxvpn.so")
+        if (!bin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libfirefoxvpn.so",
+                expectedPath = bin.absolutePath,
+                hint = "Rebuild Android binaries with scripts/build-binaries.sh",
+            )
+        }
+        onStageUpdate("Starting Firefox VPN (Mozilla Fastly)...", "در حال اتصال به فایرفاکس VPN (موزیلا / Fastly)...")
+        launchAndAwaitCoreReady(
+            tag = "FirefoxVPN",
+            command = listOf(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath),
+            socksPort = localSocksPort,
+            timeoutMs = 15_000L,
+            verifySocksReply = true,
+            onStageUpdate = onStageUpdate,
+        )
+    }
+
     suspend fun startMhrDaemon(
         appSettings: AppSettings,
         aetherSettings: AetherSettings,

@@ -172,7 +172,11 @@ class OfficialPsiphonTunnelManager(
             val tunnel = newTunnel.invoke(null, proxy)
                 ?: return@withContext ConnectionError.ProcessExited(-1, "PsiphonTunnel.newPsiphonTunnel returned null")
             activeTunnel = tunnel
-            runCatching { tunnelCls.getMethod("setVpnMode", Boolean::class.javaPrimitiveType).invoke(tunnel, true) }
+            // CRITICAL: Tell PsiphonTunnel NetworkMonitor we run inside an Android VpnService so it ignores
+            // TRANSPORT_VPN and never kills the connected tunnel or switches DNS to 10.233.233.2 when TUN starts.
+            runCatching {
+                tunnelCls.getMethod("setVpnMode", Boolean::class.javaPrimitiveType).invoke(tunnel, true)
+            }
 
             logs.append("Psiphon-AAR", LogLevel.INFO, "Starting official PsiphonTunnel Android AAR (native Android DNS, no Aether/WARP)...")
             onStageUpdate(

@@ -85,12 +85,28 @@ class AppUpdateChecker {
                 val assets = obj["assets"] as? JsonArray
                 var apkUrl: String? = null
                 var apkSize = 0L
+                var winExeUrl: String? = null
+                var winExeSize = 0L
+                var winZipUrl: String? = null
+                var winZipSize = 0L
                 assets?.forEach { el ->
                     val asset = el as? JsonObject ?: return@forEach
                     val name = asset["name"]?.jsonPrimitive?.content.orEmpty()
-                    if (apkUrl == null && name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset["browser_download_url"]?.jsonPrimitive?.content
-                        apkSize = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val dlUrl = asset["browser_download_url"]?.jsonPrimitive?.content
+                    val sz = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    when {
+                        apkUrl == null && name.endsWith(".apk", ignoreCase = true) -> {
+                            apkUrl = dlUrl
+                            apkSize = sz
+                        }
+                        winExeUrl == null && name.endsWith(".exe", ignoreCase = true) -> {
+                            winExeUrl = dlUrl
+                            winExeSize = sz
+                        }
+                        winZipUrl == null && name.endsWith(".zip", ignoreCase = true) && name.contains("windows", ignoreCase = true) -> {
+                            winZipUrl = dlUrl
+                            winZipSize = sz
+                        }
                     }
                 }
 
@@ -104,12 +120,71 @@ class AppUpdateChecker {
                         .ifBlank { "https://github.com/$ownerRepo/releases/latest" },
                     apkDownloadUrl = apkUrl,
                     apkSizeBytes = apkSize,
+                    windowsExeDownloadUrl = winExeUrl,
+                    windowsExeSizeBytes = winExeSize,
+                    windowsZipDownloadUrl = winZipUrl,
+                    windowsZipSizeBytes = winZipSize,
                     publishedAt = obj["published_at"]?.jsonPrimitive?.content.orEmpty().take(10),
                 )
                 UpdateCheckState.UpdateAvailable(info = info, currentVersion = currentVersionName)
             }
         }.getOrElse { err ->
             UpdateCheckState.Error(err.message ?: err::class.java.simpleName)
+        }
+    }
+
+    suspend fun downloadAsset(
+        url: String,
+        destFile: java.io.File,
+        socksPort: Int? = null,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): Result<java.io.File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val builder = OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+            if (socksPort != null && socksPort > 0) {
+                builder.proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", socksPort)))
+            }
+            val dlClient = builder.build()
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "pnifox-updater/2.7")
+                .build()
+            destFile.parentFile?.mkdirs()
+            val tmpFile = java.io.File(destFile.parentFile, "${destFile.name}.part")
+            dlClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: ${resp.message}")
+                val body = resp.body ?: error("Empty download response")
+                val total = body.contentLength()
+                var downloaded = 0L
+                var lastEmit = 0L
+                body.byteStream().use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            downloaded += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
+                                lastEmit = now
+                                onProgress(downloaded, total)
+                            }
+                        }
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tmpFile.renameTo(destFile)) {
+                    tmpFile.copyTo(destFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                onProgress(downloaded, if (total > 0L) total else downloaded)
+            }
+            destFile
         }
     }
 

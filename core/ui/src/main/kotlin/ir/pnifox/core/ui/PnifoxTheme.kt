@@ -37,11 +37,11 @@ private fun buildTypography(language: AppLanguage): Typography {
     return Typography(
         headlineSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 29.sp),
         titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp),
-        titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp),
+        titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, lineHeight = 22.sp),
         bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
         bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
         labelMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-        labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp),
+        labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp),
     )
 }
 
@@ -70,10 +70,10 @@ fun PnifoxTheme(
             background = Color(0xFF0B0F17),
             onBackground = Color(0xFFF1F5F9),
             surface = Color(0xFF131924),
-            onSurface = Color(0xFFE2E8F0),
-            surfaceVariant = Color(0xFF1B2333),
-            onSurfaceVariant = Color(0xFF94A3B8),
-            outline = Color(0xFF283347),
+            onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = Color(0xFF1C2538),
+            onSurfaceVariant = Color(0xFFAAB7CC),
+            outline = Color(0xFF334155),
             error = Color(0xFFEF4444),
             onError = Color.White,
         )

@@ -323,6 +323,7 @@ class PniVpnService : VpnService() {
                 )
                 ActiveSectionEngine.SERVER -> processManager.startCustomServerDaemon(profile!!, appSettings, aetherSettings.localSocksPort)
                 ActiveSectionEngine.MHR -> processManager.startMhrDaemon(appSettings, aetherSettings, mhrSettings)
+                ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(localSocksPort = 10810, onStageUpdate = onStageUpdate)
             }
             if (coreErr != null) {
                 vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
@@ -354,7 +355,8 @@ class PniVpnService : VpnService() {
                 appSettings.fakeDnsEnabled ||
                     isTcpOnlyCore ||
                     section == ActiveSectionEngine.DNS ||
-                    section == ActiveSectionEngine.MHR
+                    section == ActiveSectionEngine.MHR ||
+                    section == ActiveSectionEngine.FIREFOX_VPN
                 )
             val tunDns = when {
                 isDnsChangerOnly -> "10.233.233.2"
@@ -428,6 +430,7 @@ class PniVpnService : VpnService() {
                     DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
+                ActiveSectionEngine.FIREFOX_VPN -> "Mozilla Fastly (HTTP/2-3)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn
@@ -458,7 +461,7 @@ class PniVpnService : VpnService() {
                 TunnelState.Connected(
                     section = section,
                     engine = engine,
-                    localSocksPort = aetherSettings.localSocksPort,
+                    localSocksPort = effectiveSocksPort,
                     activeEndpoint = endpointLabel,
                     resolvedIp = when (section) {
                         ActiveSectionEngine.SERVER -> profile!!.address

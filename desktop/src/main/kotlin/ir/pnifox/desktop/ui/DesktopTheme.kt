@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
@@ -135,11 +137,11 @@ fun PnifoxDesktopTheme(
             secondary = Color(0xFF38BDF8),
             background = Color(0xFF0A0D14),
             surface = Color(0xFF121722),
-            surfaceVariant = Color(0xFF1A2232),
+            surfaceVariant = Color(0xFF1C2538),
             onBackground = Color(0xFFF1F5F9),
             onSurface = Color(0xFFF1F5F9),
-            onSurfaceVariant = Color(0xFF94A3B8),
-            outline = Color(0xFF283246),
+            onSurfaceVariant = Color(0xFFAAB7CC),
+            outline = Color(0xFF334155),
             error = Color(0xFFEF4444),
         )
     } else {
@@ -195,8 +197,8 @@ fun PnifoxDesktopTheme(
 fun DesktopCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
-    padding: Dp = 14.dp,
+    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.48f),
+    padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -212,8 +214,8 @@ fun DesktopCard(
 @Composable
 fun DesktopBadgePill(
     text: String,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.primary,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -252,7 +254,17 @@ fun DesktopSwitchRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = Color(0xFFCBD5E1),
+                uncheckedTrackColor = Color(0xFF283347),
+                uncheckedBorderColor = Color(0xFF475569),
+            ),
+        )
     }
 }
 
@@ -662,6 +674,8 @@ fun DesktopInfoPopupButton(
     OutlinedButton(
         onClick = { open = true },
         shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         modifier = modifier,
     ) {
         Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp))

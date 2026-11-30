@@ -26,6 +26,7 @@ import ir.pnifox.core.model.SubscriptionGroup
 import ir.pnifox.core.model.TransportMode
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
+import ir.pnifox.core.model.UpdateDownloadState
 import ir.pnifox.core.network.AppUpdateChecker
 import ir.pnifox.core.network.MhrShareCodec
 import ir.pnifox.core.network.ShareLinkParser
@@ -93,6 +94,7 @@ data class DesktopUiState(
     val isDetectingGoogleIp: Boolean = false,
     val lanIps: List<String> = emptyList(),
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val startupUpdateModal: AppUpdateInfo? = null,
     val dnsE2eResults: List<DnsE2EResult> = emptyList(),
     val isScanningDnsE2e: Boolean = false,
@@ -129,6 +131,7 @@ private data class RuntimeUiFlags(
     val isDetectingGoogleIp: Boolean = false,
     val lanIps: List<String> = emptyList(),
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val startupUpdateModal: AppUpdateInfo? = null,
     val dnsE2eResults: List<DnsE2EResult> = emptyList(),
     val isScanningDnsE2e: Boolean = false,
@@ -219,6 +222,7 @@ class DesktopStateHolder {
             isDetectingGoogleIp = f.isDetectingGoogleIp,
             lanIps = f.lanIps,
             updateState = f.updateState,
+            updateDownloadState = f.updateDownloadState,
             startupUpdateModal = f.startupUpdateModal,
             dnsE2eResults = f.dnsE2eResults,
             isScanningDnsE2e = f.isScanningDnsE2e,
@@ -239,7 +243,7 @@ class DesktopStateHolder {
     init {
         if (store.stateFlow.value.appSettings.autoCheckUpdates) {
             scope.launch {
-                val res = updateChecker.checkLatestRelease("2.3.0")
+                val res = updateChecker.checkLatestRelease(uiState.value.appVersion)
                 flags.value = flags.value.copy(updateState = res)
                 if (res is UpdateCheckState.UpdateAvailable &&
                     res.info.latestTag != store.stateFlow.value.appSettings.lastDismissedUpdateTag
@@ -412,6 +416,7 @@ class DesktopStateHolder {
             ActiveSectionEngine.GAMING -> DesktopTab.GAMING
             ActiveSectionEngine.SERVER -> DesktopTab.SERVERS
             ActiveSectionEngine.MHR -> DesktopTab.MHR
+            ActiveSectionEngine.FIREFOX_VPN -> DesktopTab.FIREFOX_VPN
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)
@@ -1191,7 +1196,7 @@ class DesktopStateHolder {
         if (flags.value.updateState is UpdateCheckState.Checking) return
         scope.launch {
             flags.value = flags.value.copy(updateState = UpdateCheckState.Checking)
-            val res = updateChecker.checkLatestRelease("2.3.0")
+            val res = updateChecker.checkLatestRelease(uiState.value.appVersion)
             flags.value = flags.value.copy(updateState = res)
         }
     }
@@ -1207,6 +1212,92 @@ class DesktopStateHolder {
         val url = store.stateFlow.value.appSettings.telegramUrl.ifBlank { "https://t.me/otaqe_pni" }
         WindowsSecurityHelper.openExternalUrl(url).onFailure { err ->
             setBanner("Open Telegram failed: ${err.message} ($url)")
+        }
+    }
+
+    fun downloadAndInstallUpdate(info: AppUpdateInfo) {
+        if (flags.value.updateDownloadState is UpdateDownloadState.Downloading) return
+        val exeUrl = info.windowsExeDownloadUrl
+        val zipUrl = info.windowsZipDownloadUrl
+        val targetUrl = exeUrl ?: zipUrl
+        if (targetUrl.isNullOrBlank()) {
+            flags.value = flags.value.copy(updateDownloadState = UpdateDownloadState.Error("فایل نصبی ویندوز در این ریلیز پیدا نشد"))
+            return
+        }
+        val isExe = exeUrl != null
+        val expectedBytes = if (isExe) info.windowsExeSizeBytes else info.windowsZipSizeBytes
+        val connected = controller.tunnelState.value as? TunnelState.Connected
+        val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
+        scope.launch {
+            flags.value = flags.value.copy(
+                updateDownloadState = UpdateDownloadState.Downloading(0f, 0L, expectedBytes),
+                statusBanner = "در حال دانلود نسخه ${info.latestTag}...",
+            )
+            val tmpDir = File(System.getProperty("java.io.tmpdir"), "pnifox-updates").apply { mkdirs() }
+            val ext = if (isExe) "exe" else "zip"
+            val dest = File(tmpDir, "pnifox-update-${info.versionName}.$ext")
+            val res = AppUpdateChecker().downloadAsset(
+                url = targetUrl,
+                destFile = dest,
+                socksPort = socksPort,
+                onProgress = { done, total ->
+                    val tot = if (total > 0L) total else expectedBytes
+                    val frac = if (tot > 0L) (done.toFloat() / tot.toFloat()).coerceIn(0f, 1f) else 0f
+                    flags.value = flags.value.copy(
+                        updateDownloadState = UpdateDownloadState.Downloading(frac, done, tot),
+                    )
+                },
+            )
+            res.onSuccess { file ->
+                flags.value = flags.value.copy(
+                    updateDownloadState = UpdateDownloadState.ReadyToInstall(file.absolutePath),
+                    statusBanner = "دانلود کامل شد! در حال اجرای نصب‌کننده...",
+                )
+                runCatching {
+                    controller.disconnectSync(updateState = false)
+                    if (isExe) {
+                        ProcessBuilder(file.absolutePath).start()
+                    } else {
+                        val appExe = ProcessHandle.current().info().command().orElse("")
+                        val appDir = if (appExe.isNotBlank()) File(appExe).parentFile else null
+                        if (appDir != null && appDir.exists()) {
+                            val psScript = File(tmpDir, "apply-update.ps1")
+                            psScript.writeText(
+                                "Start-Sleep -Seconds 2\n" +
+                                    "Expand-Archive -Path '${file.absolutePath}' -DestinationPath '${appDir.parentFile?.absolutePath ?: appDir.absolutePath}' -Force\n" +
+                                    "if (Test-Path '$appExe') { Start-Process '$appExe' }\n",
+                                Charsets.UTF_8,
+                            )
+                            ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()
+                        } else {
+                            ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
+                        }
+                    }
+                    kotlinx.coroutines.delay(500L)
+                    kotlin.system.exitProcess(0)
+                }.onFailure { err ->
+                    flags.value = flags.value.copy(
+                        updateDownloadState = UpdateDownloadState.Error("خطا در اجرای نصب: ${err.message}"),
+                    )
+                }
+            }.onFailure { err ->
+                flags.value = flags.value.copy(
+                    updateDownloadState = UpdateDownloadState.Error("خطا در دانلود آپدیت: ${err.message}"),
+                    statusBanner = "خطا در دانلود آپدیت",
+                )
+            }
+        }
+    }
+
+    fun openFirefoxAccountPanel() {
+        scope.launch(Dispatchers.IO) {
+            val ok = controller.ensureFirefoxPanelRunning()
+            if (ok) {
+                setBanner("پنل حساب موزیلا روی 127.0.0.1:10820 باز شد")
+                openExternal("http://127.0.0.1:10820/app/")
+            } else {
+                setBanner("هسته firefox-vpn-core.exe در پوشه باینری‌ها پیدا نشد")
+            }
         }
     }
 

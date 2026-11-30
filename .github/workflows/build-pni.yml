@@ -62,7 +62,7 @@ jobs:
           path: |
             app/libs
             app/src/main/jniLibs
-          key: pni-native-v2-${{ hashFiles('core-go/**', 'scripts/build-cores.sh', 'scripts/build-binaries.sh') }}
+          key: pni-native-v3-${{ hashFiles('core-go/**', 'scripts/build-cores.sh', 'scripts/build-binaries.sh') }}
 
       - name: Build Go Cores (libxray.so + libpnisingbox.so) & Run Go Tests
         if: steps.cache-native.outputs.cache-hit != 'true'

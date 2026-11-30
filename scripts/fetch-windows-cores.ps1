@@ -123,6 +123,20 @@ $env:GOARCH = "amd64"
 & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "dnstt-client.exe") .
 Pop-Location
 
+
+Write-Host "Building firefox-vpn-core.exe (Mozilla Fastly VPN core)..."
+$ffDir = Join-Path $TmpDir "firefox-vpn"
+if (-not (Test-Path $ffDir)) {
+    & git clone --depth=1 https://github.com/armanlife/arman-vpn-client.git $ffDir
+}
+Push-Location (Join-Path $ffDir "core")
+$env:GOTOOLCHAIN = "auto"
+$env:CGO_ENABLED = "0"
+$env:GOOS = "windows"
+$env:GOARCH = "amd64"
+& $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "firefox-vpn-core.exe") ./cmd/arman-vpn-core
+Pop-Location
+
 Write-Host "Copying shared geo, scanner, and MHR assets..."
 $AppAssets = Join-Path $RootDir "app\src\main\assets"
 Copy-Item (Join-Path $AppAssets "geo\*") $AssetsOut -Force -ErrorAction SilentlyContinue

@@ -58,6 +58,7 @@ class WindowsCoreLocator {
             "xray.exe" to "Xray-core (VLESS / Reality / VMess / Trojan / MASQUE JSON)",
             "sing-box.exe" to "Sing-box + Wintun (Hysteria2 / WireGuard / SSH / TUN)",
             "mhrv-rs.exe" to "MasterHttpRelay Engine (Apps Script / SNI Front)",
+            "firefox-vpn-core.exe" to "Firefox VPN Core (Mozilla 50GB/mo Fastly HTTP/2-3)",
             "dnstt-client.exe" to "DNSTT / SlowDNS Client (UDP / DoH / DoT)",
             "psiphon-tunnel-core.exe" to "Psiphon Anti-Sanction Exit",
             "tor.exe" to "Tor Network Binary",

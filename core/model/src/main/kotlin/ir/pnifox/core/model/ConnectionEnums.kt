@@ -15,6 +15,7 @@ enum class ActiveSectionEngine(val titleEn: String, val titleFa: String) {
     SERVER("Custom Server (Xray / Sing-box)", "سرور دلخواه"),
     DNS("DNS Tunnel (DNSTT)", "تونل DNS"),
     MHR("MasterHttpRelay (mhrv-rs)", "رله MHR (مستر رله)"),
+    FIREFOX_VPN("Firefox VPN (Mozilla)", "فایرفاکس VPN"),
 }
 
 @Serializable
@@ -45,6 +46,7 @@ enum class CoreEngine(val displayEn: String, val displayFa: String, val binaryNa
     TOR("Tor Network", "شبکه تور", "libtor.so"),
     DNSTT("DNSTT Tunnel", "تونل DNSTT", "libdnstt.so"),
     MHR("MasterHttpRelay", "هسته MHR", "libmhrv_rs.so"),
+    FIREFOX_VPN("Firefox VPN (Mozilla)", "فایرفاکس VPN (موزیلا)", "libfirefoxvpn.so"),
     LOCAL_DESYNC("Local DPI Desync", "ضدDPI محلی (بدون سرور)", null),
     SERVERLESS("Serverless Fragment", "بدون سرور", null),
 }

@@ -310,7 +310,7 @@ class DesktopStateHolder {
                 store.updateAetherSettings {
                     it.copy(
                         psiphonEnabled = true,
-                        torEnabled = profile.recommendedTor,
+                        torEnabled = false,
                         psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN,
                     )
                 }
@@ -429,7 +429,7 @@ class DesktopStateHolder {
                 } else {
                     it.psiphonCdnSets
                 },
-                torEnabled = false,
+                torEnabled = profile.recommendedTor,
                 noizeProfile = profile.recommendedNoiseProfile,
                 echEnabled = profile.recommendedEch,
                 quicV2Enabled = profile.recommendedQuicV2,

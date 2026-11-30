@@ -372,7 +372,7 @@ class HomeViewModel @Inject constructor(
                         masqueTransport = MasqueTransport.HTTP2,
                         fragmentEnabled = false,
                         psiphonEnabled = false,
-                        torEnabled = profile.recommendedTor,
+                        torEnabled = false,
                     )
                     OneTapPreset.WARP_TO_PSIPHON -> current.copy(
                         protocol = AetherProtocol.MASQUE,
@@ -480,7 +480,7 @@ class HomeViewModel @Inject constructor(
                     } else {
                         it.psiphonCdnSets
                     },
-                    torEnabled = false,
+                    torEnabled = profile.recommendedTor,
                     noizeProfile = profile.recommendedNoiseProfile,
                     echEnabled = profile.recommendedEch,
                     quicV2Enabled = profile.recommendedQuicV2,

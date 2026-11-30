@@ -372,7 +372,7 @@ class HomeViewModel @Inject constructor(
                         masqueTransport = MasqueTransport.HTTP2,
                         fragmentEnabled = false,
                         psiphonEnabled = false,
-                        torEnabled = false,
+                        torEnabled = profile.recommendedTor,
                     )
                     OneTapPreset.WARP_TO_PSIPHON -> current.copy(
                         protocol = AetherProtocol.MASQUE,
@@ -462,7 +462,11 @@ class HomeViewModel @Inject constructor(
                 it.copy(
                     activeSection = profile.recommendedSection,
                     activePreset = profile.recommendedAetherPreset,
-                    exitNode = if (profile.recommendedPsiphon) ExitNode.PSIPHON else ExitNode.DEFAULT,
+                    exitNode = when {
+                        profile.recommendedTor -> ExitNode.TOR
+                        profile.recommendedPsiphon -> ExitNode.PSIPHON
+                        else -> ExitNode.DEFAULT
+                    },
                 )
             }
             preferencesRepo.updateAetherSettings {

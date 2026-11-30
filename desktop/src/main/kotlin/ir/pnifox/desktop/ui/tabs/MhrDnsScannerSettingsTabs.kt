@@ -1,6 +1,18 @@
 package ir.pnifox.desktop.ui.tabs
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -422,6 +434,57 @@ fun MhrDesktopTab(
                         Spacer(Modifier.width(6.dp))
                         Text("Copy CodeFull.gs")
                     }
+                }
+            }
+        }
+
+        // Which Apps Work with MHR & How to Connect Them
+        item {
+            var expandedMhrApps by remember { mutableStateOf(false) }
+            val httpPort = mhr.listenPort.coerceIn(1024, 65535)
+            val socksPort = mhr.socks5Port.coerceIn(1024, 65535)
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandedMhrApps = !expandedMhrApps },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dtr("How to Connect Apps to MHR", "کدام اپ‌ها و چطور به MHR وصل شوند؟"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = dtr("Telegram (SOCKS5 :$socksPort), Browsers/IDM (HTTP :$httpPort) & System WinTUN", "تلگرام (SOCKS5 :$socksPort)، مرورگرها/IDM (HTTP :$httpPort) و حالت WinTUN"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { expandedMhrApps = !expandedMhrApps }) {
+                        Text(if (expandedMhrApps) dtr("Hide", "بستن") else dtr("Guide", "راهنما"))
+                    }
+                }
+                if (expandedMhrApps) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = dtr(
+                            "• System Proxy / WinTUN Mode: Chrome, Edge and Windows apps route through MHR automatically (install the CA certificate once when using Apps Script MITM mode).\n\n" +
+                                "• Telegram Desktop (Direct Proxy):\n" +
+                                "  Settings -> Advanced -> Connection type -> Use custom proxy -> SOCKS5 -> Hostname: 127.0.0.1 , Port: $socksPort\n\n" +
+                                "• Firefox / IDM / Git / Curl / Other Apps:\n" +
+                                "  Set Manual HTTP Proxy to 127.0.0.1 , Port: $httpPort (or SOCKS5 127.0.0.1:$socksPort).\n\n" +
+                                "• Best for: Web browsing, Telegram, and escaping harsh firewalls when standard VPNs time out (not for UDP gaming).",
+                            "• حالت System Proxy یا WinTUN: کروم، اج و برنامه‌های ویندوز خودکار از MHR رد می‌شوند (در حالت Apps Script MITM یک‌بار گواهی CA را نصب کنید).\n\n" +
+                                "• تلگرام دسکتاپ (پراکسی مستقیم بدون نیاز به VPN سیستم):\n" +
+                                "  Settings -> Advanced -> Connection type -> Use custom proxy -> SOCKS5 -> آدرس: 127.0.0.1 و پورت: $socksPort\n\n" +
+                                "• فایرفاکس، دانلود منیجر (IDM)، گیت و سایر اپ‌ها:\n" +
+                                "  تنظیم HTTP Proxy روی 127.0.0.1 و پورت $httpPort (یا SOCKS5 روی پورت $socksPort).\n\n" +
+                                "• کاربرد MHR: عبور از فایروال‌های سخت برای وب‌گردی و تلگرام وقتی بقیه پروتکل‌ها وصل نمی‌شوند (مناسب بازی UDP نیست).",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -1229,16 +1292,43 @@ fun SettingsDesktopTab(
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FirefoxVpnDesktopTab(
     state: DesktopUiState,
     holder: DesktopStateHolder,
 ) {
+    val ff = state.firefox
     val isConnected = state.tunnelState is TunnelState.Connected && state.tunnelState.section == ActiveSectionEngine.FIREFOX_VPN
     val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.FIREFOX_VPN
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
 
+    var emailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var challengeInput by remember { mutableStateOf("") }
+    var locationSearch by remember { mutableStateOf("") }
+    var showAllLocations by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        holder.initFirefoxPanel()
+    }
+    androidx.compose.runtime.LaunchedEffect(ff.signIn?.step) {
+        challengeInput = ""
+    }
+
+    val currentSelectionLabel = when {
+        ff.status.selection.equals("fastest", ignoreCase = true) -> dtr("Auto (Fastest)", "خودکار (سریع‌ترین)")
+        ff.status.selection.isBlank() -> dtr("Auto (Recommended)", "خودکار (پیشنهادی)")
+        else -> {
+            val flag = ir.pnifox.core.network.FirefoxPanelClient.countryFlagEmoji(ff.status.selection)
+            val name = ff.status.selectionName.ifBlank { ff.status.selection.uppercase() }
+            "$flag $name"
+        }
+    }
+
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 1. Hero Connect Card
         item {
             DesktopCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1254,12 +1344,13 @@ fun FirefoxVpnDesktopTab(
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DesktopBadgePill(dtr("50 GB/mo Free (Fastly HTTP/2-3)", "۵۰ گیگ رایگان ماهانه • Fastly"))
+                            DesktopBadgePill(currentSelectionLabel)
+                            DesktopBadgePill(dtr("50 GB/mo Free (${ff.coreSettings.transport.uppercase()})", "۵۰ گیگ رایگان • ${ff.coreSettings.transport.uppercase()}"))
                             ir.pnifox.desktop.ui.DesktopInfoPopupButton(
                                 title = dtr("Firefox VPN Guide", "راهنمای فایرفاکس VPN (موزیلا)"),
                                 body = dtr(
-                                    "• Uses Mozilla's built-in Firefox VPN (IP Protection) over Fastly HTTP/2 & HTTP/3 — no VPS required.\n• Free 50 GB/month per Mozilla account (promo unlimited until Jan 31, 2027), with automatic multi-account rotation.\n• Supports web & app ports (TCP 80/443/8080/8443 & UDP 80/443/3478/8080/8443/49152-65534).\n• Step 1: Click 'Sign In & Manage Mozilla Accounts' below to log into your Firefox account.\n• Step 2: Click Connect here to tunnel all Windows apps through WinTUN with Bypass Iran & Per-App Proxy.",
-                                    "• از سرورهای Fastly سرویس رایگان فایرفاکس (موزیلا) با تونل رمزنگاری‌شده HTTP/2 و HTTP/3 استفاده می‌کند و نیازی به خرید سرور ندارد.\n• هر حساب رایگان موزیلا ماهانه ۵۰ گیگ حجم دارد (تا ۳۱ ژانویه ۲۰۲۷ موقتاً نامحدود است) و می‌توانید چند اکانت اضافه کنید تا خودکار جابه‌جا شوند.\n• مناسب وب‌گردی، تلگرام، یوتیوب و هوش مصنوعی (پورت‌های 80/443/8080/8443)؛ برای بازی‌های با پورت خاص یا SSH/22 نیست.\n• مرحله ۱: روی دکمه «ورود به حساب موزیلا و انتخاب سرور» کلیک کنید و وارد حسابتان شوید.\n• مرحله ۲: اینجا دکمه اتصال را بزنید تا کل ویندوز (همراه با Bypass Iran و Per-App Proxy) از طریق آن متصل شود.",
+                                    "• Uses Mozilla's built-in Firefox VPN (IP Protection) over Fastly HTTP/2 & HTTP/3 — no VPS required.\n• Free 50 GB/month per Mozilla account (promo unlimited until Jan 31, 2027), with automatic multi-account rotation.\n• Sign in with your Mozilla email & password right here inside pnifox (or click Create Account), pick any country, test real ping, and click Connect.\n• Supports web & app ports (TCP 80/443/8080/8443 & UDP 80/443/3478/8080/8443/49152-65534).",
+                                    "• از سرورهای Fastly سرویس رایگان فایرفاکس (موزیلا) با تونل رمزنگاری‌شده HTTP/2 و HTTP/3 استفاده می‌کند و نیازی به خرید سرور ندارد.\n• هر حساب رایگان موزیلا ماهانه ۵۰ گیگ حجم دارد (تا ۳۱ ژانویه ۲۰۲۷ موقتاً نامحدود است) و می‌توانید چند اکانت اضافه کنید تا خودکار جابه‌جا شوند.\n• ایمیل و رمز موزیلا را همین‌جا داخل pnifox وارد کنید (یا روی «ساخت حساب» بزنید)، کشور دلخواه را انتخاب کنید و دکمه اتصال را بزنید.\n• مناسب وب‌گردی، تلگرام، یوتیوب و هوش مصنوعی (پورت‌های 80/443/8080/8443) همراه با Bypass Iran و Per-App Proxy.",
                                 ),
                             )
                         }
@@ -1274,25 +1365,454 @@ fun FirefoxVpnDesktopTab(
             }
         }
 
+        // Banner
+        if (ff.bannerMessage.isNotBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (ff.bannerIsError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = ff.bannerMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ff.bannerIsError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+
+        // 2. Native In-App Mozilla Accounts & Login Card
         item {
             DesktopCard {
-                Text(dtr("Mozilla Account, Quota & Fastly Servers", "مدیریت حساب موزیلا، حجم و انتخاب سرور"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = dtr(
-                        "Click below to open the local management dashboard (http://127.0.0.1:10820/app/) in your browser. Add one or more Mozilla/Firefox accounts, check remaining 50GB/unlimited quota, pick a server or Auto, and switch HTTP/2 vs HTTP/3.",
-                        "با کلیک روی دکمه زیر پنل محلی مدیریت حساب (http://127.0.0.1:10820/app/) در مرورگر باز می‌شود؛ آنجا با یک یا چند حساب رایگان فایرفاکس وارد شوید، حجم باقی‌مانده را ببینید و سرور یا پروتکل HTTP/2-3 را انتخاب کنید.",
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.AccountCircle, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = dtr("Mozilla Accounts (In-App Sign-In)", "حساب‌های فایرفاکس (ورود داخل برنامه)"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    IconButton(onClick = { holder.refreshFirefoxPanel() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                if (ff.accounts.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ff.accounts.forEach { acc ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (acc.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = acc.email.ifBlank { acc.id },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                text = ir.pnifox.core.network.FirefoxPanelClient.formatQuotaFa(acc),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        DesktopBadgePill(
+                                            when {
+                                                acc.active -> dtr("Active", "فعال")
+                                                acc.status.equals("ready", true) -> dtr("Ready", "آماده")
+                                                else -> acc.status.ifBlank { "OK" }
+                                            },
+                                        )
+                                    }
+                                    if (!acc.unlimited && acc.limitBytes > 0L) {
+                                        val frac = (acc.usedPercent / 100.0).toFloat().coerceIn(0f, 1f)
+                                        LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (!acc.active) {
+                                            TextButton(onClick = { holder.activateFirefoxAccount(acc.id) }) {
+                                                Text(dtr("Use Now", "انتخاب این حساب"))
+                                            }
+                                        }
+                                        TextButton(onClick = { holder.refreshFirefoxAccountQuota(acc.id) }) {
+                                            Text(dtr("Refresh Quota", "بروزرسانی حجم"))
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        IconButton(onClick = { holder.removeFirefoxAccount(acc.id) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                val signIn = ff.signIn
+                if (signIn != null && !signIn.isTerminal) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = when (signIn.step) {
+                                "need_email_code" -> dtr("Enter Email Verification Code", "کد تایید ارسال‌شده به ایمیل را وارد کنید")
+                                "need_totp" -> dtr("Enter Authenticator (TOTP) Code", "کد ۶ رقمی Authenticator را وارد کنید")
+                                "need_unblock_code" -> dtr("Enter Mozilla Unblock Code", "کد Unblock ارسال‌شده به ایمیل را وارد کنید")
+                                "need_captcha" -> dtr("Solve Security CAPTCHA", "کد تصویر امنیتی (کپچا) را وارد کنید")
+                                "need_email_link" -> dtr("Open the confirmation link sent to your email...", "لینک تایید ارسال‌شده به ایمیلتان را باز کنید...")
+                                else -> dtr("Signing in to Mozilla...", "در حال ارتباط با حساب موزیلا...")
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (signIn.error.isNotBlank()) {
+                            Text(
+                                text = ir.pnifox.core.network.FirefoxPanelClient.translateSignInErrorFa(signIn),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        if (signIn.step == "need_captcha" && signIn.captchaDataUrl.isNotBlank()) {
+                            val bmp = remember(signIn.captchaDataUrl) {
+                                runCatching {
+                                    val b64 = signIn.captchaDataUrl.substringAfter("base64,", signIn.captchaDataUrl)
+                                    val bytes = java.util.Base64.getDecoder().decode(b64)
+                                    org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+                                }.getOrNull()
+                            }
+                            if (bmp != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = bmp,
+                                    contentDescription = "CAPTCHA",
+                                    modifier = Modifier.fillMaxWidth().height(90.dp),
+                                )
+                            }
+                        }
+                        if (signIn.isWaitingForInput) {
+                            OutlinedTextField(
+                                value = challengeInput,
+                                onValueChange = { challengeInput = it },
+                                label = { Text(dtr("Verification Code", "کد تایید")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !ff.isSubmittingSignIn && challengeInput.isNotBlank(),
+                                    onClick = { holder.submitFirefoxSignInAnswer(challengeInput) },
+                                ) {
+                                    Text(dtr("Verify", "تایید کد"))
+                                }
+                                OutlinedButton(onClick = { holder.cancelFirefoxSignIn() }) {
+                                    Text(dtr("Cancel", "انصراف"))
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(signIn.message.ifBlank { dtr("Waiting for Mozilla...", "منتظر پاسخ موزیلا...") }, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { holder.cancelFirefoxSignIn() }) { Text(dtr("Cancel", "لغو")) }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = dtr(
+                            "Enter your free Mozilla / Firefox account email and password right here — no browser needed.",
+                            "ایمیل و رمز حساب رایگان موزیلا (فایرفاکس) را همین‌جا وارد کنید؛ اگر حساب ندارید روی «ساخت حساب» بزنید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it },
+                            label = { Text(dtr("Mozilla Email", "ایمیل حساب موزیلا")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            label = { Text(dtr("Password", "رمز عبور")) },
+                            singleLine = true,
+                            visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle password",
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !ff.isSubmittingSignIn && emailInput.isNotBlank() && passwordInput.isNotBlank(),
+                            onClick = { holder.startFirefoxSignIn(emailInput, passwordInput) },
+                        ) {
+                            if (ff.isSubmittingSignIn) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(dtr("Sign In", "ورود به حساب"))
+                            }
+                        }
+                        OutlinedButton(onClick = { holder.openMozillaCreateAccount() }) {
+                            Text(dtr("Create Mozilla Account", "ساخت حساب جدید موزیلا"))
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
+                        }
+                        if (signIn?.isBotBlocked == true) {
+                            OutlinedButton(onClick = { holder.openFirefoxAccountPanel() }) {
+                                Text(dtr("Fallback: Browser Panel", "ورود جایگزین مرورگر"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Native In-App Countries & Servers Card
+        item {
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Public, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = dtr("Countries & Servers", "کشورها و سرورهای فایرفاکس"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = !ff.isPingingLocations,
+                        onClick = { holder.pingAllFirefoxLocations() },
+                    ) {
+                        if (ff.isPingingLocations) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Testing...", "در حال تست پینگ..."))
+                        } else {
+                            Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Test All Pings", "تست پینگ کشورها"))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = ff.status.selection.isBlank(),
+                        onClick = { holder.selectFirefoxLocation("", "خودکار (پیشنهادی)") },
+                        label = { Text(dtr("Auto (Recommended)", "خودکار (پیشنهادی)")) },
+                    )
+                    FilterChip(
+                        selected = ff.status.selection.equals("fastest", ignoreCase = true),
+                        onClick = { holder.selectFirefoxLocation("fastest", "خودکار (سریع‌ترین)") },
+                        label = { Text(dtr("Auto (Fastest)", "خودکار (سریع‌ترین)")) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = locationSearch,
+                    onValueChange = { locationSearch = it },
+                    placeholder = { Text(dtr("Search country...", "جستجوی کشور (مثلاً Germany یا DE)...")) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = { holder.openFirefoxAccountPanel() }) {
-                    Icon(Icons.Rounded.Public, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(dtr("Sign In & Manage Mozilla Accounts / Servers", "ورود به حساب موزیلا و انتخاب سرور"))
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.height(8.dp))
+
+                val filtered = remember(ff.locations, locationSearch) {
+                    val q = locationSearch.trim()
+                    val list = if (q.isBlank()) ff.locations else ff.locations.filter {
+                        it.name.contains(q, true) || it.code.contains(q, true) || it.city.contains(q, true)
+                    }
+                    list.sortedWith(
+                        compareBy<ir.pnifox.core.network.FirefoxLocationInfo>(
+                            { if (it.pingMs > 0L) 0 else 1 },
+                            { if (it.pingMs > 0L) it.pingMs else Long.MAX_VALUE },
+                            { it.name },
+                        ),
+                    )
+                }
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = if (ff.isLoading) dtr("Loading countries...", "در حال دریافت لیست کشورها...") else dtr("No countries loaded yet. Click Refresh.", "لیست کشورها هنوز لود نشده؛ دکمه بروزرسانی بالا را بزنید."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val visible = if (showAllLocations || locationSearch.isNotBlank()) filtered else filtered.take(12)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        visible.forEach { loc ->
+                            val isSelected = ff.status.selection.equals(loc.code, ignoreCase = true)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                ),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    holder.selectFirefoxLocation(loc.code, "${loc.flagEmoji} ${loc.name}")
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(loc.flagEmoji, style = MaterialTheme.typography.titleMedium)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(loc.name.ifBlank { loc.code }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        val sub = listOf(loc.city, loc.code).filter { it.isNotBlank() }.joinToString(" • ")
+                                        if (sub.isNotBlank()) {
+                                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    if (loc.pingMs > 0L) {
+                                        DesktopBadgePill("${loc.pingMs} ms")
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    if (isSelected) {
+                                        Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (locationSearch.isBlank() && filtered.size > 12) {
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { showAllLocations = !showAllLocations }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showAllLocations) dtr("Show fewer countries", "نمایش کمتر") else dtr("Show all ${filtered.size} countries", "نمایش همه ${filtered.size} کشور"))
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Native In-App Protocol & Anti-Censorship Settings Card
+        item {
+            DesktopCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary)
+                    Text(dtr("Connection & Protocol Settings", "تنظیمات پروتکل و دور زدن فیلترینگ"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(dtr("Transport Protocol", "پروتکل اتصال"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("h3" to "HTTP/3 (QUIC)", "h2" to "HTTP/2 (TCP)", "h1" to "HTTP/1.1").forEach { (key, label) ->
+                        FilterChip(
+                            selected = ff.coreSettings.transport.equals(key, true),
+                            enabled = !ff.isSavingSettings,
+                            onClick = { holder.updateFirefoxCoreSettings(key, ff.coreSettings.ipVersion, ff.coreSettings.helloSplit) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(dtr("TLS Fragmentation (Hello Split)", "تکه‌تکه‌سازی TLS (ضدفیلتر)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("off" to dtr("Off", "خاموش"), "sni" to "SNI", "record" to "Record", "first-byte" to "First-Byte").forEach { (key, label) ->
+                        FilterChip(
+                            selected = ff.coreSettings.helloSplit.equals(key, true),
+                            enabled = !ff.isSavingSettings,
+                            onClick = { holder.updateFirefoxCoreSettings(ff.coreSettings.transport, ff.coreSettings.ipVersion, key) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(dtr("IP Version", "نسخه IP"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("auto" to dtr("Auto", "خودکار"), "ipv4" to "IPv4", "ipv6" to "IPv6", "dual" to "Dual").forEach { (key, label) ->
+                        FilterChip(
+                            selected = ff.coreSettings.ipVersion.equals(key, true),
+                            enabled = !ff.isSavingSettings,
+                            onClick = { holder.updateFirefoxCoreSettings(ff.coreSettings.transport, key, ff.coreSettings.helloSplit) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Step-by-Step Firefox VPN Guide Card
+        item {
+            var expandedGuide by remember { mutableStateOf(false) }
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandedGuide = !expandedGuide },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dtr("Firefox VPN Features & Step-by-Step Guide", "آموزش گام‌به‌گام و ویژگی‌های فایرفاکس VPN"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = dtr("Clean Fastly IP for IP-sensitive sites, 50 GB/mo free, multi-account & port limits", "آی‌پی تمیز برای سایت‌های حساس، ۵۰ گیگ رایگان، چند اکانت و محدودیت پورت‌ها"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { expandedGuide = !expandedGuide }) {
+                        Text(if (expandedGuide) dtr("Hide", "بستن") else dtr("Guide", "مشاهده آموزش"))
+                    }
+                }
+                if (expandedGuide) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = dtr(
+                            "• Why Tier 1: Uses Mozilla's Fastly HTTP/2 & HTTP/3 servers with clean, low-CAPTCHA IPs — passes Gemini, ChatGPT, Claude, Spotify, Telegram & YouTube.\n" +
+                                "• Quota: Free 50 GB/month per Mozilla account (promo unlimited until Jan 31, 2027), and you can add multiple accounts for automatic rotation.\n" +
+                                "• How to Connect:\n" +
+                                "  1) Click 'Create Mozilla Account' if you don't have one (accounts.firefox.com), register for free, and return here.\n" +
+                                "  2) Enter your Mozilla email & password above (any email code, TOTP, or CAPTCHA is handled right inside pnifox).\n" +
+                                "  3) Pick 'Auto (Recommended)', 'Auto (Fastest)', or any country (run 'Test All Pings' after signing in).\n" +
+                                "  4) Click Connect!\n" +
+                                "• Port Limits: Supports TCP 80/443/8080/8443 and UDP 80/443/3478/8080/8443/49152-65534 (ideal for web/apps/voice; not for SSH/22 or custom-port games).",
+                            "• چرا سطح ۱؟ از سرورهای Fastly موزیلا با آی‌پی بسیار تمیز و بدون کپچا استفاده می‌کند و همه تحریم‌ها و سایت‌های حساس (جمنای، ChatGPT، کلود، اسپاتیفای، تلگرام، یوتیوب) را رد می‌کند.\n" +
+                                "• حجم رایگان: هر حساب موزیلا ماهانه ۵۰ گیگ رایگان دارد (تا ۳۱ ژانویه ۲۰۲۷ موقتاً نامحدود است) و می‌توانید چند اکانت اضافه کنید.\n" +
+                                "• مراحل اتصال:\n" +
+                                "  ۱) اگر حساب ندارید روی «ساخت حساب جدید موزیلا» بزنید، رایگان ثبت‌نام کنید و برگردید.\n" +
+                                "  ۲) ایمیل و رمز موزیلا را بالا وارد کنید (کد ایمیل، TOTP و کپچا همین‌جا داخل pnifox پرسیده می‌شود).\n" +
+                                "  ۳) کشور دلخواه یا «خودکار (سریع‌ترین)» را انتخاب کنید (تست پینگ بعد از اضافه کردن حساب فعال است).\n" +
+                                "  ۴) دکمه اتصال را بزنید!\n" +
+                                "• محدودیت پورت: مخصوص وب، اپ‌ها و تماس صوتی (پورت‌های 80/443/8080/8443)؛ برای SSH/22 یا بازی‌های با پورت خاص نیست.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

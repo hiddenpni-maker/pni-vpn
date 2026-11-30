@@ -911,6 +911,7 @@ class NativeProcessManager @Inject constructor(
                 .directory(aetherWorkDir)
                 .redirectErrorStream(true)
             pb.environment()["XRAY_LOCATION_ASSET"] = geoDir.absolutePath
+            pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.start()
         }.getOrElse { err ->
@@ -1063,6 +1064,8 @@ class NativeProcessManager @Inject constructor(
     @Volatile
     private var firefoxPanelProcess: Process? = null
 
+    fun firefoxDataDir(): File = firefoxVpnDir
+
     suspend fun ensureFirefoxPanelDaemon(): Boolean = withContext(Dispatchers.IO) {
         val bin = File(nativeDir, "libfirefoxvpn.so")
         if (!bin.exists()) {
@@ -1077,10 +1080,11 @@ class NativeProcessManager @Inject constructor(
 
         runCatching { firefoxPanelProcess?.destroyForcibly() }
         val proc = runCatching {
-            ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath)
+            val pb = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath)
                 .directory(firefoxVpnDir)
                 .redirectErrorStream(true)
-                .start()
+            pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            pb.start()
         }.getOrNull() ?: return@withContext false
         firefoxPanelProcess = proc
         val deadline = System.currentTimeMillis() + 4500L
@@ -1106,7 +1110,7 @@ class NativeProcessManager @Inject constructor(
         if (!bin.exists()) {
             return@withContext ConnectionError.MissingBinary(
                 binaryName = "libfirefoxvpn.so",
-                expectedAbiPath = bin.absolutePath,
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libfirefoxvpn.so",
                 buildHint = "Rebuild Android binaries with scripts/build-binaries.sh",
             )
         }

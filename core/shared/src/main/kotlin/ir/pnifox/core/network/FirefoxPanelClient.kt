@@ -1,0 +1,378 @@
+package ir.pnifox.core.network
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+data class FirefoxStatusSnapshot(
+    val phase: String = "",
+    val stateCode: String = "",
+    val stateMessage: String = "",
+    val selection: String = "",
+    val selectionName: String = "",
+    val countryCode: String = "",
+    val countryName: String = "",
+    val cityName: String = "",
+    val transport: String = "",
+    val exitIpv4: String = "",
+    val exitCountryCode: String = "",
+    val exitCity: String = "",
+    val wakeError: String = "",
+    val wakeErrorCode: String = "",
+)
+
+data class FirefoxAccountInfo(
+    val id: String,
+    val email: String,
+    val enabled: Boolean,
+    val active: Boolean,
+    val status: String,
+    val reason: String,
+    val unlimited: Boolean,
+    val limitBytes: Long,
+    val remainingBytes: Long,
+    val usedPercent: Double,
+    val hasPassword: Boolean,
+) {
+    val usedBytes: Long
+        get() = if (unlimited || limitBytes <= 0L) 0L else (limitBytes - remainingBytes).coerceAtLeast(0L)
+}
+
+data class FirefoxLocationInfo(
+    val code: String,
+    val name: String,
+    val city: String = "",
+    val server: String = "",
+    val recommended: Boolean = false,
+    val pingMs: Long = 0L,
+    val pingError: String = "",
+) {
+    val flagEmoji: String
+        get() = FirefoxPanelClient.countryFlagEmoji(code)
+}
+
+data class FirefoxSignInState(
+    val id: String = "",
+    val email: String = "",
+    val step: String = "",
+    val message: String = "",
+    val error: String = "",
+    val errorCode: String = "",
+    val captchaDataUrl: String = "",
+    val accountId: String = "",
+) {
+    val isWaitingForInput: Boolean
+        get() = step == "need_email_code" || step == "need_totp" || step == "need_unblock_code" || step == "need_captcha"
+
+    val isTerminal: Boolean
+        get() = step == "done" || step == "failed" || step == "cancelled"
+
+    val isBotBlocked: Boolean
+        get() = errorCode == "blocked" || errorCode == "token_blocked" ||
+            error.contains("406", ignoreCase = true) ||
+            error.contains("bot", ignoreCase = true)
+}
+
+data class FirefoxCoreSettings(
+    val transport: String = "h2",
+    val ipVersion: String = "auto",
+    val helloSplit: String = "off",
+)
+
+/**
+ * Native HTTP JSON client for the embedded Firefox VPN (Mozilla Fastly) local core API
+ * on `http://127.0.0.1:10820/api`. Shared between Android and Windows Desktop so sign-in,
+ * account quota management, country selection, real-delay ping testing, and protocol tuning
+ * happen 100% natively inside pnifox without opening an external web panel.
+ */
+class FirefoxPanelClient(
+    private val baseUrl: String = "http://127.0.0.1:10820/api",
+    private val dataDirProvider: () -> File? = { null },
+) {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private val fastClient = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private val pingClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(130, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private fun localToken(): String? {
+        val dir = dataDirProvider() ?: return null
+        val f = File(dir, "local-api.token")
+        return runCatching { if (f.exists()) f.readText().trim().ifBlank { null } else null }.getOrNull()
+    }
+
+    private fun Request.Builder.withLocalAuth(): Request.Builder {
+        localToken()?.let { header("X-Local-Token", it) }
+        return this
+    }
+
+    private suspend fun executeJson(
+        method: String,
+        path: String,
+        body: String? = null,
+        longTimeout: Boolean = false,
+    ): Result<JsonObject> = withContext(Dispatchers.IO) {
+        runCatching {
+            val reqBuilder = Request.Builder()
+                .url("$baseUrl$path")
+                .withLocalAuth()
+            when (method) {
+                "GET" -> reqBuilder.get()
+                "POST" -> reqBuilder.post((body ?: "{}").toRequestBody(jsonMedia))
+                "PUT" -> reqBuilder.put((body ?: "{}").toRequestBody(jsonMedia))
+                "DELETE" -> {
+                    if (body != null) reqBuilder.delete(body.toRequestBody(jsonMedia))
+                    else reqBuilder.delete()
+                }
+            }
+            val client = if (longTimeout) pingClient else fastClient
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val parsed = runCatching {
+                    if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
+                }.getOrDefault(JsonObject(emptyMap()))
+                if (!resp.isSuccessful) {
+                    val errMsg = parsed.str("error").ifBlank { "HTTP ${resp.code}" }
+                    error(errMsg)
+                }
+                parsed
+            }
+        }
+    }
+
+    suspend fun getStatus(): Result<FirefoxStatusSnapshot> = executeJson("GET", "/status").map { root ->
+        val state = root.obj("state")
+        val proxy = root.obj("proxy")
+        val exit = root.obj("exit")
+        FirefoxStatusSnapshot(
+            phase = state?.str("phase").orEmpty(),
+            stateCode = state?.str("code").orEmpty(),
+            stateMessage = state?.str("message").orEmpty(),
+            selection = root.str("selection"),
+            selectionName = root.str("selection_name"),
+            countryCode = proxy?.str("country_code").orEmpty(),
+            countryName = proxy?.str("country_name").orEmpty(),
+            cityName = proxy?.str("city_name").orEmpty(),
+            transport = proxy?.str("transport").orEmpty(),
+            exitIpv4 = exit?.str("ipv4").orEmpty(),
+            exitCountryCode = exit?.str("country_code").orEmpty(),
+            exitCity = exit?.str("city").orEmpty(),
+            wakeError = proxy?.str("wake_error").orEmpty(),
+            wakeErrorCode = proxy?.str("wake_error_code").orEmpty(),
+        )
+    }
+
+    suspend fun getAccounts(): Result<List<FirefoxAccountInfo>> = executeJson("GET", "/accounts").map { root ->
+        val arr = root.arr("accounts") ?: return@map emptyList()
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val usage = obj.obj("usage")
+            FirefoxAccountInfo(
+                id = obj.str("id"),
+                email = obj.str("email"),
+                enabled = obj.bool("enabled", true),
+                active = obj.bool("active", false),
+                status = obj.str("status"),
+                reason = obj.str("reason"),
+                unlimited = usage?.bool("unlimited", false) ?: false,
+                limitBytes = usage?.lng("limit_bytes") ?: 0L,
+                remainingBytes = usage?.lng("remaining_bytes") ?: 0L,
+                usedPercent = obj.dbl("used_percent"),
+                hasPassword = obj.bool("has_password", false),
+            )
+        }
+    }
+
+    suspend fun activateAccount(id: String): Result<Unit> =
+        executeJson("POST", "/accounts/$id/activate", "{}").map { }
+
+    suspend fun refreshAccount(id: String): Result<Unit> =
+        executeJson("POST", "/accounts/$id/refresh", "{}").map { }
+
+    suspend fun removeAccount(id: String): Result<Unit> =
+        executeJson("DELETE", "/accounts/$id").map { }
+
+    suspend fun startSignIn(email: String, password: String): Result<FirefoxSignInState> {
+        val payload = buildJsonObject {
+            put("email", email.trim())
+            put("password", password)
+        }.toString()
+        return executeJson("POST", "/signin", payload).map { parseSignIn(it) }
+    }
+
+    suspend fun getSignIn(id: String): Result<FirefoxSignInState> =
+        executeJson("GET", "/signin/$id").map { parseSignIn(it) }
+
+    suspend fun answerSignIn(id: String, value: String): Result<FirefoxSignInState> {
+        val payload = buildJsonObject { put("value", value.trim()) }.toString()
+        return executeJson("POST", "/signin/$id", payload).map { parseSignIn(it) }
+    }
+
+    suspend fun cancelSignIn(id: String): Result<Unit> =
+        executeJson("DELETE", "/signin/$id").map { }
+
+    suspend fun getLocations(): Result<List<FirefoxLocationInfo>> = executeJson("GET", "/locations").map { root ->
+        val arr = root.arr("locations") ?: return@map emptyList()
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            FirefoxLocationInfo(
+                code = obj.str("code").uppercase(),
+                name = obj.str("name"),
+                city = obj.str("city"),
+                server = obj.str("server"),
+                recommended = obj.bool("recommended", false),
+                pingMs = obj.lng("ping_ms"),
+                pingError = obj.str("ping_error"),
+            )
+        }
+    }
+
+    suspend fun pingAllLocations(fresh: Boolean = true): Result<List<FirefoxLocationInfo>> {
+        val payload = buildJsonObject {
+            put("fresh", fresh)
+            put("stream", false)
+        }.toString()
+        return executeJson("POST", "/locations/ping", payload, longTimeout = true).map {
+            // Re-fetch enriched locations list with names, cities, and updated ping_ms
+            getLocations().getOrDefault(emptyList())
+        }
+    }
+
+    suspend fun setLocation(countryCodeOrMode: String): Result<Unit> {
+        val payload = buildJsonObject { put("country", countryCodeOrMode.trim()) }.toString()
+        return executeJson("POST", "/location", payload).map { }
+    }
+
+    suspend fun getSettings(): Result<FirefoxCoreSettings> = executeJson("GET", "/settings").map { root ->
+        val cfg = root.obj("config") ?: root
+        val proxy = cfg.obj("proxy")
+        val net = cfg.obj("network")
+        FirefoxCoreSettings(
+            transport = proxy?.str("transport").orEmpty().ifBlank { "h2" },
+            ipVersion = proxy?.str("ip_version").orEmpty().ifBlank { "auto" },
+            helloSplit = net?.str("hello_split").orEmpty().ifBlank { "off" },
+        )
+    }
+
+    suspend fun updateSettings(
+        transport: String,
+        ipVersion: String,
+        helloSplit: String,
+    ): Result<Unit> {
+        val current = executeJson("GET", "/settings").getOrElse { return Result.failure(it) }
+        val cfg = current.obj("config") ?: return Result.failure(IllegalStateException("Missing config in /api/settings"))
+        val oldProxy = cfg.obj("proxy") ?: JsonObject(emptyMap())
+        val oldNet = cfg.obj("network") ?: JsonObject(emptyMap())
+
+        val newProxy = JsonObject(
+            oldProxy.toMutableMap().apply {
+                put("transport", JsonPrimitive(transport))
+                put("ip_version", JsonPrimitive(ipVersion))
+            },
+        )
+        val newNet = JsonObject(
+            oldNet.toMutableMap().apply {
+                put("hello_split", JsonPrimitive(helloSplit))
+            },
+        )
+        val newCfg = JsonObject(
+            cfg.toMutableMap().apply {
+                put("proxy", newProxy)
+                put("network", newNet)
+            },
+        )
+        val payload = buildJsonObject { put("config", newCfg) }.toString()
+        return executeJson("PUT", "/settings", payload).map { }
+    }
+
+    private fun parseSignIn(obj: JsonObject): FirefoxSignInState = FirefoxSignInState(
+        id = obj.str("id"),
+        email = obj.str("email"),
+        step = obj.str("step"),
+        message = obj.str("message"),
+        error = obj.str("error"),
+        errorCode = obj.str("error_code"),
+        captchaDataUrl = obj.str("captcha"),
+        accountId = obj.str("account_id"),
+    )
+
+    companion object {
+        fun countryFlagEmoji(countryCode: String): String {
+            val code = countryCode.trim().uppercase()
+            if (code.length != 2 || !code[0].isLetter() || !code[1].isLetter()) return "🌐"
+            val first = Character.codePointAt(code, 0) - 0x41 + 0x1F1E6
+            val second = Character.codePointAt(code, 1) - 0x41 + 0x1F1E6
+            return String(Character.toChars(first)) + String(Character.toChars(second))
+        }
+
+        fun formatQuotaFa(acc: FirefoxAccountInfo): String {
+            if (acc.unlimited) return "نامحدود (پرمو موزیلا)"
+            if (acc.limitBytes <= 0L) return "حجم نامشخص"
+            val remGb = acc.remainingBytes / (1024.0 * 1024.0 * 1024.0)
+            val limGb = acc.limitBytes / (1024.0 * 1024.0 * 1024.0)
+            return String.format(java.util.Locale.US, "%.1f از %.0f گیگابایت باقی‌مانده", remGb, limGb)
+        }
+
+        fun translateSignInErrorFa(state: FirefoxSignInState): String = when (state.errorCode) {
+            "no_account" -> "حساب موزیلا با این ایمیل پیدا نشد. اول روی «ساخت حساب جدید موزیلا» بزنید."
+            "wrong_password" -> "رمز عبور اشتباه است."
+            "no_password" -> "این حساب با گوگل یا اپل ساخته شده و رمز ندارد؛ از ورود جایگزین مرورگر استفاده کنید."
+            "too_many_attempts" -> "تعداد تلاش‌های ناموفق زیاد بوده؛ چند دقیقه دیگر امتحان کنید."
+            "wrong_code" -> "کد تایید ایمیل اشتباه یا منقضی است؛ دوباره وارد کنید."
+            "wrong_totp" -> "کد احراز هویت (Authenticator) اشتباه است."
+            "unblock_code_rejected" -> "کد Unblock اشتباه است؛ کد جدید داخل ایمیل را بزنید."
+            "too_many_codes" -> "درخواست کد بیش از حد بوده؛ کمی صبر کنید."
+            "timed_out" -> "مهلت ورود تمام شد؛ دوباره تلاش کنید."
+            "network" -> "ارتباط با سرورهای موزیلا برقرار نشد (فیلترینگ یا قطعی اینترنت)."
+            "blocked", "token_blocked" -> "بررسی ضدربات Fastly ورود مستقیم را رد کرد؛ از دکمه «ورود جایگزین از پنل مرورگر» استفاده کنید."
+            else -> state.error.ifBlank { "خطا در ورود به حساب موزیلا" }
+        }
+    }
+}
+
+private fun JsonObject.str(key: String): String =
+    (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: (this[key] as? JsonPrimitive)?.content?.takeIf { it != "null" }.orEmpty()
+
+private fun JsonObject.bool(key: String, default: Boolean = false): Boolean =
+    (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
+
+private fun JsonObject.lng(key: String, default: Long = 0L): Long =
+    (this[key] as? JsonPrimitive)?.longOrNull ?: default
+
+private fun JsonObject.dbl(key: String, default: Double = 0.0): Double =
+    (this[key] as? JsonPrimitive)?.doubleOrNull ?: default
+
+private fun JsonObject.obj(key: String): JsonObject? =
+    this[key] as? JsonObject
+
+private fun JsonObject.arr(key: String): JsonArray? =
+    this[key] as? JsonArray

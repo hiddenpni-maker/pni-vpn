@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -404,6 +405,61 @@ fun GamingDesktopTab(
                 }
             }
         }
+
+        // PS5 / Xbox Console VPN & Internet Sharing Guide
+        item {
+            var expandedPs5 by remember { mutableStateOf(false) }
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandedPs5 = !expandedPs5 },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dtr("Share VPN to PS5 / Xbox Consoles", "آموزش اشتراک اینترنت و VPN برای PS5 و Xbox"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = dtr("Full TCP + UDP online matches (WinTUN + Hotspot ICS), PSN Proxy & Anti-Sanction DNS", "مچ آنلاین (WinTUN + Hotspot و NAT Type 2)، استور PSN و DNS ضدتحریم"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { expandedPs5 = !expandedPs5 }) {
+                        Text(if (expandedPs5) dtr("Hide", "بستن") else dtr("Guide", "مشاهده آموزش"))
+                    }
+                }
+                if (expandedPs5) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = dtr(
+                            "• Method 1 — Best for Online Matches (Full TCP + UDP & NAT Type 2) via Windows Laptop:\n" +
+                                "  1) Connect pnifox in WinTUN mode using a UDP-capable server (Personal VLESS/WG or Aether WARP).\n" +
+                                "  2) Turn ON Windows Mobile Hotspot (or connect PS5 via LAN cable).\n" +
+                                "  3) Open ncpa.cpl -> right-click pnifox/WinTUN adapter -> Properties -> Sharing -> check 'Allow other network users to connect' -> select the Hotspot/Ethernet adapter.\n" +
+                                "  4) Connect PS5 to the laptop Hotspot — all online matches & voice chat route through VPN automatically.\n\n" +
+                                "• Method 2 — Quick LAN Proxy (PSN Login, Store & Downloads):\n" +
+                                "  Enable 'Allow LAN' in Settings, then on PS5 go to Network -> Advanced -> Proxy Server -> Use and enter this PC's LAN IP & HTTP port (TCP-only; not for UDP matches).\n\n" +
+                                "• Method 3 — Sanctioned-Only Games & Non-Gaming Downloads:\n" +
+                                "  Set an Anti-Sanction DNS (Electro/Radar/Shecan/403) directly in PS5 Manual DNS for zero ping overhead. (Note: DNS mode bypasses sanctions only, not DPI-blocked apps like Telegram.)",
+                            "• روش ۱ — بهترین روش برای خودِ مچ آنلاین (TCP + UDP کامل و NAT Type 2) با لپ‌تاپ ویندوز:\n" +
+                                "  ۱) pnifox را در حالت WinTUN با یک اتصال دارای UDP (سرور شخصی VLESS/WG یا Aether WARP) وصل کنید.\n" +
+                                "  ۲) Mobile Hotspot ویندوز را روشن کنید (یا PS5 را با کابل شبکه وصل کنید).\n" +
+                                "  ۳) در ویندوز ncpa.cpl را باز کنید -> روی کارت شبکه WinTUN کلیک راست -> Properties -> تب Sharing -> تیک Allow other network users to connect را بزنید و کارت Hotspot/LAN را انتخاب کنید.\n" +
+                                "  ۴) PS5 را به هات‌اسپات لپ‌تاپ وصل کنید؛ کل بازی آنلاین و ویس‌چت خودکار از VPN رد می‌شود.\n\n" +
+                                "• روش ۲ — سریع‌ترین روش با پراکسی LAN (مخصوص PSN، استور و دانلود بازی):\n" +
+                                "  در تنظیمات گزینه Allow LAN را روشن کنید و در PS5 (بخش Proxy Server) آی‌پی شبکه همین سیستم و پورت HTTP را وارد کنید (فقط TCP است و مچ‌های UDP را رد نمی‌کند).\n\n" +
+                                "• روش ۳ — بازی‌های فقط تحریمی و استفاده‌های غیرگیمینگ:\n" +
+                                "  اگر بازی یا استور فقط تحریم است، یکی از DNSهای ضدتحریم بالا را مستقیم در DNS دستی PS5 بگذارید. (نکته: حالت DNS فیلترشکن کامل نیست و فقط تحریم‌ها را با کمترین پینگ رد می‌کند.)",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -450,6 +506,17 @@ fun ScenarioPresetsDesktopCard(
                 Text(dtr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (isFa) selectedProfile.subtitleFa else selectedProfile.subtitleEn,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = if (isFa) selectedProfile.tradeOffFa else selectedProfile.tradeOffEn,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
     if (showGuideDialog) {

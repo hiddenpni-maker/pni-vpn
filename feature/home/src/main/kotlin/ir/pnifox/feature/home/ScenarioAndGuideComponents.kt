@@ -87,6 +87,17 @@ fun ScenarioPresetsCard(
                 Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (isFa) activeProfile.subtitleFa else activeProfile.subtitleEn,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = if (isFa) activeProfile.tradeOffFa else activeProfile.tradeOffEn,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

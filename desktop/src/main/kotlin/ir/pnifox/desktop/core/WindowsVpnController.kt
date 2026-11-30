@@ -1539,6 +1539,8 @@ class WindowsVpnController(
     @Volatile
     private var firefoxPanelProcess: Process? = null
 
+    fun firefoxDataDir(): File = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
+
     fun ensureFirefoxPanelRunning(): Boolean {
         val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
         if (!bin.exists()) {

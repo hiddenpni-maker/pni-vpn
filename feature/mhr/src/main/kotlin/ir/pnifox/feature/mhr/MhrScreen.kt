@@ -714,6 +714,59 @@ fun MhrRoute(
                 }
             }
 
+            // 8b. Which Apps Work with MHR & How to Connect Them
+            item {
+                var expandedMhrApps by remember { mutableStateOf(false) }
+                val httpPort = state.settings.listenPort.coerceIn(1024, 65535)
+                val socksPort = state.settings.socks5Port.coerceIn(1024, 65535)
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedMhrApps = !expandedMhrApps },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("How to Connect Apps to MHR", "کدام اپ‌ها و چطور به MHR وصل شوند؟"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = tr("Telegram (SOCKS5 :$socksPort), Browsers (HTTP :$httpPort) & System VPN", "تلگرام (SOCKS5 :$socksPort)، مرورگرها (HTTP :$httpPort) و حالت VPN سیستم"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { expandedMhrApps = !expandedMhrApps }) {
+                            Text(if (expandedMhrApps) tr("Hide", "بستن") else tr("Guide", "راهنما"))
+                        }
+                    }
+                    if (expandedMhrApps) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = tr(
+                                "• System VPN Mode (Automatic): Turn ON VPN mode in pnifox — browsers and standard apps route through MHR automatically (in Apps Script MITM mode, install the CA certificate first; in Direct or Full Tunnel mode, no CA cert is needed).\n\n" +
+                                    "• Telegram (Direct Proxy — works even without System VPN):\n" +
+                                    "  Settings -> Data and Storage -> Proxy Settings -> Add Proxy -> SOCKS5 -> Server: 127.0.0.1 , Port: $socksPort\n\n" +
+                                    "• Browsers (Firefox / Kiwi / Chrome on PC) & Download Managers:\n" +
+                                    "  Set Manual HTTP Proxy to 127.0.0.1 , Port: $httpPort\n\n" +
+                                    "• What MHR is best for: Web browsing, Telegram, messaging, and bypassing strict firewalls when normal VPNs fail. (Not designed for UDP online gaming.)",
+                                "• حالت VPN کل سیستم (خودکار): اگر pnifox در حالت VPN وصل باشد، مرورگرها و اپ‌های معمولی خودکار از MHR رد می‌شوند (در حالت Apps Script MITM ابتدا گواهی CA را نصب کنید؛ حالت Direct و Full Tunnel نیاز به گواهی ندارند).\n\n" +
+                                    "• اتصال مستقیم تلگرام (حتی بدون VPN سیستم و برای اپ‌هایی که Pinning دارند):\n" +
+                                    "  Settings -> Data & Storage -> Proxy Settings -> Add Proxy -> SOCKS5 -> سرور: 127.0.0.1 و پورت: $socksPort\n\n" +
+                                    "• مرورگرها (فایرفاکس، کروم) و کلاینت‌های پراکسی / دانلود منیجر:\n" +
+                                    "  تنظیم HTTP Proxy روی آدرس 127.0.0.1 و پورت $httpPort\n\n" +
+                                    "• ویژگی و کاربرد MHR: عبور از فایروال‌های بسیار سخت برای وب‌گردی و تلگرام وقتی بقیه روش‌ها قطع می‌شوند (برای بازی‌های UDP طراحی نشده است).",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
             // 9. Shared Live Log Panel
             item {
                 LiveActivityLogPanel(

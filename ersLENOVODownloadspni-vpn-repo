@@ -1,0 +1,40 @@
+warning: in the working copy of '.github/release-notes.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'THIRD_PARTY_LICENSES.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/build.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/src/main/assets/scanner/cf_v6.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'core/ui/build.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'desktop/build.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'desktop/src/main/resources/scanner/cf_v6.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'feature/stats/build.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/fetch-windows-cores.ps1', LF will be replaced by CRLF the next time Git touches it
+ .github/release-notes.md                           |  25 [32m+[m[31m--[m
+ .github/workflows/build-pni.yml                    |   2 [32m+[m[31m-[m
+ app/build.gradle.kts                               |   4 [32m+[m[31m-[m
+ app/src/main/AndroidManifest.xml                   |  10 [32m+[m
+ app/src/main/kotlin/ir/pnifox/app/MainActivity.kt  |  94 [32m++++++[m[31m--[m
+ .../kotlin/ir/pnifox/core/model/ConnectionEnums.kt |   2 [32m+[m
+ .../ir/pnifox/core/model/IranNetworkModels.kt      |   5 [32m+[m
+ .../kotlin/ir/pnifox/core/model/UpdateModels.kt    |  15 [32m++[m
+ .../ir/pnifox/core/network/AppUpdateChecker.kt     |  81 [32m++++++[m[31m-[m
+ .../kotlin/ir/pnifox/core/ui/PnifoxComponents.kt   |  22 [32m+[m[31m-[m
+ .../main/kotlin/ir/pnifox/core/ui/PnifoxTheme.kt   |  12 [32m+[m[31m-[m
+ .../kotlin/ir/pnifox/core/ui/ProtocolBrandLogos.kt | 244 [32m+++[m[31m------------------[m
+ .../ir/pnifox/core/vpn/NativeBinaryRegistry.kt     |   2 [32m+[m
+ .../ir/pnifox/core/vpn/NativeProcessManager.kt     |  64 [32m++++++[m
+ .../core/vpn/OfficialPsiphonTunnelManager.kt       |   6 [32m+[m[31m-[m
+ .../kotlin/ir/pnifox/core/vpn/PniVpnService.kt     |   7 [32m+[m[31m-[m
+ .../kotlin/ir/pnifox/core/vpn/VpnController.kt     |   2 [32m+[m
+ desktop/build.gradle.kts                           |   2 [32m+[m[31m-[m
+ desktop/src/main/kotlin/ir/pnifox/desktop/Main.kt  |  44 [32m+++[m[31m-[m
+ .../ir/pnifox/desktop/core/WindowsCoreLocator.kt   |   1 [32m+[m
+ .../ir/pnifox/desktop/core/WindowsVpnController.kt |  72 [32m+++++[m[31m-[m
+ .../ir/pnifox/desktop/model/DesktopModels.kt       |   1 [32m+[m
+ .../ir/pnifox/desktop/ui/DesktopProtocolLogos.kt   | 244 [32m+++[m[31m------------------[m
+ .../ir/pnifox/desktop/ui/DesktopStateHolder.kt     |  95 [32m+++++++[m[31m-[m
+ .../kotlin/ir/pnifox/desktop/ui/DesktopTheme.kt    |  30 [32m++[m[31m-[m
+ .../desktop/ui/tabs/MhrDnsScannerSettingsTabs.kt   |  98 [32m++++++++[m[31m-[m
+ .../ir/pnifox/feature/settings/SettingsScreen.kt   |  53 [32m++++[m[31m-[m
+ scripts/build-binaries.sh                          |  14 [32m++[m
+ scripts/fetch-windows-cores.ps1                    |  14 [32m++[m
+ 29 files changed, 754 insertions(+), 511 deletions(-)

@@ -28,6 +28,12 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
 import ir.pnifox.core.model.UpdateDownloadState
 import ir.pnifox.core.network.AppUpdateChecker
+import ir.pnifox.core.network.FirefoxAccountInfo
+import ir.pnifox.core.network.FirefoxCoreSettings
+import ir.pnifox.core.network.FirefoxLocationInfo
+import ir.pnifox.core.network.FirefoxPanelClient
+import ir.pnifox.core.network.FirefoxSignInState
+import ir.pnifox.core.network.FirefoxStatusSnapshot
 import ir.pnifox.core.network.MhrShareCodec
 import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.vpn.DnsE2EResult
@@ -64,6 +70,21 @@ import okhttp3.OkHttpClient
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+
+data class DesktopFirefoxState(
+    val daemonReady: Boolean = false,
+    val isLoading: Boolean = false,
+    val isPingingLocations: Boolean = false,
+    val isSavingSettings: Boolean = false,
+    val isSubmittingSignIn: Boolean = false,
+    val status: FirefoxStatusSnapshot = FirefoxStatusSnapshot(),
+    val accounts: List<FirefoxAccountInfo> = emptyList(),
+    val locations: List<FirefoxLocationInfo> = emptyList(),
+    val coreSettings: FirefoxCoreSettings = FirefoxCoreSettings(),
+    val signIn: FirefoxSignInState? = null,
+    val bannerMessage: String = "",
+    val bannerIsError: Boolean = false,
+)
 
 data class DesktopUiState(
     val selectedTab: DesktopTab = DesktopTab.AETHER,
@@ -109,7 +130,8 @@ data class DesktopUiState(
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.6.13",
+    val firefox: DesktopFirefoxState = DesktopFirefoxState(),
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.1",
 )
 
 private data class RuntimeUiFlags(
@@ -146,6 +168,7 @@ private data class RuntimeUiFlags(
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val isFetchingEch: Boolean = false,
+    val firefox: DesktopFirefoxState = DesktopFirefoxState(),
 )
 
 class DesktopStateHolder {
@@ -157,6 +180,8 @@ class DesktopStateHolder {
     private val httpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private val subscriptionFetcher = WindowsSubscriptionFetcher(httpClient, logs)
     private val updateChecker = AppUpdateChecker()
+    private val firefoxClient = FirefoxPanelClient(dataDirProvider = { controller.firefoxDataDir() })
+    private var firefoxSignInPollJob: Job? = null
 
     private val flags = MutableStateFlow(RuntimeUiFlags(lanIps = LanNetworkHelper.detectLocalIpv4Addresses()))
     private var scanJob: Job? = null
@@ -237,6 +262,7 @@ class DesktopStateHolder {
             speedTest = f.speedTest,
             isTestingGamingPings = f.isTestingGamingPings,
             isFetchingEch = f.isFetchingEch,
+            firefox = f.firefox,
         )
     }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
 
@@ -284,7 +310,7 @@ class DesktopStateHolder {
                 store.updateAetherSettings {
                     it.copy(
                         psiphonEnabled = true,
-                        torEnabled = false,
+                        torEnabled = profile.recommendedTor,
                         psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN,
                     )
                 }
@@ -385,7 +411,11 @@ class DesktopStateHolder {
             it.copy(
                 activeSection = profile.recommendedSection,
                 activePreset = profile.recommendedAetherPreset,
-                exitNode = if (profile.recommendedPsiphon) ExitNode.PSIPHON else ExitNode.DEFAULT,
+                exitNode = when {
+                        profile.recommendedTor -> ExitNode.TOR
+                        profile.recommendedPsiphon -> ExitNode.PSIPHON
+                        else -> ExitNode.DEFAULT
+                    },
             )
         }
         store.updateAetherSettings {
@@ -1287,6 +1317,260 @@ class DesktopStateHolder {
                 )
             }
         }
+    }
+
+    private fun updateFirefox(transform: (DesktopFirefoxState) -> DesktopFirefoxState) {
+        flags.value = flags.value.copy(firefox = transform(flags.value.firefox))
+    }
+
+    fun initFirefoxPanel() {
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isLoading = true) }
+            val ok = controller.ensureFirefoxPanelRunning()
+            if (!ok) {
+                updateFirefox {
+                    it.copy(
+                        daemonReady = false,
+                        isLoading = false,
+                        bannerMessage = "هسته firefox-vpn-core.exe در پوشه باینری‌ها پیدا نشد.",
+                        bannerIsError = true,
+                    )
+                }
+                return@launch
+            }
+            updateFirefox { it.copy(daemonReady = true) }
+            refreshFirefoxInternal()
+        }
+    }
+
+    fun refreshFirefoxPanel() {
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isLoading = true) }
+            controller.ensureFirefoxPanelRunning()
+            refreshFirefoxInternal()
+        }
+    }
+
+    private suspend fun refreshFirefoxInternal() {
+        val st = firefoxClient.getStatus().getOrNull()
+        val accs = firefoxClient.getAccounts().getOrNull()
+        val locs = firefoxClient.getLocations().getOrNull()
+        val cfg = firefoxClient.getSettings().getOrNull()
+        updateFirefox { cur ->
+            cur.copy(
+                daemonReady = st != null || accs != null || locs != null || cur.daemonReady,
+                isLoading = false,
+                status = st ?: cur.status,
+                accounts = accs ?: cur.accounts,
+                locations = locs ?: cur.locations,
+                coreSettings = cfg ?: cur.coreSettings,
+            )
+        }
+    }
+
+    fun startFirefoxSignIn(email: String, password: String) {
+        if (email.isBlank() || password.isBlank()) {
+            updateFirefox { it.copy(bannerMessage = "ایمیل و رمز عبور موزیلا را وارد کنید.", bannerIsError = true) }
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isSubmittingSignIn = true, bannerMessage = "", bannerIsError = false) }
+            controller.ensureFirefoxPanelRunning()
+            firefoxClient.startSignIn(email, password).onSuccess { session ->
+                updateFirefox { it.copy(isSubmittingSignIn = false, signIn = session) }
+                pollFirefoxSignIn(session.id)
+            }.onFailure { err ->
+                updateFirefox {
+                    it.copy(
+                        isSubmittingSignIn = false,
+                        bannerMessage = err.message ?: "خطا در شروع ورود به حساب موزیلا",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitFirefoxSignInAnswer(value: String) {
+        val id = flags.value.firefox.signIn?.id.orEmpty()
+        if (id.isBlank() || value.isBlank()) return
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isSubmittingSignIn = true) }
+            firefoxClient.answerSignIn(id, value).onSuccess { session ->
+                updateFirefox { it.copy(isSubmittingSignIn = false, signIn = session) }
+                pollFirefoxSignIn(session.id)
+            }.onFailure { err ->
+                updateFirefox {
+                    it.copy(
+                        isSubmittingSignIn = false,
+                        bannerMessage = err.message ?: "خطا در ارسال کد تایید",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelFirefoxSignIn() {
+        val id = flags.value.firefox.signIn?.id.orEmpty()
+        firefoxSignInPollJob?.cancel()
+        updateFirefox { it.copy(signIn = null, isSubmittingSignIn = false) }
+        if (id.isNotBlank()) {
+            scope.launch(Dispatchers.IO) { firefoxClient.cancelSignIn(id) }
+        }
+    }
+
+    private fun pollFirefoxSignIn(id: String) {
+        firefoxSignInPollJob?.cancel()
+        firefoxSignInPollJob = scope.launch(Dispatchers.IO) {
+            repeat(180) {
+                kotlinx.coroutines.delay(900L)
+                val next = firefoxClient.getSignIn(id).getOrNull() ?: return@launch
+                updateFirefox { it.copy(signIn = next) }
+                when (next.step) {
+                    "done" -> {
+                        updateFirefox {
+                            it.copy(
+                                signIn = null,
+                                bannerMessage = "حساب موزیلا با موفقیت اضافه شد!",
+                                bannerIsError = false,
+                            )
+                        }
+                        refreshFirefoxInternal()
+                        return@launch
+                    }
+                    "failed" -> {
+                        updateFirefox {
+                            it.copy(
+                                bannerMessage = FirefoxPanelClient.translateSignInErrorFa(next),
+                                bannerIsError = true,
+                            )
+                        }
+                        return@launch
+                    }
+                    "cancelled" -> {
+                        updateFirefox { it.copy(signIn = null) }
+                        return@launch
+                    }
+                    "need_email_code", "need_totp", "need_unblock_code", "need_captcha" -> return@launch
+                }
+            }
+        }
+    }
+
+    fun activateFirefoxAccount(id: String) {
+        scope.launch(Dispatchers.IO) {
+            firefoxClient.activateAccount(id).onSuccess {
+                updateFirefox { it.copy(bannerMessage = "حساب فعال تغییر کرد.", bannerIsError = false) }
+                refreshFirefoxInternal()
+            }.onFailure { err ->
+                updateFirefox { it.copy(bannerMessage = err.message ?: "خطا در تغییر حساب", bannerIsError = true) }
+            }
+        }
+    }
+
+    fun refreshFirefoxAccountQuota(id: String) {
+        scope.launch(Dispatchers.IO) {
+            firefoxClient.refreshAccount(id).onSuccess {
+                updateFirefox { it.copy(bannerMessage = "حجم حساب بروزرسانی شد.", bannerIsError = false) }
+                refreshFirefoxInternal()
+            }.onFailure { err ->
+                updateFirefox { it.copy(bannerMessage = err.message ?: "خطا در بروزرسانی حجم", bannerIsError = true) }
+            }
+        }
+    }
+
+    fun removeFirefoxAccount(id: String) {
+        scope.launch(Dispatchers.IO) {
+            firefoxClient.removeAccount(id).onSuccess {
+                updateFirefox { it.copy(bannerMessage = "حساب حذف شد.", bannerIsError = false) }
+                refreshFirefoxInternal()
+            }.onFailure { err ->
+                updateFirefox { it.copy(bannerMessage = err.message ?: "خطا در حذف حساب", bannerIsError = true) }
+            }
+        }
+    }
+
+    fun selectFirefoxLocation(countryCodeOrMode: String, displayLabel: String) {
+        scope.launch(Dispatchers.IO) {
+            firefoxClient.setLocation(countryCodeOrMode).onSuccess {
+                updateFirefox { it.copy(bannerMessage = "کشور روی «$displayLabel» تنظیم شد.", bannerIsError = false) }
+                kotlinx.coroutines.delay(400L)
+                refreshFirefoxInternal()
+            }.onFailure { err ->
+                updateFirefox { it.copy(bannerMessage = err.message ?: "خطا در تغییر کشور", bannerIsError = true) }
+            }
+        }
+    }
+
+    fun pingAllFirefoxLocations() {
+        if (flags.value.firefox.isPingingLocations) return
+        if (flags.value.firefox.accounts.isEmpty()) {
+            updateFirefox {
+                it.copy(
+                    bannerMessage = "برای تست پینگ سرورها ابتدا یک حساب موزیلا اضافه کنید.",
+                    bannerIsError = true,
+                )
+            }
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            updateFirefox {
+                it.copy(
+                    isPingingLocations = true,
+                    bannerMessage = "در حال تست پینگ واقعی همه کشورها...",
+                    bannerIsError = false,
+                )
+            }
+            firefoxClient.pingAllLocations(fresh = true).onSuccess { locs ->
+                updateFirefox {
+                    it.copy(
+                        isPingingLocations = false,
+                        locations = if (locs.isNotEmpty()) locs else it.locations,
+                        bannerMessage = "تست پینگ کشورها کامل شد.",
+                        bannerIsError = false,
+                    )
+                }
+            }.onFailure { err ->
+                updateFirefox {
+                    it.copy(
+                        isPingingLocations = false,
+                        bannerMessage = err.message ?: "برای تست پینگ، ابتدا یک بار اتصال را برقرار کنید یا حساب را چک کنید.",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateFirefoxCoreSettings(transport: String, ipVersion: String, helloSplit: String) {
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isSavingSettings = true) }
+            firefoxClient.updateSettings(transport, ipVersion, helloSplit).onSuccess {
+                updateFirefox {
+                    it.copy(
+                        isSavingSettings = false,
+                        coreSettings = FirefoxCoreSettings(transport, ipVersion, helloSplit),
+                        bannerMessage = "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد.",
+                        bannerIsError = false,
+                    )
+                }
+                kotlinx.coroutines.delay(300L)
+                refreshFirefoxInternal()
+            }.onFailure { err ->
+                updateFirefox {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = err.message ?: "خطا در ذخیره تنظیمات",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openMozillaCreateAccount() {
+        openExternal("https://accounts.firefox.com/")
     }
 
     fun openFirefoxAccountPanel() {

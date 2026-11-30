@@ -156,7 +156,60 @@ object PnifoxUsageGuideCatalog {
                 "۲. وارد script.google.com شوید <- New project بسازید <- کد Code.gs را جایگزین کنید، یک AUTH_KEY بگذارید و Deploy -> Web app (دسترسی Anyone) بزنید.\n" +
                 "۳. لینک یا ID دیپلویمنت و AUTH_KEY را در تب MHR وارد و اضافه کنید.\n" +
                 "۴. دکمه «نصب گواهی CA» را بزنید <- از تنظیمات گوشی عبارت CA certificate را جستجو و فایل را از Downloads نصب کنید (حالت Full بدون گواهی است).\n" +
-                "۵. حالت را روی Apps Script (MITM) بگذارید و متصل شوید!",
+                "۵. حالت را روی Apps Script (MITM) بگذارید و متصل شوید!\n" +
+                "• اتصال اپلیکیشن‌ها به MHR:\n" +
+                "  - حالت VPN/WinTUN کل سیستم: مرورگرها و اپ‌ها خودکار از MHR رد می‌شوند (نیازمند نصب گواهی CA در حالت MITM).\n" +
+                "  - تلگرام (مستقیم بدون VPN سیستم): Settings -> Data & Storage -> Proxy Settings -> SOCKS5 -> 127.0.0.1 و پورت 10808 (یا پورت SOCKS5 تنظیم‌شده).\n" +
+                "  - مرورگر فایرفاکس/کروم و دانلود منیجر: HTTP Proxy روی 127.0.0.1 و پورت 8080 (یا پورت HTTP تنظیم‌شده).\n" +
+                "  - نکته: MHR مخصوص وب، تلگرام و پیام‌رسان‌هاست و برای بازی‌های UDP طراحی نشده.",
+        ),
+        UsageGuideCard(
+            badgeEn = "TIER 1 • FIREFOX VPN",
+            badgeFa = "سطح ۱ • فایرفاکس VPN",
+            titleEn = "Firefox VPN (Mozilla Fastly) — Step-by-Step",
+            titleFa = "آموزش کامل فایرفاکس VPN (آی‌پی تمیز ۵۰ گیگ رایگان)",
+            whenToUseEn = "Top choice for IP-sensitive sites (Gemini, ChatGPT, Claude, Spotify, trade/cloud panels), Telegram & YouTube without buying a VPS.",
+            whenToUseFa = "بهترین گزینه رایگان برای عبور از همه تحریم‌ها و سایت‌های حساس به آی‌پی (جمنای، ChatGPT، کلود، اسپاتیفای، تلگرام و یوتیوب) بدون خرید سرور.",
+            howToUseEn = "1. Open the Firefox VPN tab inside pnifox.\n" +
+                "2. If you don't have a Mozilla account yet, tap 'Create Account' (opens accounts.firefox.com), register for free, and return to pnifox.\n" +
+                "3. Enter your Mozilla email & password directly inside pnifox (if Mozilla asks for an email code, TOTP, or CAPTCHA, enter it right inside the app).\n" +
+                "4. Pick 'Auto (Recommended)', 'Auto (Fastest)', or any country from the list (you can run 'Test Ping' after signing in).\n" +
+                "5. Tap Connect! Each account gives 50 GB/mo free (promo unlimited until Jan 31, 2027) and you can add multiple accounts.\n" +
+                "• Note: Supports web & app ports (TCP 80/443/8080/8443 & UDP 80/443/3478/8080/8443/49152-65534); not for SSH/22 or custom-port games.",
+            howToUseFa = "۱. وارد تب «فایرفاکس VPN» در خود pnifox شوید.\n" +
+                "۲. اگر حساب موزیلا ندارید، دکمه «ساخت حساب» را بزنید تا صفحه accounts.firefox.com باز شود؛ رایگان ثبت‌نام کنید و برگردید.\n" +
+                "۳. ایمیل و رمز موزیلا را همین‌جا داخل pnifox وارد کنید (اگر موزیلا کد ایمیل، Authenticator یا کپچا خواست، همان‌جا داخل برنامه وارد کنید).\n" +
+                "۴. از لیست کشورها، «خودکار (پیشنهادی)»، «خودکار (سریع‌ترین)» یا کشور دلخواهتان را بزنید (دکمه تست پینگ بعد از ورود به حساب کار می‌کند).\n" +
+                "۵. دکمه اتصال را بزنید! هر حساب ۵۰ گیگ رایگان ماهانه دارد (تا ۳۱ ژانویه ۲۰۲۷ موقتاً نامحدود) و می‌توانید چند حساب اضافه کنید.\n" +
+                "• نکته: برای وب، تلگرام، یوتیوب و هوش مصنوعی عالی است (پورت‌های 80/443/8080/8443)؛ برای SSH/22 یا بازی با پورت سفارشی نیست.",
+        ),
+        UsageGuideCard(
+            badgeEn = "PS5 / XBOX SHARE",
+            badgeFa = "اشتراک به PS5 / Xbox",
+            titleEn = "Share VPN & Bypass Game Restrictions on PS5 / Xbox",
+            titleFa = "آموزش اشتراک اینترنت و فیلترشکن برای پلی‌استیشن ۵ و ایکس‌باکس",
+            whenToUseEn = "Let PlayStation 5 or Xbox bypass game sanctions & DPI filtering through your laptop or phone.",
+            whenToUseFa = "وقتی می‌خواهید با اینترنت لپ‌تاپ یا گوشی خودتان، تحریم و فیلترینگ بازی‌ها و استور را روی PS5 یا Xbox رد کنید.",
+            howToUseEn = "• Method 1 — Best for Online Matches (Full TCP + UDP & NAT Type 2) via Windows Laptop:\n" +
+                "  1) Connect pnifox on Windows in WinTUN mode using a UDP-capable server (Personal VLESS/WG or Aether WARP).\n" +
+                "  2) Turn ON Windows Mobile Hotspot (or connect PS5 with a LAN cable).\n" +
+                "  3) Open ncpa.cpl -> right-click the pnifox/WinTUN adapter -> Properties -> Sharing -> check 'Allow other network users to connect' -> select the Hotspot/Ethernet adapter.\n" +
+                "  4) Connect PS5 to the laptop Hotspot — all online matches & voice chat route through VPN automatically.\n" +
+                "• Method 2 — Quick LAN Proxy (Phone or Laptop) for PSN Login, Store & Downloads:\n" +
+                "  1) Enable 'Allow LAN' in pnifox Settings and connect both devices to the same Wi-Fi/Hotspot.\n" +
+                "  2) On PS5: Settings -> Network -> Advanced Settings -> Proxy Server -> Use -> enter pnifox IP & HTTP port.\n" +
+                "  (Note: PS5 HTTP Proxy is TCP-only — great for PSN, Store & updates, NOT UDP online matches.)\n" +
+                "• Method 3 — Sanctioned-Only Games (No Filtering): Set an Anti-Sanction DNS (Electro/Radar/Shecan/403 from pnifox DNS tab) directly in PS5 Manual DNS settings for lowest ping.",
+            howToUseFa = "• روش ۱ — بهترین روش برای خودِ مچ آنلاین (TCP + UDP کامل و NAT Type 2) با لپ‌تاپ ویندوز:\n" +
+                "  ۱) روی لپ‌تاپ، pnifox را در حالت WinTUN با یک اتصال دارای UDP (سرور شخصی VLESS/WG یا Aether WARP) وصل کنید.\n" +
+                "  ۲) Mobile Hotspot ویندوز را روشن کنید (یا PS5 را با کابل شبکه وصل کنید).\n" +
+                "  ۳) در ویندوز ncpa.cpl را باز کنید -> روی کارت شبکه مجازی WinTUN کلیک راست -> Properties -> تب Sharing -> تیک Allow other network users to connect را بزنید و کارت شبکه Hotspot یا LAN را انتخاب کنید.\n" +
+                "  ۴) PS5 را به هات‌اسپات لپ‌تاپ وصل کنید؛ کل بازی آنلاین و ویس‌چت بدون تنظیم اضافه از VPN رد می‌شود.\n" +
+                "• روش ۲ — سریع‌ترین روش با گوشی یا لپ‌تاپ (مخصوص PSN، استور و دانلود بازی):\n" +
+                "  ۱) در تنظیمات pnifox گزینه Allow LAN را روشن کنید و هر دو دستگاه را روی یک وای‌فای/هات‌اسپات بگذارید.\n" +
+                "  ۲) در PS5 بروید به Settings -> Network -> Advanced Settings -> Proxy Server -> Use و IP و پورت HTTP را وارد کنید.\n" +
+                "  (نکته: پراکسی PS5 فقط TCP است؛ برای استور و دانلود عالی است ولی مچ‌های UDP را رد نمی‌کند.)\n" +
+                "• روش ۳ — بازی‌های فقط تحریمی (بدون فیلتر): اگر بازی فقط تحریم است، مستقیم یکی از DNSهای ضدتحریم (الکترو/رادار/شکن از تب DNS) را در تنظیمات DNS دستی PS5 وارد کنید تا کمترین پینگ را بگیرید.",
         ),
     )
 }

@@ -333,13 +333,14 @@ class VpnController @Inject constructor(
                         ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                         ActiveSectionEngine.FIREFOX_VPN -> "Mozilla Fastly (HTTP/2-3)"
                     }
+                    val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
                     val dnsLabel = if (section == ActiveSectionEngine.GAMING) gamingSettings.selectedDnsIp else appSettings.localDns.ifBlank { "1.1.1.1" }
-                    val netSummary = "Proxy :${aetherSettings.localSocksPort} • DNS $dnsLabel" + if (appSettings.bypassIranEnabled) " • IR Bypass" else ""
+                    val netSummary = "Proxy :$effectiveSocksPort • DNS $dnsLabel" + if (appSettings.bypassIranEnabled) " • IR Bypass" else ""
                     stateHolder.updateState(
                         TunnelState.Connected(
                             section = section,
                             engine = engine,
-                            localSocksPort = aetherSettings.localSocksPort,
+                            localSocksPort = effectiveSocksPort,
                             activeEndpoint = endpoint,
                             resolvedIp = endpoint,
                             pingMs = profile?.lastPingMs,

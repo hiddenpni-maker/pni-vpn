@@ -239,8 +239,7 @@ object PnifoxScenarioCatalog {
             id = ScenarioGoalId.LOCAL_DPI_ZERO_SERVER,
             badgeEn = "TIER 7 • LOCAL DPI",
             badgeFa = "سطح ۷ • ضدDPI محلی",
-            subtitleEn = "Splits TLS SNI locally + DoH with zero exte
-al server (does NOT change IP)",
+            subtitleEn = "Splits TLS SNI locally + DoH with zero external server (does NOT change IP)",
             subtitleFa = "تکه‌تکه‌سازی محلی TLS و DoH روی دستگاه بدون سرور خارجی (آی‌پی را عوض نمی‌کند)",
             explanationEn = "Defeats simple SNI/DNS filtering right on your device with near-zero ping overhead.",
             explanationFa = "فقط فیلتر سبک SNI و جعل DNS را روی خود دستگاه رد می‌کند؛ بدون سرور و بدون افت پینگ.",
@@ -314,15 +313,13 @@ object ProtocolExplainerCatalog {
         ),
         ProtocolExplainer(
             id = "tuic_anytls_hy2",
-            nameEn = "3. Mode
- Core (Hysteria2 / TUIC v5 / AnyTLS)",
+            nameEn = "3. Modern Core (Hysteria2 / TUIC v5 / AnyTLS)",
             nameFa = "۳. پروتکل‌های مدرن سرور شخصی (Hysteria2 / TUIC / AnyTLS)",
             categoryEn = "Tier 1–2 • Packet-Loss Resistant • Anti-DPI",
             categoryFa = "سطح ۱ تا ۲ • مقاوم در برابر پکت‌لاس • ضدشناسایی",
             summaryEn = "Hysteria2 and TUIC v5 use QUIC congestion control to keep speeds high on noisy 4G/5G lines, while AnyTLS removes TLS-in-TLS fingerprints.",
             summaryFa = "Hysteria2 و TUIC سرعت را روی اینترنت موبایل با افت پکت بالا حفظ می‌کنند و AnyTLS امضای TLS داخل TLS را از بین می‌برد.",
-            bestForEn = "Mobile 4G/5G with packet loss, unstable lines & mode
- Sing-box servers",
+            bestForEn = "Mobile 4G/5G with packet loss, unstable lines & modern Sing-box servers",
             bestForFa = "اینترنت موبایل با پکت‌لاس بالا، خطوط ناپایدار و سرورهای مدرن",
             badge = "MODERN",
         ),
@@ -406,8 +403,7 @@ object ProtocolExplainerCatalog {
             categoryFa = "سطح ۶ • اضطراری و اینترنت ملی",
             summaryEn = "Encodes encrypted data inside UDP Port 53 DNS packets. Run the Port-53 Scanner first to pick a clean non-poisoned resolver.",
             summaryFa = "در شرایط قطعی شدید و لیست سفید، داده رمزنگاری‌شده را داخل بسته‌های DNS روی پورت ۵۳ می‌فرستد. قبل از اتصال اسکنر پورت ۵۳ را اجرا کنید.",
-            bestForEn = "National inte
-et disruptions — text messaging & Telegram emergency access",
+            bestForEn = "National internet disruptions — text messaging & Telegram emergency access",
             bestForFa = "شرایط اینترنت ملی و قطعی شدید (فقط پیام‌رسان متنی و تلگرام)",
             badge = "EMERGENCY",
         ),
@@ -417,8 +413,7 @@ et disruptions — text messaging & Telegram emergency access",
             nameFa = "۱۱. ضدDPI محلی (تکه‌تکه‌سازی TLS بدون سرور)",
             categoryEn = "Tier 7 • 100% Local • No IP Change",
             categoryFa = "سطح ۷ • صددرصد محلی • بدون تغییر آی‌پی",
-            summaryEn = "Fragments TLS ClientHello/SNI right on your device and uses DoH without any exte
-al VPN server. Near-zero ping overhead, but does NOT change your IP or bypass IP sanctions.",
+            summaryEn = "Fragments TLS ClientHello/SNI right on your device and uses DoH without any external VPN server. Near-zero ping overhead, but does NOT change your IP or bypass IP sanctions.",
             summaryFa = "روی خود دستگاه بسته‌های TLS/SNI را تکه می‌کند و با DoH از جعلی‌سازی DNS عبور می‌کند. آی‌پی را عوض نمی‌کند و فقط برای فیلتر سبک SNI است.",
             bestForEn = "SNI-filtered sites with zero ping increase & no server needed",
             bestForFa = "سایت‌های دارای فیلتر سبک SNI بدون افت پینگ و بدون سرور خارجی",

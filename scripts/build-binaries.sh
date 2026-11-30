@@ -122,11 +122,11 @@ git clone --depth=1 https://github.com/armanlife/arman-vpn-client.git "$TMP/fire
 (
   cd "$TMP/firefox-vpn/core"
   export GOTOOLCHAIN=auto
-  CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$BIN/aarch64-linux-android24-clang$EXT" \
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
     go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/arm64-v8a/libfirefoxvpn.so" ./cmd/arman-vpn-core
-  CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 CC="$BIN/armv7a-linux-androideabi24-clang$EXT" \
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
     go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/armeabi-v7a/libfirefoxvpn.so" ./cmd/arman-vpn-core
-  CGO_ENABLED=1 GOOS=android GOARCH=amd64 CC="$BIN/x86_64-linux-android24-clang$EXT" \
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/x86_64/libfirefoxvpn.so" ./cmd/arman-vpn-core
 )
 

@@ -384,12 +384,13 @@ class PniVpnService : VpnService() {
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS
                 )
+            val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             val proxy = TProxyService(this@PniVpnService)
             tProxyService = proxy
             val started = proxy.start(
                 vpnInterface = pfd,
                 mtu = appSettings.mtu,
-                socksPort = aetherSettings.localSocksPort,
+                socksPort = effectiveSocksPort,
                 ipv6Enabled = appSettings.ipv6Enabled,
                 useMapDns = useMapDns,
                 mapDnsAddress = "10.233.233.2",
@@ -489,7 +490,7 @@ class PniVpnService : VpnService() {
                 }
                 val measured = realDelayProber.measureActiveTunnelDelayMs(
                     engine = engine,
-                    localSocksPort = aetherSettings.localSocksPort,
+                    localSocksPort = effectiveSocksPort,
                     dnsSettings = probeDnsSettings,
                 )
                 if (measured != null) {
@@ -511,7 +512,7 @@ class PniVpnService : VpnService() {
                     )
                 }
                 if (discoveredExitIp.isBlank() && !isDnsChangerOnly) {
-                    RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", aetherSettings.localSocksPort)?.let { (ip, loc) ->
+                    RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->
                         discoveredExitIp = ip
                         discoveredExitLoc = loc
                         vpnStateHolder.updateConnectedExitInfo(ip, loc)

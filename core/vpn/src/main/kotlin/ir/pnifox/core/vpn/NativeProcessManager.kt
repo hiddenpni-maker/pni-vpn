@@ -1106,8 +1106,8 @@ class NativeProcessManager @Inject constructor(
         if (!bin.exists()) {
             return@withContext ConnectionError.MissingBinary(
                 binaryName = "libfirefoxvpn.so",
-                expectedPath = bin.absolutePath,
-                hint = "Rebuild Android binaries with scripts/build-binaries.sh",
+                expectedAbiPath = bin.absolutePath,
+                buildHint = "Rebuild Android binaries with scripts/build-binaries.sh",
             )
         }
         onStageUpdate("Starting Firefox VPN (Mozilla Fastly)...", "در حال اتصال به فایرفاکس VPN (موزیلا / Fastly)...")

@@ -4,13 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ir.pnifox.core.database.PnifoxDataRepository
+import ir.pnifox.core.database.PreferencesRepository
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.DnsEngineType
+import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.TrafficSummary
 import ir.pnifox.core.model.TrafficTimeframe
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.vpn.RealSpeedTestEngine
 import ir.pnifox.core.vpn.SpeedTestMode
-import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestPhase
+import ir.pnifox.core.vpn.SpeedTestRouteMode
+import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestSnapshot
 import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.core.vpn.VpnStateHolder
@@ -19,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,17 +33,20 @@ data class StatsUiState(
     val timeframe: TrafficTimeframe = TrafficTimeframe.SESSION,
     val summary: TrafficSummary = TrafficSummary(),
     val speedTest: SpeedTestSnapshot = SpeedTestSnapshot(),
+    val speedTestHistory: List<SpeedTestSnapshot> = emptyList(),
 )
 
 @HiltViewModel
 class StatsViewModel @Inject constructor(
     private val dataRepo: PnifoxDataRepository,
+    private val preferencesRepo: PreferencesRepository,
     private val vpnController: VpnController,
     private val stateHolder: VpnStateHolder,
 ) : ViewModel() {
 
     private val timeframe = MutableStateFlow(TrafficTimeframe.SESSION)
     private val speedTestFlow = MutableStateFlow(SpeedTestSnapshot())
+    private val speedTestHistoryFlow = MutableStateFlow<List<SpeedTestSnapshot>>(emptyList())
     private var speedTestJob: Job? = null
 
     val uiState: StateFlow<StatsUiState> = combine(
@@ -48,6 +57,7 @@ class StatsViewModel @Inject constructor(
         vpnController.sessionRxBytes,
         vpnController.sessionTxBytes,
         speedTestFlow,
+        speedTestHistoryFlow,
     ) { values ->
         val tf = values[0] as TrafficTimeframe
         val base = values[1] as TrafficSummary
@@ -56,6 +66,8 @@ class StatsViewModel @Inject constructor(
         val sRx = values[4] as Long
         val sTx = values[5] as Long
         val st = values[6] as SpeedTestSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val hist = values[7] as List<SpeedTestSnapshot>
         StatsUiState(
             timeframe = tf,
             summary = base.copy(
@@ -65,6 +77,7 @@ class StatsViewModel @Inject constructor(
                 sessionTxBytes = sTx,
             ),
             speedTest = st,
+            speedTestHistory = hist,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -86,6 +99,15 @@ class StatsViewModel @Inject constructor(
         speedTestFlow.value = speedTestFlow.value.copy(server = server)
     }
 
+    fun viewHistorySnapshot(snapshot: SpeedTestSnapshot) {
+        if (speedTestFlow.value.isRunning) return
+        speedTestFlow.value = snapshot
+    }
+
+    fun clearSpeedTestHistory() {
+        speedTestHistoryFlow.value = emptyList()
+    }
+
     fun startOrStopSpeedTest() {
         if (speedTestFlow.value.isRunning) {
             speedTestJob?.cancel()
@@ -95,14 +117,38 @@ class StatsViewModel @Inject constructor(
         val mode = speedTestFlow.value.mode
         val server = speedTestFlow.value.server
         val connected = stateHolder.tunnelState.value as? TunnelState.Connected
-        val socksPort = connected?.localSocksPort
         speedTestJob = viewModelScope.launch {
-            RealSpeedTestEngine.runSpeedTest(
+            val app = runCatching { preferencesRepo.appSettingsFlow.first() }.getOrNull()
+            val dns = runCatching { preferencesRepo.dnsSettingsFlow.first() }.getOrNull()
+            val gaming = runCatching { preferencesRepo.gamingSettingsFlow.first() }.getOrNull()
+            val isDnsOnly = connected != null && (
+                (connected.section == ActiveSectionEngine.DNS && dns?.engineType == DnsEngineType.DNS_CHANGER) ||
+                    (connected.section == ActiveSectionEngine.GAMING && gaming?.mode == GamingMode.DNS_ANTI_SANCTION)
+                )
+            val bypassDomestic = server == SpeedTestServer.IRAN_DOMESTIC && (app?.bypassIranEnabled == true)
+            // Note: PniVpnService excludes pnifox itself from tun0, so VPN routing goes explicitly via SOCKS5.
+            val socksPort = when {
+                connected == null || isDnsOnly || bypassDomestic -> null
+                else -> connected.localSocksPort.takeIf { it > 0 }
+            }
+            val routeMode = when {
+                connected == null -> SpeedTestRouteMode.DIRECT_ISP
+                isDnsOnly -> SpeedTestRouteMode.DNS_ONLY
+                bypassDomestic -> SpeedTestRouteMode.DIRECT_BYPASS_IRAN
+                socksPort != null -> SpeedTestRouteMode.TUNNEL_SOCKS5
+                else -> SpeedTestRouteMode.DIRECT_ISP
+            }
+            val result = RealSpeedTestEngine.runSpeedTest(
                 mode = mode,
                 activeSocksPort = socksPort,
                 server = server,
+                viaSystemVpn = false,
+                routeMode = routeMode,
                 onProgress = { snap -> speedTestFlow.value = snap },
             )
+            if (result.phase == SpeedTestPhase.DONE) {
+                speedTestHistoryFlow.value = (listOf(result) + speedTestHistoryFlow.value).take(5)
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package ir.pnifox.feature.stats
 
+import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -27,12 +28,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -55,6 +64,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,10 +86,14 @@ import ir.pnifox.core.ui.formatBytes
 import ir.pnifox.core.ui.formatSpeedBps
 import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
+import ir.pnifox.core.vpn.BufferbloatGrade
+import ir.pnifox.core.vpn.NetworkQualityTier
 import ir.pnifox.core.vpn.SpeedTestMode
-import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestPhase
+import ir.pnifox.core.vpn.SpeedTestServer
 import ir.pnifox.core.vpn.SpeedTestSnapshot
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -90,6 +107,8 @@ private val SpeedBlue = Color(0xFF278CFF)
 private val SpeedPurple = Color(0xFFA78BFA)
 private val SpeedPink = Color(0xFF38BDF8)
 private val SpeedAmber = Color(0xFFF4B65B)
+private val SpeedGreen = Color(0xFF35C98A)
+private val SpeedRed = Color(0xFFF87171)
 
 @Composable
 fun StatsRoute(
@@ -97,6 +116,8 @@ fun StatsRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
 
     val (selectedRx, selectedTx) = when (state.timeframe) {
@@ -113,10 +134,14 @@ fun StatsRoute(
             verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = tr("SPEEDTEST & Traffic", "تست سرعت و آمار مصرف"),
-                        style = MaterialTheme.typography.titleLarge,
+                        text = tr("Speed Test & Traffic", "تست سرعت و آمار مصرف"),
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     OutlinedButton(onClick = { confirmReset = true }) { Text(tr("Reset", "بازنشانی")) }
@@ -124,11 +149,19 @@ fun StatsRoute(
             }
 
             item {
+                val copiedLabel = tr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
                 OoklaStyleSpeedTestCard(
                     snap = state.speedTest,
+                    history = state.speedTestHistory,
                     isFa = isFa,
                     onSelectMode = viewModel::selectSpeedTestMode,
                     onSelectServer = viewModel::selectSpeedTestServer,
+                    onSelectHistory = viewModel::viewHistorySnapshot,
+                    onClearHistory = viewModel::clearSpeedTestHistory,
+                    onCopyReport = { report ->
+                        clipboard.setText(AnnotatedString(report))
+                        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
+                    },
                     onToggleRun = viewModel::startOrStopSpeedTest,
                 )
             }
@@ -151,13 +184,13 @@ fun StatsRoute(
                     PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
                         Text(tr("Download ($tfLabel)", "دانلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
-                        Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = Color(0xFF35C98A))
+                        Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedGreen)
                         Text("Rate: ${formatSpeedBps(state.summary.rxSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
                         Text(tr("Upload ($tfLabel)", "آپلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
-                        Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = Color(0xFF32D5EE))
+                        Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedCyan)
                         Text("Rate: ${formatSpeedBps(state.summary.txSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -194,9 +227,13 @@ fun StatsRoute(
 @Composable
 private fun OoklaStyleSpeedTestCard(
     snap: SpeedTestSnapshot,
+    history: List<SpeedTestSnapshot>,
     isFa: Boolean,
     onSelectMode: (SpeedTestMode) -> Unit,
     onSelectServer: (SpeedTestServer) -> Unit,
+    onSelectHistory: (SpeedTestSnapshot) -> Unit,
+    onClearHistory: () -> Unit,
+    onCopyReport: (String) -> Unit,
     onToggleRun: () -> Unit,
 ) {
     val isIdle = !snap.isRunning && snap.phase == SpeedTestPhase.IDLE && snap.downloadMbps == null && snap.pingMs == null
@@ -213,386 +250,474 @@ private fun OoklaStyleSpeedTestCard(
     )
     val glowAlpha = 0.35f + 0.45f * (0.5f + 0.5f * sin(pulsePhase * 2.0 * PI).toFloat())
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = SpeedStageBg,
-        border = BorderStroke(1.dp, Color(0xFF2A2D4D)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = SpeedStageBg,
+            border = BorderStroke(1.dp, Color(0xFF2A2D4D)),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            var showSpeedGuide by remember { mutableStateOf(false) }
-            if (showSpeedGuide) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { showSpeedGuide = false },
-                    title = { Text(tr("Speed Test Guide", "راهنمای تست سرعت واقعی")) },
-                    text = {
-                        Text(
-                            text = tr(
-                                "• International (Cloudflare): Measures real speed to Cloudflare global edge — ideal for testing VPN speed.\n• Iran Domestic (Tehran): Auto-picks fastest Tehran datacenter (IranServer / ArvanCloud / Shatel). With 'Bypass Iran' ON, domestic traffic tests your direct ISP line.\n\n• Idle Ping: Clean minimum RTT before load.\n• Loaded Ping (↓ / ↑): Latency under full download/upload load (bufferbloat).\n• Jitter & Loss: Stability for gaming & calls.\n• Modes: Multi (4 streams), Single (1 stream), Stress (6 streams), Gaming (Ping/Jitter/Loss only).",
-                                "• سرور بین‌الملل (Cloudflare): سرعت واقعی تا شبکه جهانی کلودفلر را می‌سنجد — مناسب بررسی سرعت واقعی VPN.\n• سرور داخل ایران (تهران): سریع‌ترین دیتاسنتر تهران (ایران‌سرور / آروان‌کلود / شاتل) را خودکار انتخاب می‌کند. اگر گزینه «عبور مستقیم سایت‌های ایرانی» روشن باشد، تست داخل ایران مستقیم از خط خودتان انجام می‌شود.\n\n• پینگ پایه (Idle Ping): کمترین تأخیر تمیز قبل از فشار روی خط.\n• پینگ زیر بار (دانلود/آپلود): میزان افزایش پینگ هنگام دانلود یا آپلود سنگین.\n• جیتر و پکت‌لاس: معیار پایداری برای بازی آنلاین و تماس.\n• حالت‌ها: ۴ استریم (استاندارد)، تک‌کانکشن، ۶ استریم (سنگین) و گیمینگ (فقط پینگ، جیتر و پکت‌لاس).",
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = { showSpeedGuide = false }) {
-                            Text(tr("Got it", "متوجه شدم"))
-                        }
-                    },
-                )
-            }
-            // Top Brand & Mode Switcher
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "SPEEDTEST",
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = SpeedCardBg,
-                        border = BorderStroke(1.dp, Color(0xFF2B2F52)),
-                        modifier = Modifier.clickable { showSpeedGuide = true },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Info, null, tint = SpeedCyan, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr("Guide", "توضیحات"), color = Color(0xFFCBD5E1), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                Text(
-                    text = if (snap.routedViaTunnel) tr("VPN TUNNEL", "از داخل VPN") else tr("DIRECT ISP", "اینترنت مستقیم"),
-                    color = if (snap.routedViaTunnel) SpeedCyan else Color(0xFF94A3B8),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // Iconic Speedtest.net 3-Column Header: PING | DOWNLOAD | UPLOAD
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SpeedCardBg,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                var showSpeedGuide by remember { mutableStateOf(false) }
+                if (showSpeedGuide) {
+                    AlertDialog(
+                        onDismissRequest = { showSpeedGuide = false },
+                        title = { Text(tr("Speed Test Guide", "راهنمای تست سرعت واقعی")) },
+                        text = {
+                            Text(
+                                text = tr(
+                                    "• Honest Measurement (Zero Fake Data): Every metric uses real HTTP/TLS wire bytes via OkHttp EventListener. Over VPN SOCKS5, DNS is resolved remotely (ATYP=0x03) to bypass ISP DNS poisoning.\n• International (Cloudflare): Tests speed.cloudflare.com with POP colo & ISP/ASN info.\n• Iran Domestic (Tehran): Tests Tehran mirrors cleanly; Upload is ONLY tested on domestic endpoints (never faked via Cloudflare).\n• Ping & Jitter: Min / Median / Max 1x HTTP RTT + Jitter + Packet Loss %.\n• Bufferbloat (Loaded Ping): Ping under active Download & Upload load graded A+ to F.\n• P90 & Peak: Cloudflare-grade 90th percentile and peak speed.",
+                                    "• آمار کاملاً واقعی (بدون عدد دروغین): تمام ارقام مستقیم از بایت‌های واقعی شبکه و زمان HTTP (بدون هندشیک TLS) سنجیده می‌شوند. در حالت VPN، نام دامنه روی SOCKS5 رزولوت می‌شود.\n• سرور بین‌الملل (Cloudflare): تست کلودفلر به همراه کد دیتاسنتر (POP) و ISP خروجی.\n• سرور داخل ایران (تهران): دیتاسنترهای تهران را می‌سنجد و اگر سرور آپلود داخلی پاسخ ندهد، هرگز به شکل پنهانی به کلودفلر وصل نمی‌شود.\n• بافربلوت: پینگ زیر بار دانلود و آپلود با نمره واقعی A+ تا F.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showSpeedGuide = false }) {
+                                Text(tr("Got it", "متوجه شدم"))
+                            }
+                        },
+                    )
+                }
+
+                // Top Brand, Route Pill, Protocol & Copy Report
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OoklaHeaderMetric(
-                        label = tr("PING ms", "پینگ ms"),
-                        value = snap.pingMs?.toString() ?: "—",
-                        accent = SpeedAmber,
-                        active = snap.phase == SpeedTestPhase.PING,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OoklaHeaderMetric(
-                        label = tr("↓ DOWNLOAD", "↓ دانلود"),
-                        value = snap.downloadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
-                        accent = SpeedCyan,
-                        active = snap.phase == SpeedTestPhase.DOWNLOAD,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OoklaHeaderMetric(
-                        label = tr("↑ UPLOAD", "↑ آپلود"),
-                        value = snap.uploadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
-                        accent = SpeedPurple,
-                        active = snap.phase == SpeedTestPhase.UPLOAD,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            // Centerpiece: Iconic Glowing Circular "GO" Button when Idle -> Speedometer Gauge when Active/Done
-            if (isIdle) {
-                Box(
-                    modifier = Modifier
-                        .size(188.dp)
-                        .clip(CircleShape)
-                        .clickable { onToggleRun() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val r = size.minDimension / 2f
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(SpeedCyan.copy(alpha = glowAlpha * 0.35f), Color.Transparent)),
-                            radius = r,
-                        )
-                        drawCircle(
-                            brush = Brush.sweepGradient(listOf(SpeedCyan, SpeedBlue, SpeedPurple, SpeedCyan)),
-                            radius = r * 0.84f,
-                            style = Stroke(width = 4.dp.toPx()),
-                        )
-                        drawCircle(
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("SPEEDTEST", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
                             color = SpeedCardBg,
-                            radius = r * 0.78f,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "GO",
-                            color = Color.White,
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 3.sp,
-                        )
-                        Text(
-                            text = tr("TAP TO START", "شروع تست"),
-                            color = SpeedCyan,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            } else {
-                val activeBrush = if (isUpload) {
-                    Brush.sweepGradient(listOf(SpeedPurple, SpeedPink, SpeedPurple))
-                } else {
-                    Brush.sweepGradient(listOf(SpeedBlue, SpeedCyan, SpeedCyan))
-                }
-                val needleColor = if (isUpload) SpeedPurple else SpeedCyan
-
-                Box(
-                    modifier = Modifier
-                        .size(224.dp)
-                        .clickable { onToggleRun() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeW = 14.dp.toPx()
-                        val pad = strokeW + 8.dp.toPx()
-                        val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
-                        val topLeft = Offset(pad, pad)
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val outerR = size.minDimension / 2f - 4.dp.toPx()
-
-                        // Speedometer tick marks (24 ticks around 260 degrees)
-                        for (t in 0..24) {
-                            val deg = 140.0 + (260.0 * t / 24.0)
-                            val rad = Math.toRadians(deg)
-                            val isMajor = t % 4 == 0
-                            val innerTick = outerR - (if (isMajor) 10.dp.toPx() else 5.dp.toPx())
-                            drawLine(
-                                color = if (isMajor) Color(0xFF64748B) else Color(0xFF334155),
-                                start = Offset(cx + (cos(rad) * innerTick).toFloat(), cy + (sin(rad) * innerTick).toFloat()),
-                                end = Offset(cx + (cos(rad) * outerR).toFloat(), cy + (sin(rad) * outerR).toFloat()),
-                                strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
+                            border = BorderStroke(1.dp, Color(0xFF2B2F52)),
+                            modifier = Modifier.clickable { showSpeedGuide = true },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Info, null, tint = SpeedCyan, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(tr("Guide", "راهنما"), color = Color(0xFFCBD5E1), style = MaterialTheme.typography.labelSmall)
+                            }
                         }
-
-                        // Background track
-                        drawArc(
-                            color = Color(0xFF262947),
-                            startAngle = 140f,
-                            sweepAngle = 260f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                        )
-
-                        // Glowing active sweep
-                        if (animatedSweep > 0.005f) {
-                            drawArc(
-                                brush = activeBrush,
-                                startAngle = 140f,
-                                sweepAngle = 260f * animatedSweep,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                            )
-                        }
-
-                        // Sharp needle
-                        val angleRad = Math.toRadians(140.0 + 260.0 * animatedSweep)
-                        val needleLen = (arcSize.minDimension / 2f) - 10.dp.toPx()
-                        drawLine(
-                            color = needleColor,
-                            start = Offset(cx, cy),
-                            end = Offset(cx + (cos(angleRad) * needleLen).toFloat(), cy + (sin(angleRad) * needleLen).toFloat()),
-                            strokeWidth = 3.5.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                        drawCircle(color = needleColor, radius = 6.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(color = SpeedStageBg, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
                     }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 92.dp)) {
-                        Text(
-                            text = String.format(Locale.US, "%.1f", snap.liveMbps),
-                            color = Color.White,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Black,
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MobileTagPill(
+                            text = if (isFa) snap.routeMode.labelFa else snap.routeMode.labelEn,
+                            accent = if (snap.routeMode.isTunneled) SpeedCyan else Color(0xFF94A3B8),
                         )
-                        Text(
-                            text = "Mbps",
-                            color = needleColor,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (isFa) snap.phase.labelFa else snap.phase.labelEn,
-                            color = Color(0xFF94A3B8),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (snap.phase == SpeedTestPhase.DONE) {
+                            IconButton(
+                                onClick = { onCopyReport(snap.toShareReport(isFa)) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy report", tint = SpeedCyan, modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
                 }
 
-                // Live Real-Time Waveform Sparkline (Download Cyan / Upload Purple)
-                val samples = if (isUpload && snap.uploadSamples.size >= 2) snap.uploadSamples else snap.downloadSamples
-                if (samples.size >= 2) {
-                    Spacer(Modifier.height(6.dp))
-                    OoklaLiveSparkline(
-                        samples = samples,
-                        lineColor = if (isUpload) SpeedPurple else SpeedCyan,
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                if (snap.isRunning) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { snap.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
+                        color = if (isUpload) SpeedPurple else SpeedCyan,
+                        trackColor = Color(0xFF232B3B),
                     )
                 }
 
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onToggleRun,
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, if (snap.isRunning) Color(0xFFEF4444) else SpeedCyan),
-                ) {
-                    Text(
-                        text = if (snap.isRunning) tr("STOP", "توقف تست") else tr("TEST AGAIN", "تست مجدد"),
-                        color = if (snap.isRunning) Color(0xFFEF4444) else SpeedCyan,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
 
-            Spacer(Modifier.height(12.dp))
-            // Server Selector: International (Cloudflare) vs Iran Domestic (Tehran)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SpeedTestServer.entries.forEach { srv ->
-                    val selected = snap.server == srv
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) SpeedCyan.copy(alpha = 0.16f) else SpeedCardBg,
-                        border = BorderStroke(1.dp, if (selected) SpeedCyan else Color(0xFF2E3256)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !snap.isRunning) { onSelectServer(srv) },
+                // 3-Column Summary: PING | DOWNLOAD | UPLOAD
+                Surface(shape = RoundedCornerShape(14.dp), color = SpeedCardBg, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ir.pnifox.core.ui.PnifoxCountryFlag(
-                                locationOrCode = srv.flag.ifBlank { srv.labelEn },
-                                width = 18.dp,
-                                height = 13.dp,
-                            )
-                            Text(
-                                text = if (isFa) srv.labelFa else srv.labelEn,
-                                color = if (selected) SpeedCyan else Color(0xFFCBD5E1),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            // Test Mode Selector
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SpeedTestMode.entries) { m ->
-                    FilterChip(
-                        selected = snap.mode == m,
-                        onClick = { onSelectMode(m) },
-                        enabled = !snap.isRunning,
-                        label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            // Bottom Ookla-style Connection & Jitter Footer
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = SpeedCardBg,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            val srvFlagSource = snap.exitLocation.ifBlank { snap.server.flag.ifBlank { snap.server.labelEn } }
-                            ir.pnifox.core.ui.PnifoxCountryFlag(
-                                locationOrCode = srvFlagSource,
-                                width = 18.dp,
-                                height = 13.dp,
-                            )
-                            Text(
-                                text = buildString {
-                                    val srvLabel = snap.activeServerLabel.ifBlank {
-                                        if (isFa) snap.server.labelFa else snap.server.labelEn
-                                    }
-                                    append(srvLabel)
-                                    if (snap.exitIp.isNotBlank()) {
-                                        append("  •  ")
-                                        append(snap.exitIp)
-                                    }
-                                },
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = "Jitter: ${snap.jitterMs?.let { "${it}ms" } ?: "—"} • Loss: ${snap.packetLossPct}% • ↓Load: ${snap.downloadLoadedPingMs?.let { "${it}ms" } ?: "—"} • ↑Load: ${snap.uploadLoadedPingMs?.let { "${it}ms" } ?: "—"}",
-                            color = Color(0xFF94A3B8),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
+                        OoklaHeaderMetric(
+                            label = tr("PING ms", "پینگ ms"),
+                            value = snap.pingMs?.toString() ?: "—",
+                            accent = SpeedAmber,
+                            active = snap.phase == SpeedTestPhase.PING,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OoklaHeaderMetric(
+                            label = tr("↓ DOWNLOAD", "↓ دانلود"),
+                            value = snap.downloadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                            accent = SpeedCyan,
+                            active = snap.phase == SpeedTestPhase.DOWNLOAD,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OoklaHeaderMetric(
+                            label = tr("↑ UPLOAD", "↑ آپلود"),
+                            value = when {
+                                !snap.uploadSupported && !snap.isRunning -> "N/A"
+                                snap.uploadMbps != null -> String.format(Locale.US, "%.1f", snap.uploadMbps)
+                                else -> "—"
+                            },
+                            accent = SpeedPurple,
+                            active = snap.phase == SpeedTestPhase.UPLOAD,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-            }
 
-            if (!snap.errorMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = snap.errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFF87171),
-                )
+                Spacer(Modifier.height(16.dp))
+
+                if (isIdle) {
+                    Box(
+                        modifier = Modifier.size(184.dp).clip(CircleShape).clickable { onToggleRun() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension / 2f
+                            drawCircle(brush = Brush.radialGradient(listOf(SpeedCyan.copy(alpha = glowAlpha * 0.35f), Color.Transparent)), radius = r)
+                            drawCircle(brush = Brush.sweepGradient(listOf(SpeedCyan, SpeedBlue, SpeedPurple, SpeedCyan)), radius = r * 0.84f, style = Stroke(width = 4.dp.toPx()))
+                            drawCircle(color = SpeedCardBg, radius = r * 0.78f)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("GO", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                            Text(tr("TAP TO START", "شروع تست"), color = SpeedCyan, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    val activeBrush = if (isUpload) Brush.sweepGradient(listOf(SpeedPurple, SpeedPink, SpeedPurple)) else Brush.sweepGradient(listOf(SpeedBlue, SpeedCyan, SpeedCyan))
+                    val needleColor = if (isUpload) SpeedPurple else SpeedCyan
+
+                    Box(
+                        modifier = Modifier.size(220.dp).clickable { onToggleRun() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 14.dp.toPx()
+                            val pad = strokeW + 8.dp.toPx()
+                            val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                            val topLeft = Offset(pad, pad)
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val outerR = size.minDimension / 2f - 4.dp.toPx()
+
+                            for (t in 0..24) {
+                                val rad = Math.toRadians(140.0 + (260.0 * t / 24.0))
+                                val isMajor = t % 4 == 0
+                                val innerTick = outerR - (if (isMajor) 10.dp.toPx() else 5.dp.toPx())
+                                drawLine(
+                                    color = if (isMajor) Color(0xFF64748B) else Color(0xFF334155),
+                                    start = Offset(cx + (cos(rad) * innerTick).toFloat(), cy + (sin(rad) * innerTick).toFloat()),
+                                    end = Offset(cx + (cos(rad) * outerR).toFloat(), cy + (sin(rad) * outerR).toFloat()),
+                                    strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                            drawArc(Color(0xFF262947), 140f, 260f, false, topLeft, arcSize, style = Stroke(width = strokeW, cap = StrokeCap.Round))
+                            if (animatedSweep > 0.005f) {
+                                drawArc(activeBrush, 140f, 260f * animatedSweep, false, topLeft, arcSize, style = Stroke(width = strokeW, cap = StrokeCap.Round))
+                            }
+                            val angleRad = Math.toRadians(140.0 + 260.0 * animatedSweep)
+                            val needleLen = (arcSize.minDimension / 2f) - 10.dp.toPx()
+                            drawLine(needleColor, Offset(cx, cy), Offset(cx + (cos(angleRad) * needleLen).toFloat(), cy + (sin(angleRad) * needleLen).toFloat()), 3.5.dp.toPx(), StrokeCap.Round)
+                            drawCircle(needleColor, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(SpeedStageBg, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 74.dp)) {
+                            Text(String.format(Locale.US, "%.1f", snap.liveMbps), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                            Text("Mbps", color = needleColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Text(
+                        text = if (isFa) snap.phase.labelFa else snap.phase.labelEn,
+                        color = if (snap.phase == SpeedTestPhase.ERROR) SpeedRed else SpeedCyan,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+
+                    // Dual Waveform Sparklines (Download + Upload)
+                    if (snap.downloadSamples.size >= 2 && snap.uploadSamples.size >= 2 && !snap.isRunning) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tr("↓ DL Wave", "↓ دانلود"), color = SpeedCyan, style = MaterialTheme.typography.labelSmall)
+                                OoklaLiveSparkline(snap.downloadSamples, SpeedCyan, Modifier.fillMaxWidth().height(40.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tr("↑ UL Wave", "↑ آپلود"), color = SpeedPurple, style = MaterialTheme.typography.labelSmall)
+                                OoklaLiveSparkline(snap.uploadSamples, SpeedPurple, Modifier.fillMaxWidth().height(40.dp))
+                            }
+                        }
+                    } else {
+                        val samples = if (isUpload && snap.uploadSamples.size >= 2) snap.uploadSamples else snap.downloadSamples
+                        if (samples.size >= 2) {
+                            Spacer(Modifier.height(6.dp))
+                            OoklaLiveSparkline(samples, if (isUpload) SpeedPurple else SpeedCyan, Modifier.fillMaxWidth().height(44.dp))
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onToggleRun,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, if (snap.isRunning) Color(0xFFEF4444) else SpeedCyan),
+                    ) {
+                        Text(
+                            text = if (snap.isRunning) tr("STOP", "توقف تست") else tr("TEST AGAIN", "تست مجدد"),
+                            color = if (snap.isRunning) Color(0xFFEF4444) else SpeedCyan,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                // Server Selector
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedTestServer.entries.forEach { srv ->
+                        val selected = snap.server == srv
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) SpeedCyan.copy(alpha = 0.16f) else SpeedCardBg,
+                            border = BorderStroke(1.dp, if (selected) SpeedCyan else Color(0xFF2E3256)),
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(enabled = !snap.isRunning) { onSelectServer(srv) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ir.pnifox.core.ui.PnifoxCountryFlag(locationOrCode = srv.flag.ifBlank { srv.labelEn }, width = 18.dp, height = 13.dp)
+                                Text(
+                                    text = if (isFa) srv.labelFa else srv.labelEn,
+                                    color = if (selected) SpeedCyan else Color(0xFFCBD5E1),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SpeedTestMode.entries) { m ->
+                        FilterChip(
+                            selected = snap.mode == m,
+                            onClick = { onSelectMode(m) },
+                            enabled = !snap.isRunning,
+                            label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        )
+                    }
+                }
+
+                // Detailed Cloudflare-grade Telemetry & Bufferbloat Panel
+                if (!isIdle) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(shape = RoundedCornerShape(12.dp), color = SpeedCardBg, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                                    val srvFlagSource = snap.exitLocation.ifBlank { snap.server.flag.ifBlank { snap.server.labelEn } }
+                                    ir.pnifox.core.ui.PnifoxCountryFlag(locationOrCode = srvFlagSource, width = 18.dp, height = 13.dp)
+                                    Text(
+                                        text = buildString {
+                                            append(snap.activeServerLabel.ifBlank { if (isFa) snap.server.labelFa else snap.server.labelEn })
+                                            if (snap.coloCode.isNotBlank()) append(" [POP: ${snap.coloCode}]")
+                                            if (snap.exitIp.isNotBlank()) {
+                                                append(" • ")
+                                                append(CountryFlagHelper.formatExitIpPlain(snap.exitIp, snap.exitLocation))
+                                            }
+                                            if (snap.exitCity.isNotBlank()) append(" (${snap.exitCity})")
+                                        },
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (snap.protocolLabel.isNotBlank()) {
+                                    MobileTagPill(snap.protocolLabel.uppercase(Locale.US), Color(0xFF94A3B8))
+                                }
+                            }
+
+                            if (snap.ispName.isNotBlank()) {
+                                Text(snap.ispName, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+
+                            Text(
+                                text = "Min ${snap.pingMinMs ?: snap.pingMs ?: "—"}ms • Med ${snap.pingMedianMs ?: "—"}ms • Max ${snap.pingMaxMs ?: "—"}ms • Jitter ${snap.jitterMs ?: "—"}ms • Loss ${snap.packetLossPct}%",
+                                color = Color(0xFF94A3B8),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "↓Load: ${snap.downloadLoadedPingMs?.let { "${it}ms" } ?: "—"}  •  ↑Load: ${snap.uploadLoadedPingMs?.let { "${it}ms" } ?: "—"}",
+                                    color = Color(0xFFCBD5E1),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                snap.bufferbloatGrade?.let { g ->
+                                    MobileTagPill("${tr("Bloat", "بافربلوت")} ${g.grade}", mobileBufferbloatColor(g))
+                                }
+                            }
+
+                            if (snap.mode.includeThroughput && (snap.downloadedBytes > 0L || snap.uploadedBytes > 0L)) {
+                                Text(
+                                    text = tr(
+                                        "↓ P90 ${fmtMobileMbps(snap.downloadP90Mbps)} • Peak ${fmtMobileMbps(snap.downloadPeakMbps)} (${fmtMobileMb(snap.downloadedBytes)})",
+                                        "↓ صدک۹۰ ${fmtMobileMbps(snap.downloadP90Mbps)} • اوج ${fmtMobileMbps(snap.downloadPeakMbps)} (${fmtMobileMb(snap.downloadedBytes)})",
+                                    ),
+                                    color = SpeedCyan,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                if (snap.uploadSupported) {
+                                    Text(
+                                        text = tr(
+                                            "↑ P90 ${fmtMobileMbps(snap.uploadP90Mbps)} • Peak ${fmtMobileMbps(snap.uploadPeakMbps)} (${fmtMobileMb(snap.uploadedBytes)})",
+                                            "↑ صدک۹۰ ${fmtMobileMbps(snap.uploadP90Mbps)} • اوج ${fmtMobileMbps(snap.uploadPeakMbps)} (${fmtMobileMb(snap.uploadedBytes)})",
+                                        ),
+                                        color = SpeedPurple,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+
+                            snap.qualityVerdict?.let { q ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    MobileQualityPill(Icons.Rounded.PlayCircle, tr("4K Video", "ویدیو 4K"), q.streaming, isFa, Modifier.weight(1f))
+                                    MobileQualityPill(Icons.Rounded.SportsEsports, tr("Gaming", "گیمینگ"), q.gaming, isFa, Modifier.weight(1f))
+                                    MobileQualityPill(Icons.Rounded.Videocam, tr("Calls", "تماس"), q.videoCalls, isFa, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!snap.uploadSupported) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = tr("Domestic upload server did not accept POST; international upload fallback disabled to preserve accurate local result.", "سرور آپلود داخلی پاسخ نداد؛ برای حفظ صداقت نتیجه داخلی، تست آپلود روی سرور خارجی انجام نشد."),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SpeedAmber,
+                    )
+                }
+
+                if (!snap.errorMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(snap.errorMessage.orEmpty(), style = MaterialTheme.typography.labelSmall, color = SpeedRed)
+                }
             }
+        }
+
+        if (history.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SpeedStageBg,
+                border = BorderStroke(1.dp, Color(0xFF2A2D4D)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.History, contentDescription = null, tint = SpeedCyan, modifier = Modifier.size(16.dp))
+                            Text(tr("Recent Speed Tests", "تاریخچه تست‌های اخیر"), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = onClearHistory, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear history", tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    history.forEach { item ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SpeedCardBg,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onSelectHistory(item) },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date(item.completedAtEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()))
+                                Text(
+                                    text = "$timeStr • ${if (isFa) item.routeMode.labelFa else item.routeMode.labelEn}",
+                                    color = Color(0xFFCBD5E1),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${item.pingMs ?: "—"}ms", color = SpeedAmber, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Text("↓${item.downloadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—"}", color = SpeedCyan, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Text(if (!item.uploadSupported) "↑N/A" else "↑${item.uploadMbps?.let { String.format(Locale.US, "%.1f", it) } ?: "—"}", color = SpeedPurple, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileTagPill(text: String, accent: Color) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+    ) {
+        Text(
+            text = text,
+            color = accent,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun MobileQualityPill(
+    icon: ImageVector,
+    label: String,
+    tier: NetworkQualityTier?,
+    isFa: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val tierColor = when (tier) {
+        NetworkQualityTier.GREAT -> SpeedGreen
+        NetworkQualityTier.GOOD -> SpeedCyan
+        NetworkQualityTier.FAIR -> SpeedAmber
+        NetworkQualityTier.POOR -> SpeedRed
+        null -> Color(0xFF64748B)
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = SpeedStageBg,
+        border = BorderStroke(1.dp, tierColor.copy(alpha = 0.35f)),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(icon, contentDescription = null, tint = tierColor, modifier = Modifier.size(15.dp))
+            Text(label, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tier?.let { if (isFa) it.labelFa else it.labelEn } ?: "—", color = tierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -616,7 +741,7 @@ private fun OoklaHeaderMetric(
         Spacer(Modifier.height(2.dp))
         Text(
             text = value,
-            color = if (value == "—") Color(0xFF64748B) else Color.White,
+            color = if (value == "—" || value == "N/A") Color(0xFF64748B) else Color.White,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
@@ -665,8 +790,8 @@ private fun OoklaLiveSparkline(
 @Composable
 private fun TrafficSevenDayChart(points: List<TrafficChartPoint>) {
     val maxBytes = points.maxOfOrNull { (it.rxBytes + it.txBytes).coerceAtLeast(1L) } ?: 1L
-    val rxColor = Color(0xFF35C98A)
-    val txColor = Color(0xFF32D5EE)
+    val rxColor = SpeedGreen
+    val txColor = SpeedCyan
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -692,3 +817,13 @@ private fun TrafficSevenDayChart(points: List<TrafficChartPoint>) {
         }
     }
 }
+
+private fun mobileBufferbloatColor(grade: BufferbloatGrade): Color = when (grade) {
+    BufferbloatGrade.A_PLUS, BufferbloatGrade.A -> SpeedGreen
+    BufferbloatGrade.B -> SpeedCyan
+    BufferbloatGrade.C -> SpeedAmber
+    BufferbloatGrade.D, BufferbloatGrade.F -> SpeedRed
+}
+
+private fun fmtMobileMbps(v: Double?): String = v?.let { String.format(Locale.US, "%.1f Mbps", it) } ?: "—"
+private fun fmtMobileMb(bytes: Long): String = String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)

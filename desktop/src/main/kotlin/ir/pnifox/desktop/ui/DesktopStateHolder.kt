@@ -144,6 +144,7 @@ data class DesktopUiState(
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
+    val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
@@ -187,6 +188,7 @@ private data class RuntimeUiFlags(
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
+    val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
 )
@@ -284,6 +286,7 @@ class DesktopStateHolder {
             isVerifyingActiveDns = f.isVerifyingActiveDns,
             activeDnsReport = f.activeDnsReport,
             speedTest = f.speedTest,
+            speedTestHistory = f.speedTestHistory,
             isTestingGamingPings = f.isTestingGamingPings,
             isFetchingEch = f.isFetchingEch,
             firefox = f.firefox,
@@ -965,6 +968,15 @@ class DesktopStateHolder {
         flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(server = server))
     }
 
+    fun viewSpeedTestHistorySnapshot(snapshot: ir.pnifox.core.vpn.SpeedTestSnapshot) {
+        if (flags.value.speedTest.isRunning) return
+        flags.value = flags.value.copy(speedTest = snapshot)
+    }
+
+    fun clearSpeedTestHistory() {
+        flags.value = flags.value.copy(speedTestHistory = emptyList())
+    }
+
     fun startOrStopSpeedTest() {
         if (flags.value.speedTest.isRunning) {
             speedTestJob?.cancel()
@@ -982,21 +994,33 @@ class DesktopStateHolder {
                 (connected.section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == ir.pnifox.core.model.GamingMode.DNS_ANTI_SANCTION)
             )
         val bypassDomestic = server == ir.pnifox.core.vpn.SpeedTestServer.IRAN_DOMESTIC && persisted.appSettings.bypassIranEnabled
-        val isWinTunActive = connected != null && persisted.windowsTunnelMode == ir.pnifox.desktop.model.WindowsTunnelMode.TUN_WINTUN
         // Route through the active core's local SOCKS5 port (10818 in WinTUN, 10820 in System Proxy)
         // because pnifox.exe itself is bypassed by WinTUN to prevent routing loops.
         val socksPort = when {
             connected == null || isDnsOnly || bypassDomestic -> null
             else -> connected.localSocksPort.takeIf { it > 0 }
         }
+        val routeMode = when {
+            connected == null -> ir.pnifox.core.vpn.SpeedTestRouteMode.DIRECT_ISP
+            isDnsOnly -> ir.pnifox.core.vpn.SpeedTestRouteMode.DNS_ONLY
+            bypassDomestic -> ir.pnifox.core.vpn.SpeedTestRouteMode.DIRECT_BYPASS_IRAN
+            socksPort != null -> ir.pnifox.core.vpn.SpeedTestRouteMode.TUNNEL_SOCKS5
+            else -> ir.pnifox.core.vpn.SpeedTestRouteMode.DIRECT_ISP
+        }
         speedTestJob = scope.launch {
-            ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
+            val result = ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
                 mode = mode,
                 activeSocksPort = socksPort,
                 server = server,
-                viaSystemVpn = isWinTunActive,
+                viaSystemVpn = false,
+                routeMode = routeMode,
                 onProgress = { snap -> flags.value = flags.value.copy(speedTest = snap) },
             )
+            if (result.phase == ir.pnifox.core.vpn.SpeedTestPhase.DONE) {
+                flags.value = flags.value.copy(
+                    speedTestHistory = (listOf(result) + flags.value.speedTestHistory).take(5),
+                )
+            }
         }
     }
 

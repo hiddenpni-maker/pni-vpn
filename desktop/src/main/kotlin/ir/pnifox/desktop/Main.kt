@@ -490,10 +490,18 @@ fun main() = application {
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     item {
+                                        val speedReportCopiedMsg = dtr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
                                         ir.pnifox.desktop.ui.DesktopSpeedTestCard(
                                             snap = state.speedTest,
+                                            history = state.speedTestHistory,
                                             onSelectMode = holder::selectSpeedTestMode,
                                             onSelectServer = holder::selectSpeedTestServer,
+                                            onSelectHistory = holder::viewSpeedTestHistorySnapshot,
+                                            onClearHistory = holder::clearSpeedTestHistory,
+                                            onCopyReport = { report ->
+                                                clipboard.setText(AnnotatedString(report))
+                                                holder.setBanner(speedReportCopiedMsg)
+                                            },
                                             onToggleRun = holder::startOrStopSpeedTest,
                                         )
                                     }

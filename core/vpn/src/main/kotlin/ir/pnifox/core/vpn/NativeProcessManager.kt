@@ -1188,7 +1188,7 @@ class NativeProcessManager @Inject constructor(
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
                 psiphonEnabled = true,
-                psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+                psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
                 torEnabled = false,
             )
             val serversDat = ensurePsiphonServersAsset()

@@ -59,13 +59,13 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
 
-private val DeskSpeedBg = Color(0xFF141526)
-private val DeskSpeedCard = Color(0xFF1C1E36)
-private val DeskCyan = Color(0xFF00E5FF)
-private val DeskBlue = Color(0xFF2563EB)
-private val DeskPurple = Color(0xFFC084FC)
-private val DeskPink = Color(0xFFEC4899)
-private val DeskAmber = Color(0xFFFBBF24)
+private val DeskSpeedBg = Color(0xFF141A24)
+private val DeskSpeedCard = Color(0xFF1C2331)
+private val DeskCyan = Color(0xFF32D5EE)
+private val DeskBlue = Color(0xFF278CFF)
+private val DeskPurple = Color(0xFFA78BFA)
+private val DeskPink = Color(0xFF38BDF8)
+private val DeskAmber = Color(0xFFF4B65B)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,7 +92,7 @@ fun DesktopSpeedTestCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = DeskSpeedBg,
-        border = BorderStroke(1.dp, Color(0xFF2A2D4D)),
+        border = BorderStroke(1.dp, Color(0xFF2C3545)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

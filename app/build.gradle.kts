@@ -23,8 +23,8 @@ android {
         applicationId = "ir.pnifox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 289
-        versionName = "2.7.9"
+        versionCode = 290
+        versionName = "2.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -42,12 +42,30 @@ android {
     }
 
     signingConfigs {
-        if (keystoreProps.containsKey("storeFile")) {
-            create("release") {
-                storeFile = file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+        val envStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+        val envStorePass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        val envKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+        val envKeyPass = System.getenv("ANDROID_KEY_PASSWORD")
+        when {
+            !envStoreFile.isNullOrBlank() &&
+                !envStorePass.isNullOrBlank() &&
+                !envKeyAlias.isNullOrBlank() &&
+                !envKeyPass.isNullOrBlank() &&
+                file(envStoreFile).exists() -> {
+                create("release") {
+                    storeFile = file(envStoreFile)
+                    storePassword = envStorePass
+                    keyAlias = envKeyAlias
+                    keyPassword = envKeyPass
+                }
+            }
+            keystoreProps.containsKey("storeFile") -> {
+                create("release") {
+                    storeFile = file(keystoreProps.getProperty("storeFile"))
+                    storePassword = keystoreProps.getProperty("storePassword")
+                    keyAlias = keystoreProps.getProperty("keyAlias")
+                    keyPassword = keystoreProps.getProperty("keyPassword")
+                }
             }
         }
     }

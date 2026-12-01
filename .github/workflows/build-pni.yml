@@ -1,4 +1,4 @@
-name: Build PNI Android APK
+name: Build & Release pnifox
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  test-and-build-android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -62,7 +62,7 @@ jobs:
           path: |
             app/libs
             app/src/main/jniLibs
-          key: pni-native-v3-${{ hashFiles('core-go/**', 'scripts/build-cores.sh', 'scripts/build-binaries.sh') }}
+          key: pnifox-native-v4-${{ hashFiles('core-go/**', 'scripts/build-cores.sh', 'scripts/build-binaries.sh') }}
 
       - name: Build Go Cores (libxray.so + libpnisingbox.so) & Run Go Tests
         if: steps.cache-native.outputs.cache-hit != 'true'
@@ -79,82 +79,209 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Configure Permanent Release Keystore (if GitHub Secrets are set)
+      - name: Configure Release Signing Keystore (from GitHub Secrets if provided)
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          LEGACY_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          LEGACY_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          LEGACY_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > app/release.jks
-            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
-            echo "Permanent release keystore configured."
+          KS_B64="${ANDROID_KEYSTORE_BASE64:-$LEGACY_KEYSTORE_BASE64}"
+          KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-$LEGACY_KEYSTORE_PASSWORD}"
+          KS_ALIAS="${ANDROID_KEY_ALIAS:-$LEGACY_KEY_ALIAS}"
+          KS_KEY_PASS="${ANDROID_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
+
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ] && [ -n "$KS_KEY_PASS" ]; then
+            KS_FILE="${RUNNER_TEMP:-/tmp}/pnifox-release.jks"
+            printf '%s' "$KS_B64" | base64 --decode > "$KS_FILE"
+            chmod 600 "$KS_FILE"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$KS_FILE"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "ANDROID_KEY_ALIAS=$KS_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KS_KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "Release signing keystore decoded and wired via ANDROID_KEYSTORE_PATH."
           else
-            echo "No KEYSTORE_BASE64 secret set; falling back to debug signing."
+            echo "No release keystore secrets found; Gradle will fall back to keystore.properties or debug signing."
           fi
 
-      - name: Run Unit Tests & Build Release APKs
+      - name: Run Shared & Android Tests and Build Release APKs
         shell: bash
-        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleRelease
+        run: gradle --no-daemon --stacktrace :core:model:test :core:shared:test testDebugUnitTest assembleRelease
 
-      - name: Prepare Separate Release APK Files & Checksums
+      - name: Prepare Release APKs & SHA-256 Checksums
         shell: bash
         run: |
           mkdir -p release-assets
           for abi in arm64-v8a armeabi-v7a x86_64 universal; do
             src=$(ls app/build/outputs/apk/release/app-${abi}-release*.apk 2>/dev/null | head -1 || true)
             if [ -n "$src" ] && [ -f "$src" ]; then
-              cp "$src" "release-assets/PNI-${abi}.apk"
+              cp "$src" "release-assets/pnifox-${abi}.apk"
             fi
           done
           (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release-assets/
 
-      - name: Upload Individual APK Artifacts
+      - name: Upload ARM64 APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PNI-arm64-v8a
-          path: release-assets/PNI-arm64-v8a.apk
+          name: pnifox-arm64-v8a
+          path: release-assets/pnifox-arm64-v8a.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload ARMv7 APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PNI-armeabi-v7a
-          path: release-assets/PNI-armeabi-v7a.apk
+          name: pnifox-armeabi-v7a
+          path: release-assets/pnifox-armeabi-v7a.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload x86_64 APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PNI-x86_64
-          path: release-assets/PNI-x86_64.apk
+          name: pnifox-x86_64
+          path: release-assets/pnifox-x86_64.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload Universal APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PNI-universal
-          path: release-assets/PNI-universal.apk
+          name: pnifox-universal
+          path: release-assets/pnifox-universal.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release with Separate APK Links
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Upload Android SHA-256 Checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnifox-android-checksums
+          path: release-assets/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  test-and-build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+
+      - name: Fetch Windows Native Cores and Geo Assets
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/fetch-windows-cores.ps1
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Run Desktop & Shared Tests and Build Windows Packages
+        shell: pwsh
+        run: |
+          gradle --no-daemon --stacktrace :core:model:test :core:shared:test :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe
+
+      - name: Prepare Windows Portable Zip and Release Checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-windows | Out-Null
+          $exe = Get-ChildItem "desktop\build\compose\binaries\main-release\exe\*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Missing EXE installer in desktop\build\compose\binaries\main-release\exe" }
+          Copy-Item $exe.FullName "release-windows\pnifox-windows-x64-setup.exe" -Force
+
+          $appDir = Get-ChildItem "desktop\build\compose\binaries\main-release\app" -Directory | Select-Object -First 1
+          if (-not $appDir) { throw "Missing distributable app folder" }
+          Compress-Archive -Path $appDir.FullName -DestinationPath "release-windows\pnifox-windows-x64-portable.zip" -CompressionLevel Optimal -Force
+
+          Get-FileHash release-windows\* -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($_.Path))"
+          } | Set-Content -Path "release-windows\SHA256SUMS-windows.txt" -Encoding ASCII
+
+          Get-ChildItem release-windows | Format-Table Name, Length -AutoSize
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnifox-windows-x64-setup
+          path: release-windows/pnifox-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Windows Portable Zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnifox-windows-x64-portable
+          path: release-windows/pnifox-windows-x64-portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Windows SHA-256 Checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnifox-windows-checksums
+          path: release-windows/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ test-and-build-android, test-and-build-windows ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download All Build Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pnifox-*
+          path: release-bundle
+          merge-multiple: true
+
+      - name: Verify Combined Release Bundle
+        shell: bash
+        run: |
+          ls -lh release-bundle/
+          sha256sum release-bundle/* || true
+
+      - name: Publish Unified GitHub Release (Android + Windows)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
-          name: "PNI ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }} (Android)"
+          tag_name: ${{ github.ref_name }}
+          name: "pnifox ${{ github.ref_name }}"
           body_path: .github/release-notes.md
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
-            release-assets/PNI-arm64-v8a.apk
-            release-assets/PNI-armeabi-v7a.apk
-            release-assets/PNI-x86_64.apk
-            release-assets/PNI-universal.apk
-            release-assets/SHA256SUMS.txt
+            release-bundle/pnifox-arm64-v8a.apk
+            release-bundle/pnifox-armeabi-v7a.apk
+            release-bundle/pnifox-x86_64.apk
+            release-bundle/pnifox-universal.apk
+            release-bundle/SHA256SUMS.txt
+            release-bundle/pnifox-windows-x64-setup.exe
+            release-bundle/pnifox-windows-x64-portable.zip
+            release-bundle/SHA256SUMS-windows.txt

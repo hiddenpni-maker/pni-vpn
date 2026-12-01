@@ -75,4 +75,29 @@ class WindowsTunConfigBuilderTest {
         assertFalse(redacted.contains("TopSecretKey"))
         assertTrue(redacted.contains("***"))
     }
+
+    @Test
+    fun `tun bridge preserves DoH custom path and emits dns rules for iran bypass and whitelist mode`() {
+        val iranJson = WindowsTunConfigBuilder.buildTunBridgeConfig(
+            appSettings = AppSettings(
+                localDns = "https://dns.nextdns.io/abc123",
+                bypassIranEnabled = true,
+            ),
+        )
+        assertTrue(iranJson.contains("\"server\":\"dns.nextdns.io\""))
+        assertTrue(iranJson.contains("\"path\":\"/abc123\""))
+        assertTrue(iranJson.contains("\"domain_suffix\":[\".ir\""))
+        assertTrue(iranJson.contains("\"server\":\"dns-direct\""))
+
+        val wlJson = WindowsTunConfigBuilder.buildTunBridgeConfig(
+            appSettings = AppSettings(
+                localDns = "https://1.1.1.1/dns-query",
+                perAppProxyEnabled = true,
+                perAppWhitelistMode = true,
+                perAppPackages = setOf("chrome.exe"),
+            ),
+        )
+        assertTrue(wlJson.contains("\"process_name\":[\"chrome.exe\"]"))
+        assertTrue(wlJson.contains("\"final\":\"dns-direct\""))
+    }
 }

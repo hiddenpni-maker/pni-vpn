@@ -111,7 +111,8 @@ object ConfigBuilders {
                                     buildJsonObject {
                                         put("id", profile.secret)
                                         put("encryption", "none")
-                                        if (profile.realityPublicKey.isNotBlank()) {
+                                        val net = profile.transport.trim().lowercase()
+                                        if (profile.realityPublicKey.isNotBlank() && (net.isEmpty() || net == "tcp" || net == "raw")) {
                                             put("flow", "xtls-rprx-vision")
                                         }
                                     },
@@ -709,14 +710,31 @@ object ConfigBuilders {
             else -> buildJsonObject {
                 put("type", "wireguard")
                 put("tag", "proxy")
-                put("server", profile.address)
-                put("server_port", profile.port)
+                put("system", false)
+                putJsonArray("address") { add(JsonPrimitive("172.16.0.2/32")) }
                 put("private_key", profile.secret)
-                put("peer_public_key", profile.realityPublicKey)
-                putJsonArray("local_address") { add(JsonPrimitive("172.16.0.2/32")) }
+                putJsonArray("peers") {
+                    add(
+                        buildJsonObject {
+                            put("address", profile.address)
+                            put("port", profile.port)
+                            put("public_key", profile.realityPublicKey)
+                            putJsonArray("allowed_ips") {
+                                add(JsonPrimitive("0.0.0.0/0"))
+                                add(JsonPrimitive("::/0"))
+                            }
+                        },
+                    )
+                }
             }
         }
-        return assembleSingBoxJson(outbound, appSettings, socksPort, exposeLocalHttpProxy)
+        return assembleSingBoxJson(
+            outbound = outbound,
+            appSettings = appSettings,
+            socksPort = socksPort,
+            exposeLocalHttpProxy = exposeLocalHttpProxy,
+            isEndpoint = profile.protocol == ProxyProtocol.WIREGUARD,
+        )
     }
 
     private fun assembleSingBoxJson(
@@ -724,6 +742,7 @@ object ConfigBuilders {
         appSettings: AppSettings,
         socksPort: Int,
         exposeLocalHttpProxy: Boolean = false,
+        isEndpoint: Boolean = false,
     ): String {
         val rules = buildSingBoxRouteRules(appSettings)
         val root = buildJsonObject {
@@ -748,13 +767,22 @@ object ConfigBuilders {
                     )
                 }
             }
+            if (isEndpoint) {
+                putJsonArray("endpoints") {
+                    add(outbound)
+                }
+            }
             putJsonArray("outbounds") {
-                add(outbound)
+                if (!isEndpoint) {
+                    add(outbound)
+                }
                 add(buildJsonObject { put("type", "direct"); put("tag", "direct") })
             }
-            if (rules.isNotEmpty()) {
+            if (rules.isNotEmpty() || isEndpoint) {
                 putJsonObject("route") {
-                    put("rules", JsonArray(rules))
+                    if (rules.isNotEmpty()) {
+                        put("rules", JsonArray(rules))
+                    }
                     put("final", "proxy")
                 }
             }

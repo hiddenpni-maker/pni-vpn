@@ -348,65 +348,78 @@ class HomeViewModel @Inject constructor(
 
     fun applyOneTapPreset(preset: OneTapPreset) {
         viewModelScope.launch {
-            preferencesRepo.updateAppSettings { current ->
-                when (preset) {
-                    OneTapPreset.WARP_FAST_MASQUE_H2 -> current.copy(
-                        activePreset = preset,
-                        exitNode = ExitNode.DEFAULT,
-                    )
-                    OneTapPreset.WARP_TO_PSIPHON, OneTapPreset.PSIPHON_AKAMAI_CDN -> current.copy(
-                        activePreset = preset,
-                        exitNode = ExitNode.PSIPHON,
-                    )
-                    OneTapPreset.WARP_TO_TOR -> current.copy(
-                        activePreset = preset,
-                        exitNode = ExitNode.TOR,
-                    )
-                    else -> current.copy(activePreset = preset, exitNode = ExitNode.DEFAULT)
-                }
-            }
-            preferencesRepo.updateAetherSettings { current ->
-                when (preset) {
-                    OneTapPreset.WARP_FAST_MASQUE_H2 -> current.copy(
-                        protocol = AetherProtocol.MASQUE,
-                        masqueTransport = MasqueTransport.HTTP2,
-                        fragmentEnabled = false,
-                        psiphonEnabled = false,
-                        torEnabled = false,
-                    )
-                    OneTapPreset.WARP_TO_PSIPHON -> current.copy(
-                        protocol = AetherProtocol.MASQUE,
-                        masqueTransport = MasqueTransport.HTTP2,
-                        psiphonEnabled = true,
-                        psiphonMode = if (current.psiphonMode.isStandalone) PsiphonChainMode.WARP_TO_PSIPHON else current.psiphonMode,
-                        torEnabled = false,
-                    )
-                    OneTapPreset.PSIPHON_AKAMAI_CDN -> current.copy(
-                        protocol = AetherProtocol.MASQUE,
-                        masqueTransport = MasqueTransport.HTTP2,
-                        psiphonEnabled = true,
-                        psiphonMode = PsiphonChainMode.STANDALONE_CDN,
-                        psiphonCdnSets = current.psiphonCdnSets,
-                        torEnabled = false,
-                    )
-                    OneTapPreset.WG_OVER_MASQUE -> current.copy(
-                        protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
-                        psiphonEnabled = false,
-                        torEnabled = false,
-                    )
-                    OneTapPreset.MASQUE_IN_MASQUE -> current.copy(
-                        protocol = AetherProtocol.MASQUE_IN_MASQUE,
-                        psiphonEnabled = false,
-                        torEnabled = false,
-                    )
-                    OneTapPreset.WARP_TO_TOR -> current.copy(
-                        protocol = AetherProtocol.MASQUE,
-                        psiphonEnabled = false,
-                        torEnabled = true,
-                    )
-                }
+            applyOneTapPresetSuspend(preset)
+        }
+    }
+
+    private suspend fun applyOneTapPresetSuspend(preset: OneTapPreset) {
+        preferencesRepo.updateAppSettings { current ->
+            when (preset) {
+                OneTapPreset.WARP_FAST_MASQUE_H2 -> current.copy(
+                    activePreset = preset,
+                    exitNode = ExitNode.DEFAULT,
+                )
+                OneTapPreset.WARP_TO_PSIPHON, OneTapPreset.PSIPHON_AKAMAI_CDN -> current.copy(
+                    activePreset = preset,
+                    exitNode = ExitNode.PSIPHON,
+                )
+                OneTapPreset.WARP_TO_TOR -> current.copy(
+                    activePreset = preset,
+                    exitNode = ExitNode.TOR,
+                )
+                else -> current.copy(activePreset = preset, exitNode = ExitNode.DEFAULT)
             }
         }
+        preferencesRepo.updateAetherSettings { current ->
+            when (preset) {
+                OneTapPreset.WARP_FAST_MASQUE_H2 -> current.copy(
+                    protocol = AetherProtocol.MASQUE,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    fragmentEnabled = false,
+                    psiphonEnabled = false,
+                    torEnabled = false,
+                )
+                OneTapPreset.WARP_TO_PSIPHON -> current.copy(
+                    protocol = AetherProtocol.MASQUE,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    psiphonEnabled = true,
+                    psiphonMode = if (current.psiphonMode.isStandalone) PsiphonChainMode.WARP_TO_PSIPHON else current.psiphonMode,
+                    torEnabled = false,
+                )
+                OneTapPreset.PSIPHON_AKAMAI_CDN -> current.copy(
+                    protocol = AetherProtocol.MASQUE,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    psiphonEnabled = true,
+                    psiphonMode = PsiphonChainMode.STANDALONE_CDN,
+                    psiphonCdnSets = current.psiphonCdnSets,
+                    torEnabled = false,
+                )
+                OneTapPreset.WG_OVER_MASQUE -> current.copy(
+                    protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
+                    psiphonEnabled = false,
+                    torEnabled = false,
+                )
+                OneTapPreset.MASQUE_IN_MASQUE -> current.copy(
+                    protocol = AetherProtocol.MASQUE_IN_MASQUE,
+                    psiphonEnabled = false,
+                    torEnabled = false,
+                )
+                OneTapPreset.WARP_TO_TOR -> current.copy(
+                    protocol = AetherProtocol.MASQUE,
+                    psiphonEnabled = false,
+                    torEnabled = true,
+                )
+            }
+        }
+    }
+
+    private suspend fun restartAetherConnection() {
+        val st = vpnController.tunnelState.value
+        if (st is TunnelState.Connected || st is TunnelState.Connecting) {
+            vpnController.disconnect()
+            kotlinx.coroutines.delay(350L)
+        }
+        vpnController.startConnection(ActiveSectionEngine.AETHER)
     }
 
     fun applyRecoveryAction(
@@ -425,24 +438,32 @@ class HomeViewModel @Inject constructor(
                             scanForEndpoint = true,
                         )
                     }
-                    vpnController.startConnection(ActiveSectionEngine.AETHER)
+                    restartAetherConnection()
                 }
             }
             RecoveryAction.ENABLE_FRAGMENT -> {
-                updateAether { it.copy(fragmentEnabled = true) }
-                toggleAetherConnection()
+                viewModelScope.launch {
+                    preferencesRepo.updateAetherSettings { it.copy(fragmentEnabled = true) }
+                    restartAetherConnection()
+                }
             }
             RecoveryAction.SWITCH_AKAMAI_CDN -> {
-                applyOneTapPreset(OneTapPreset.PSIPHON_AKAMAI_CDN)
-                toggleAetherConnection()
+                viewModelScope.launch {
+                    applyOneTapPresetSuspend(OneTapPreset.PSIPHON_AKAMAI_CDN)
+                    restartAetherConnection()
+                }
             }
             RecoveryAction.SWITCH_DIRECT_WARP -> {
-                applyOneTapPreset(OneTapPreset.WARP_FAST_MASQUE_H2)
-                toggleAetherConnection()
+                viewModelScope.launch {
+                    applyOneTapPresetSuspend(OneTapPreset.WARP_FAST_MASQUE_H2)
+                    restartAetherConnection()
+                }
             }
             RecoveryAction.SWITCH_WARP_PSIPHON -> {
-                applyOneTapPreset(OneTapPreset.WARP_TO_PSIPHON)
-                toggleAetherConnection()
+                viewModelScope.launch {
+                    applyOneTapPresetSuspend(OneTapPreset.WARP_TO_PSIPHON)
+                    restartAetherConnection()
+                }
             }
             RecoveryAction.OPEN_CLOUDFLARE_SCANNER -> onNavigateScanner()
             RecoveryAction.TRY_DNS_TUNNEL -> onNavigateDns()

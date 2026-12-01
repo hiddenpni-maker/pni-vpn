@@ -42,6 +42,12 @@
                 <data android:scheme="trojan" />
                 <data android:scheme="ss" />
                 <data android:scheme="hy2" />
+                <data android:scheme="hysteria2" />
+                <data android:scheme="tuic" />
+                <data android:scheme="anytls" />
+                <data android:scheme="wg" />
+                <data android:scheme="wireguard" />
+                <data android:scheme="sub" />
                 <data android:scheme="pnifox" />
             </intent-filter>
         </activity>

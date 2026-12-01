@@ -93,6 +93,21 @@ data class DnsResolverPreset(
 )
 
 @Serializable
+data class TelegramProxyEntry(
+    val id: String,
+    val label: String = "",
+    val server: String,
+    val port: Int,
+    val secret: String,
+    val isFakeTls: Boolean = false,
+    val domainSni: String = "",
+    val lastPingMs: Int? = null,
+    val isReachable: Boolean? = null,
+    val diagnosisEn: String = "",
+    val diagnosisFa: String = "",
+)
+
+@Serializable
 data class DnsTunnelSettings(
     val engineType: DnsEngineType = DnsEngineType.AUTO_TUNNEL,
     val mode: DnsTunnelMode = DnsTunnelMode.UDP,
@@ -108,6 +123,7 @@ data class DnsTunnelSettings(
     val sshPassword: String = "",
     val vlessUri: String = "",
     val probeDomain: String = "google.com",
+    val telegramProxies: List<TelegramProxyEntry> = emptyList(),
 )
 
 @Serializable
@@ -214,12 +230,13 @@ enum class ThemeModePref(val labelEn: String, val labelFa: String) {
 
 @Serializable
 enum class AccentColorPref(val colorHex: Long, val labelEn: String, val labelFa: String) {
-    FOX_ORANGE(0xFFF97316, "Fox Orange", "نارنجی روباهی"),
-    CRIMSON_MAKIMA(0xFFDC2626, "Makima Crimson", "قرمز ماکیما"),
+    SPATIAL_BLUE(0xFF278CFF, "Spatial Blue", "آبی فضایی"),
+    TEAL(0xFF32D5EE, "Electric Cyan", "فیروزه‌ای نئون"),
+    EMERALD(0xFF35C98A, "Emerald", "سبز زمردی"),
     COBALT(0xFF3B82F6, "Cobalt", "آبی کبالت"),
-    EMERALD(0xFF10B981, "Emerald", "سبز زمردی"),
-    TEAL(0xFF14B8A6, "Teal", "فیروزه‌ای"),
     VIOLET(0xFF8B5CF6, "Violet", "بنفش"),
+    CRIMSON_MAKIMA(0xFFF06B76, "Coral Red", "سرخابی"),
+    FOX_ORANGE(0xFFF4B65B, "Amber Gold", "کهربایی"),
 }
 
 @Serializable
@@ -233,7 +250,7 @@ data class AppSettings(
     val activePreset: OneTapPreset = OneTapPreset.WARP_TO_PSIPHON,
     val activeProfileId: String? = null,
     val themeMode: ThemeModePref = ThemeModePref.DARK,
-    val accentColor: AccentColorPref = AccentColorPref.FOX_ORANGE,
+    val accentColor: AccentColorPref = AccentColorPref.SPATIAL_BLUE,
     val chainProxies: Boolean = false,
     val localDns: String = "1.1.1.1",
     val antiSanctionDns: String = "178.22.122.100",

@@ -22,6 +22,8 @@ import ir.pnifox.core.model.TlsFingerprint
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
 import ir.pnifox.core.network.AppUpdateChecker
+import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.core.network.PnifoxBackupBundle
 import ir.pnifox.core.network.WarpKeyClient
 import ir.pnifox.core.vpn.AetherArgBuilder
 import ir.pnifox.core.vpn.LanNetworkHelper
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -52,6 +55,8 @@ data class SettingsUiState(
     val currentVersionName: String = "2.0.0",
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
     val detectedLanIps: List<String> = emptyList(),
+    val backupProfileCount: Int = 0,
+    val backupSubscriptionCount: Int = 0,
 )
 
 @HiltViewModel
@@ -76,7 +81,14 @@ class SettingsViewModel @Inject constructor(
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.0.0"
     }.getOrDefault("2.0.0")
 
-    private val extraUiFlow = combine(updateStateFlow, detectedLanIpsFlow) { u, ips -> u to ips }
+    private val extraUiFlow = combine(
+        updateStateFlow,
+        detectedLanIpsFlow,
+        dataRepo.observeProfiles(),
+        dataRepo.observeSubscriptions(),
+    ) { u, ips, profs, subs ->
+        Triple(u, ips, profs.size to subs.size)
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         vpnController.tunnelState,
@@ -98,7 +110,7 @@ class SettingsViewModel @Inject constructor(
         val fetching = values[5] as Boolean
         val banner = values[6] as String?
         @Suppress("UNCHECKED_CAST")
-        val extra = values[7] as Pair<UpdateCheckState, List<String>>
+        val extra = values[7] as Triple<UpdateCheckState, List<String>, Pair<Int, Int>>
 
         val psiphonDatPath = File(context.filesDir, "aether/psiphon_servers.dat").absolutePath
         SettingsUiState(
@@ -113,6 +125,8 @@ class SettingsViewModel @Inject constructor(
             currentVersionName = appVersion,
             updateState = extra.first,
             detectedLanIps = extra.second,
+            backupProfileCount = extra.third.first,
+            backupSubscriptionCount = extra.third.second,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -209,7 +223,10 @@ class SettingsViewModel @Inject constructor(
         if (updateStateFlow.value is UpdateCheckState.Checking) return
         viewModelScope.launch {
             updateStateFlow.value = UpdateCheckState.Checking
-            val res = updateChecker.checkLatestRelease(appVersion)
+            val res = updateChecker.checkLatestRelease(
+                currentVersionName = appVersion,
+                supportedAbis = android.os.Build.SUPPORTED_ABIS.toList(),
+            )
             updateStateFlow.value = res
             when (res) {
                 is UpdateCheckState.UpdateAvailable -> {
@@ -231,8 +248,73 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun exportLogs(): String = logRingBuffer.exportPlainText()
+
+    fun buildDiagnosticReport(): String {
+        val ui = uiState.value
+        val abis = runCatching { android.os.Build.SUPPORTED_ABIS.joinToString(", ") }.getOrDefault("-")
+        val logLines = ui.logs.map { "[${it.timestamp}] ${it.level.name}/${it.tag}: ${it.message}" }
+        return ir.pnifox.core.vpn.DiagnosticReportBuilder.build(
+            platform = "Android API ${android.os.Build.VERSION.SDK_INT} (${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL})",
+            appVersion = appVersion,
+            tunnelState = ui.tunnelState,
+            appSettings = ui.appSettings,
+            binaryStatuses = ui.binaries.map { it.binary.fileName to it.isAvailable },
+            recentLogs = logLines,
+            extraFields = mapOf("Supported ABIs" to abis),
+        )
+    }
+
     fun clearLogs() = logRingBuffer.clear()
     fun dismissBanner() {
         statusBanner.value = null
+    }
+
+    suspend fun createBackupBundle(): PnifoxBackupBundle {
+        val profiles = dataRepo.observeProfiles().first()
+        val subs = dataRepo.observeSubscriptions().first()
+        val app = uiState.value.appSettings
+        return PnifoxBackupBundle(
+            profiles = profiles,
+            subscriptions = subs,
+            customDirectRules = app.customDirectRules,
+            customBlockRules = app.customBlockRules,
+            localDns = app.localDns,
+            antiSanctionDns = app.antiSanctionDns,
+            bypassIranEnabled = app.bypassIranEnabled,
+            bypassPrivateLanEnabled = app.bypassPrivateLanEnabled,
+            blockAdsEnabled = app.blockAdsEnabled,
+        )
+    }
+
+    suspend fun exportBackupJson(): String = ConfigBackupCodec.exportJson(createBackupBundle())
+
+    suspend fun exportBackupQrToken(): String = ConfigBackupCodec.exportShareToken(createBackupBundle())
+
+    fun importBackup(rawText: String) {
+        viewModelScope.launch {
+            ConfigBackupCodec.parseBackup(rawText).onSuccess { bundle ->
+                if (bundle.profiles.isNotEmpty()) {
+                    dataRepo.saveProfiles(bundle.profiles)
+                }
+                bundle.subscriptions.forEach { dataRepo.saveSubscription(it) }
+                preferencesRepo.updateAppSettings { cur ->
+                    cur.copy(
+                        activeProfileId = cur.activeProfileId ?: bundle.profiles.firstOrNull()?.id,
+                        customDirectRules = bundle.customDirectRules.ifBlank { cur.customDirectRules },
+                        customBlockRules = bundle.customBlockRules.ifBlank { cur.customBlockRules },
+                        localDns = bundle.localDns.ifBlank { cur.localDns },
+                        antiSanctionDns = bundle.antiSanctionDns.ifBlank { cur.antiSanctionDns },
+                        bypassIranEnabled = bundle.bypassIranEnabled,
+                        bypassPrivateLanEnabled = bundle.bypassPrivateLanEnabled,
+                        blockAdsEnabled = bundle.blockAdsEnabled,
+                    )
+                }
+                val msg = "بکاپ بازیابی شد: ${bundle.profiles.size} سرور و ${bundle.subscriptions.size} اشتراک."
+                logRingBuffer.append("Backup", LogLevel.INFO, msg)
+                statusBanner.value = msg
+            }.onFailure { err ->
+                statusBanner.value = "خطا در بازیابی بکاپ: ${err.message ?: "داده نامعتبر"}"
+            }
+        }
     }
 }

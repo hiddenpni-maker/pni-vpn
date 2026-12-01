@@ -1,6 +1,8 @@
 package ir.pnifox.feature.dns
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -22,13 +24,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,6 +80,7 @@ import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsInnerProtocol
 import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
 import ir.pnifox.core.ui.LiveActivityLogPanel
@@ -74,11 +89,16 @@ import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
 import ir.pnifox.core.ui.PnifoxSectionLabel
+import ir.pnifox.core.ui.PnifoxSwitchRow
+import ir.pnifox.core.ui.QrCodeMatrixCanvas
 import ir.pnifox.core.ui.ResponsiveScreenContainer
 import ir.pnifox.core.ui.RulesetsBottomSheet
 import ir.pnifox.core.ui.TunnelTelemetryRow
 import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
+import ir.pnifox.core.vpn.BlackoutDiagnosisLevel
+import ir.pnifox.core.vpn.DnsLeakStatus
+import ir.pnifox.core.vpn.TelegramProxyToolkit
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,11 +109,27 @@ fun DnsRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var showServerPicker by remember { mutableStateOf(false) }
     var showFreqDialog by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
     var showDnsGuideDialog by remember { mutableStateOf(false) }
+    var expandRescueGuide by remember { mutableStateOf(true) }
+    var expandTelegramRescue by remember { mutableStateOf(true) }
+    var expandHotspotShare by remember { mutableStateOf(false) }
+    var slipnetPasteInput by remember { mutableStateOf("") }
+    var tgProxyPasteInput by remember { mutableStateOf("") }
+    var showLanQrDialog by remember { mutableStateOf(false) }
+
+    val openTelegramDeepLink: (String) -> Unit = { uri ->
+        val launched = runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+        }.isSuccess
+        if (!launched) {
+            clipboard.setText(AnnotatedString(uri))
+        }
+    }
 
     val selectedPreset = state.presets.firstOrNull { it.id == state.settings.selectedPresetId }
 
@@ -198,16 +234,16 @@ fun DnsRoute(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = heroTitle,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${state.settings.mode.label} • ${state.settings.resolverAddress}",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -425,39 +461,184 @@ fun DnsRoute(
                 }
             }
 
-            // Zero-ICMP Port-53 End-to-End Resolver Scanner (rejects 10.10.34.34-36 sinkholes)
+            // 1. Step-by-Step Blackout & Telegram Rescue Assistant
+            item {
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandRescueGuide = !expandRescueGuide },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.Info, null, tint = Color(0xFFF97316), modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("Step-by-Step Blackout Rescue Guide", "راهنمای قدم‌به‌قدم نجات در قطعی و نت ملی"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                            )
+                            Text(
+                                text = tr("Where to get links, how to test your line, and what each status means", "از کجا لینک بگیرم، چطور نت را تست کنم و معنی هر وضعیت چیه؟"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                        Icon(if (expandRescueGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                    }
+                    AnimatedVisibility(visible = expandRescueGuide) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFF0EA5E9).copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "Step 1 — Check your network first:\nTap 'Scan Port-53 Leak' below. The app tests Iranian ISP & global DNS servers and tells you honestly whether Port-53 external leak is open (ready for DNSTT/Slipnet), domestic-only, or completely cut.",
+                                        "قدم ۱ — اول وضعیت نتت را بفهم:\nپایین دکمه «اسکن نشتی پورت ۵۳» را بزن. برنامه در چند ثانیه رِزالورهای مخابرات، شاتل، رادار، الکترو و جهانی را تست می‌کند و صریح می‌گوید پورت ۵۳ باز است یا کل خروج قطع شده.",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFF97316).copy(alpha = 0.11f),
+                                border = BorderStroke(1.dp, Color(0xFFF97316).copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "Step 2 — Where do links/configs come from?\n• Normal/filtered net: No link needed! Use 'Unblock' tab or 'Auto Tunnel' above.\n• Port-53 Leak Open (blackout): Get a slipnet:// link or DNSTT credentials (Nameserver + PubKey) from your own VPS with NS record or panels like OpenTunnel, paste below, then tap Connect.\n• Total UDP/53 Cut: Get a Telegram tg://proxy link with 'ee...' secret hosted on an inside-Iran whitelisted relay IP and test it below.",
+                                        "قدم ۲ — لینک یا کانفیگ را از کجا بیاورم؟\n• نت عادی یا اختلال معمولی: نیازی به هیچ لینکی نداری؛ از تب «رفع فیلتر» یا «اتصال خودکار» بالا وصل شو.\n• وقتی اسکن نشتی پورت ۵۳ باز بود: لینک آماده slipnet:// یا dnstt:// (یا دامنه NS + کلید عمومی سرور شخصی / پنل‌هایی مثل OpenTunnel) را از منبع مطمئن بگیر، پایین Paste کن و وصل شو.\n• وقتی پورت ۵۳ هم کامل قطع است: لینک پروکسی تلگرام با سکرت ee (ترجیحاً روی IP واسط داخل ایران با اینترنت وایت‌لیست) را پایین Paste کن و تست FakeTLS بگیر تا مطمئن شوی واقعی است.",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF10B981).copy(alpha = 0.11f),
+                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "Step 3 — Connect Telegram & share with family:\nWhenever ANY tunnel connects, tap 'Set Direct in Telegram (tg://socks)' below. To share with family phones on Hotspot/Wi-Fi, enable 'Allow LAN' and let them scan the QR code.",
+                                        "قدم ۳ — اتصال فوری تلگرام و هات‌اسپات خانواده:\nهر وقت هر تونلی متصل شد، پایین دکمه «ست مستقیم روی تلگرام (tg://socks)» را بزن. برای بقیه گوشی‌های خانه هم سوییچ «اشتراک هات‌اسپات» را روشن کن تا کد QR را اسکن کنند.",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Quick slipnet:// / dnstt:// Link Importer
+            item {
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    PnifoxSectionLabel(title = tr("Import slipnet:// or dnstt:// Config", "ورود سریع لینک slipnet:// یا dnstt://"))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = tr(
+                            "Automatically extracts Nameserver, Public Key, DNS Resolver and SSH fields for DNSTT blackout tunnels.",
+                            "مشخصات دامنه NS، کلید عمومی و رِزالور را خودکار از لینک استخراج و روی DNSTT تنظیم می‌کند.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = slipnetPasteInput,
+                        onValueChange = { slipnetPasteInput = it },
+                        label = { Text(tr("Paste slipnet:// or dnstt:// link", "جای‌گذاری لینک slipnet:// یا dnstt://")) },
+                        minLines = 1,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val clip = clipboard.getText()?.text.orEmpty()
+                                if (clip.isNotBlank()) {
+                                    slipnetPasteInput = clip
+                                    viewModel.importSlipnetLink(clip, isFa)
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Paste & Apply", "پیست از کلیپ‌بورد"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Button(
+                            onClick = { viewModel.importSlipnetLink(slipnetPasteInput, isFa) },
+                            enabled = slipnetPasteInput.isNotBlank(),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(tr("Apply Link", "اعمال لینک"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    state.slipnetImportFeedback?.let { fb ->
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(fb, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                }
+            }
+
+            // 3. Zero-ICMP Port-53 Blackout Leak & Resolver Scanner + Plain-Language Diagnosis
             item {
                 var customScanCsv by remember { mutableStateOf("") }
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             PnifoxSectionLabel(
-                                title = tr("Zero-ICMP Port-53 E2E Scanner", "اسکنر واقعی پورت ۵۳ (بدون پینگ ICMP)"),
+                                title = tr("Port-53 Blackout Leak Scanner", "اسکنر نشتی پورت ۵۳ (مخابرات، شاتل و جهانی)"),
                             )
                             Text(
                                 text = tr(
-                                    "Detects 10.10.34.x ISP DNS poisoning and ranks fastest healthy UDP/53 resolvers.",
-                                    "سرورهای مسموم (10.10.34.x) را شناسایی کرده و سالم‌ترین DNSهای پورت ۵۳ را پیدا می‌کند.",
+                                    "Probes domestic ISP & global DNS over UDP/53, rejects 10.10.34.x poisoning, and checks real NS leak.",
+                                    "DNSهای مخابرات، شاتل، رادار، شکن و جهانی را با تست نشتی خارجی روی پورت ۵۳ می‌سنجد.",
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Button(
-                            onClick = { viewModel.runE2eDnsScan(customScanCsv) },
+                            onClick = { viewModel.runE2eDnsScan(customScanCsv, blackoutLeakCheck = true) },
                             enabled = !state.isScanningE2e,
                             shape = RoundedCornerShape(10.dp),
                         ) {
                             if (state.isScanningE2e) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(4.dp))
-                            Text(if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Scan Clean DNS", "اسکن DNS"))
+                            Text(if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Scan Leak", "اسکن نشتی"), maxLines = 1)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = customScanCsv,
                         onValueChange = { customScanCsv = it },
-                        label = { Text(tr("Extra Custom IPs (comma-separated, optional)", "آی‌پی‌های دلخواه اضافه (با کاما)")) },
+                        label = { Text(tr("Extra Custom IPs (comma-separated, optional)", "آی‌پی رِزالور دلخواه اضافه (با کاما)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -465,13 +646,49 @@ fun DnsRoute(
                         Spacer(Modifier.height(6.dp))
                         Text(state.e2eScanProgress, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
+                    state.blackoutDiagnosis?.let { diag ->
+                        val diagColor = when (diag.level) {
+                            BlackoutDiagnosisLevel.READY_LEAK_OPEN -> Color(0xFF10B981)
+                            BlackoutDiagnosisLevel.LIMITED_RETRY_OR_RELAY -> Color(0xFFF59E0B)
+                            BlackoutDiagnosisLevel.BLOCKED_NEED_RELAY -> Color(0xFFEF4444)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = diagColor.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, diagColor.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = if (isFa) diag.titleFa else diag.titleEn,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = diagColor,
+                                )
+                                Text(
+                                    text = if (isFa) diag.detailFa else diag.detailEn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                diag.bestLeakIp?.let { bestIp ->
+                                    Button(
+                                        onClick = { viewModel.applyScannedDnsIp(bestIp) },
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(tr("Apply Best DNS ($bestIp)", "اعمال بهترین DNS ($bestIp)"), maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (state.e2eResults.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             state.e2eResults.forEach { res ->
                                 val statusColor = when {
-                                    res.isPoisoned -> Color(0xFFEF4444)
-                                    res.isReachable -> Color(0xFF10B981)
+                                    res.isPoisoned || res.leakStatus == DnsLeakStatus.TIMEOUT -> Color(0xFFEF4444)
+                                    res.nsLeakVerified -> Color(0xFF10B981)
+                                    res.isReachable -> Color(0xFFF59E0B)
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                                 Surface(
@@ -489,6 +706,7 @@ fun DnsRoute(
                                                 text = if (isFa) res.statusNoteFa else res.statusNoteEn,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = statusColor,
+                                                maxLines = 2,
                                             )
                                         }
                                         if (res.isReachable) {
@@ -506,6 +724,244 @@ fun DnsRoute(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // 4. Telegram Rescue (1-Tap tg://socks + MTProto ee FakeTLS Checker)
+            item {
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandTelegramRescue = !expandTelegramRescue },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("Telegram Rescue (tg://socks & ee Proxy Tester)", "نجات تلگرام (اتصال tg://socks + تستر پروکسی ee)"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                            )
+                            Text(
+                                text = tr("Connect Telegram straight to active SOCKS5 tunnel, or verify ee FakeTLS proxies", "اتصال مستقیم تلگرام به تونل فعلی، یا تست واقعی پروکسی‌های ee وایت‌لیست"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                        Icon(if (expandTelegramRescue) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                    }
+                    AnimatedVisibility(visible = expandTelegramRescue) {
+                        val localSocksUri = TelegramProxyToolkit.buildTgSocksUri("127.0.0.1", 10820)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { openTelegramDeepLink(localSocksUri) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Open tg://socks", "ست مستقیم روی تلگرام"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = { clipboard.setText(AnnotatedString(localSocksUri)) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Copy", "کپی"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Text(
+                                text = tr(
+                                    "First tap Connect on ANY tab (Unblock, MHR or DNSTT), then tap 'Open tg://socks' above to route Telegram even if full-device VPN is slow.",
+                                    "نکته: ابتدا در هر کدام از تب‌ها (رفع فیلتر، MHR یا همین تب DNS) متصل شوید و بعد دکمه «ست مستقیم روی تلگرام» را بزنید تا فقط خود تلگرام با لینک tg://socks روی پورت 10820 باز شود.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = tgProxyPasteInput,
+                                onValueChange = { tgProxyPasteInput = it },
+                                label = { Text(tr("Paste tg://proxy?... or t.me/proxy?... (supports multiple links)", "جای‌گذاری لینک یا لیست پروکسی تلگرام (tg://proxy با سکرت ee)")) },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        viewModel.importTelegramProxies(tgProxyPasteInput, probeImmediately = true)
+                                        tgProxyPasteInput = ""
+                                    },
+                                    enabled = tgProxyPasteInput.isNotBlank() && !state.isProbingTelegramProxies,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(tr("Add & Test FakeTLS", "افزودن و تست واقعی"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = viewModel::probeAllTelegramProxies,
+                                    enabled = state.settings.telegramProxies.isNotEmpty() && !state.isProbingTelegramProxies,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    if (state.isProbingTelegramProxies) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Re-test", "تست مجدد"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            state.settings.telegramProxies.forEach { proxy ->
+                                val pColor = when (proxy.isReachable) {
+                                    true -> Color(0xFF10B981)
+                                    false -> Color(0xFFEF4444)
+                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${proxy.server}:${proxy.port}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                )
+                                                if (proxy.domainSni.isNotBlank()) {
+                                                    Text(
+                                                        text = "ee FakeTLS • SNI: ${proxy.domainSni}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF38BDF8),
+                                                    )
+                                                }
+                                            }
+                                            proxy.lastPingMs?.let { ms ->
+                                                PnifoxBadgePill(
+                                                    text = if (ms > 0) "${ms}ms" else tr("Dead", "قطع"),
+                                                    containerColor = pColor.copy(alpha = 0.16f),
+                                                    contentColor = pColor,
+                                                )
+                                            }
+                                        }
+                                        if (proxy.diagnosisFa.isNotBlank() || proxy.diagnosisEn.isNotBlank()) {
+                                            Text(
+                                                text = if (isFa) proxy.diagnosisFa else proxy.diagnosisEn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = pColor,
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Button(
+                                                onClick = { openTelegramDeepLink(TelegramProxyToolkit.buildTgProxyUri(proxy)) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(tr("Open in Telegram", "اتصال در تلگرام"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            IconButton(onClick = { viewModel.deleteTelegramProxy(proxy.id) }) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete proxy")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Family Hotspot / LAN Sharing Card (Allow LAN 0.0.0.0 + QR)
+            item {
+                val lanIp = state.lanIps.firstOrNull().orEmpty()
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandHotspotShare = !expandHotspotShare },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.WifiTethering, null, tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("Family Hotspot Share (Allow LAN)", "اشتراک هات‌اسپات خانواده (Allow LAN)"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                            )
+                            Text(
+                                text = if (state.appSettings.allowLan) {
+                                    tr("Listening on 0.0.0.0 (${lanIp.ifBlank { "Turn on Hotspot" }})", "روشن (0.0.0.0) • آی‌پی شما: ${lanIp.ifBlank { "هات‌اسپات را روشن کنید" }}")
+                                } else {
+                                    tr("Share this device's tunnel with family phones over Wi-Fi / Hotspot", "اینترنت همین گوشی را با هات‌اسپات به گوشی‌های دیگر خانواده بدهید")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.appSettings.allowLan) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                        Icon(if (expandHotspotShare) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                    }
+                    AnimatedVisibility(visible = expandHotspotShare) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PnifoxSwitchRow(
+                                title = tr("Allow LAN / Hotspot (Bind 0.0.0.0)", "باز کردن پورت روی هات‌اسپات (0.0.0.0)"),
+                                checked = state.appSettings.allowLan,
+                                onCheckedChange = viewModel::setAllowLan,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(onClick = viewModel::refreshLanIps, shape = RoundedCornerShape(10.dp)) {
+                                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Refresh IP", "بروزرسانی IP"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (lanIp.isNotBlank()) {
+                                    val shareTg = TelegramProxyToolkit.buildTgSocksUri(lanIp, 10820)
+                                    Button(
+                                        onClick = { showLanQrDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(tr("Show QR & tg://socks", "نمایش QR تلگرام"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { clipboard.setText(AnnotatedString(shareTg)) },
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                            Text(
+                                text = if (lanIp.isNotBlank()) {
+                                    tr(
+                                        "On family phone connected to your Hotspot: set Wi-Fi Proxy -> Manual -> $lanIp : ${state.appSettings.httpProxyPort}, OR scan the Telegram tg://socks QR ($lanIp:10820). After toggling Allow LAN, reconnect once.",
+                                        "روی گوشی خانواده (متصل به هات‌اسپات شما): یا در تنظیمات وای‌فای گوشی دوم Proxy Manual با آدرس $lanIp پورت ${state.appSettings.httpProxyPort} بزنید، یا QR لینک tg://socks را برای تلگرام اسکن کنید. پس از روشن کردن Allow LAN، یک‌بار قطع و وصل کنید.",
+                                    )
+                                } else {
+                                    tr("Turn on mobile Hotspot or connect to Wi-Fi, then tap 'Refresh IP'.", "ابتدا هات‌اسپات گوشی را روشن کنید یا به وای‌فای وصل شوید، سپس «بروزرسانی IP» را بزنید.")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -672,8 +1128,8 @@ fun DnsRoute(
                             ) {
                                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(if (isFa) preset.titleFa else preset.titleEn, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${if (isFa) preset.ispHintFa else preset.ispHintEn} • ${preset.address}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (isFa) preset.titleFa else preset.titleEn, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("${if (isFa) preset.ispHintFa else preset.ispHintEn} • ${preset.address}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                     PnifoxBadgePill(text = preset.badge)
                                 }
@@ -713,6 +1169,45 @@ fun DnsRoute(
             },
             confirmButton = { Button(onClick = { viewModel.setTunnelFrequency(freq); showFreqDialog = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { showFreqDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showLanQrDialog) {
+        val lanIp = state.lanIps.firstOrNull().orEmpty()
+        val tgUri = TelegramProxyToolkit.buildTgSocksUri(lanIp.ifBlank { "192.168.43.1" }, 10820)
+        val qrMatrix = remember(tgUri) { runCatching { ConfigBackupCodec.generateQrMatrix(tgUri, 220) }.getOrNull() }
+        AlertDialog(
+            onDismissRequest = { showLanQrDialog = false },
+            title = { Text(tr("Telegram Hotspot QR (tg://socks)", "کد QR تلگرام برای گوشی خانواده"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (qrMatrix != null) {
+                        QrCodeMatrixCanvas(matrix = qrMatrix, size = 200.dp)
+                    }
+                    Text(
+                        text = tgUri,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = tr(
+                            "Scan with another phone's camera (while connected to your Hotspot) or paste this link in Telegram.",
+                            "گوشی دوم را به هات‌اسپات وصل کنید و این QR را اسکن کنید یا لینک زیر را داخل تلگرام گوشی دوم بفرستید و لمس کنید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { clipboard.setText(AnnotatedString(tgUri)); showLanQrDialog = false }) {
+                    Text(tr("Copy Link", "کپی لینک"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLanQrDialog = false }) {
+                    Text(tr("Close", "بستن"))
+                }
+            },
         )
     }
 }

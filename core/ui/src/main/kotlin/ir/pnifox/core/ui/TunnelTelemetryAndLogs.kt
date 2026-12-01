@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,13 +50,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.CountryFlagHelper
 import ir.pnifox.core.model.LogEntry
 import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.TunnelState
 
 /**
- * Equal-width live telemetry strip shared across AETHER, Custom Servers, and DNS sections:
- * Download speed/total, Upload speed/total, and clickable Real Delay Ping tile.
+ * Spatial 3-Metric Telemetry Dock shared across AETHER, Custom Servers, and DNS screens:
+ * - Download (Emerald #35C98A)
+ * - Upload (Cyan #32D5EE)
+ * - Clickable Real HTTP 204 Delay (Electric Blue #278CFF)
+ * Plus copyable Connected Exit IP & Network Changes strip.
  */
 @Composable
 fun TunnelTelemetryRow(
@@ -74,84 +79,92 @@ fun TunnelTelemetryRow(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TelemetryMetricTile(
-            title = tr("Download", "دانلود"),
-            value = formatSpeedBps(rxSpeedBps),
-            sub = formatBytes(sessionRxBytes),
-            icon = Icons.Rounded.ArrowDownward,
-            tint = Color(0xFF10B981),
-            modifier = Modifier.weight(1f),
-        )
-        TelemetryMetricTile(
-            title = tr("Upload", "آپلود"),
-            value = formatSpeedBps(txSpeedBps),
-            sub = formatBytes(sessionTxBytes),
-            icon = Icons.Rounded.ArrowUpward,
-            tint = Color(0xFFF97316),
-            modifier = Modifier.weight(1f),
-        )
-        val pingValue = when {
-            isTestingPing -> tr("Testing...", "تست...")
-            isConnectedForSection && pingMs != null && pingMs > 0 -> "$pingMs ms"
-            isConnectedForSection && pingMs != null && pingMs < 0 -> tr("Timeout", "تایم‌اوت")
-            isConnectedForSection -> tr("Tap to Test", "لمس برای تست")
-            pingMs != null && pingMs > 0 -> "$pingMs ms"
-            else -> "—"
-        }
-        val pingSub = if (isConnectedForSection) {
-            tr("HTTP Latency · Tap", "تأخیر HTTP · لمس")
-        } else {
-            modeLabel
-        }
-        TelemetryMetricTile(
-            title = tr("Latency", "تأخیر شبکه"),
-            value = pingValue,
-            sub = pingSub,
-            icon = Icons.Rounded.Speed,
-            tint = MaterialTheme.colorScheme.primary,
-            onClick = if (isConnectedForSection && !isTestingPing) onRetestPing else null,
-            modifier = Modifier.weight(1f),
-        )
-    }
-    if (isConnectedForSection && (exitIp.isNotBlank() || networkChangeSummary.isNotBlank())) {
-        PnifoxCard(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            contentPadding = 10.dp,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (exitIp.isNotBlank()) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = tr("Connected IP: ", "آی‌پی اتصال: "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = ir.pnifox.core.model.CountryFlagHelper.formatExitIpWithFlag(exitIp, exitLocation),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+            TelemetryMetricTile(
+                title = tr("Download", "دانلود"),
+                value = formatSpeedBps(rxSpeedBps),
+                sub = formatBytes(sessionRxBytes),
+                icon = Icons.Rounded.ArrowDownward,
+                tint = PnifoxSpatialTokens.Success,
+                modifier = Modifier.weight(1f),
+            )
+            TelemetryMetricTile(
+                title = tr("Upload", "آپلود"),
+                value = formatSpeedBps(txSpeedBps),
+                sub = formatBytes(sessionTxBytes),
+                icon = Icons.Rounded.ArrowUpward,
+                tint = PnifoxSpatialTokens.AccentCyan,
+                modifier = Modifier.weight(1f),
+            )
+            val pingValue = when {
+                isTestingPing -> tr("Testing...", "تست...")
+                isConnectedForSection && pingMs != null && pingMs > 0 -> "$pingMs ms"
+                isConnectedForSection && pingMs != null && pingMs < 0 -> tr("Timeout", "تایم‌اوت")
+                isConnectedForSection -> tr("Tap Test", "لمس برای تست")
+                pingMs != null && pingMs > 0 -> "$pingMs ms"
+                else -> "—"
+            }
+            val pingSub = if (isConnectedForSection) {
+                tr("HTTP 204 · Tap", "پینگ واقعی · لمس")
+            } else {
+                modeLabel
+            }
+            val pingTint = when {
+                pingMs != null && pingMs > 0 && pingMs <= 280 -> PnifoxSpatialTokens.Success
+                pingMs != null && pingMs > 280 -> PnifoxSpatialTokens.Warning
+                pingMs != null && pingMs < 0 -> PnifoxSpatialTokens.Error
+                else -> PnifoxSpatialTokens.AccentBlue
+            }
+            TelemetryMetricTile(
+                title = tr("Latency", "تأخیر شبکه"),
+                value = pingValue,
+                sub = pingSub,
+                icon = Icons.Rounded.Speed,
+                tint = pingTint,
+                highlighted = isConnectedForSection,
+                onClick = if (isConnectedForSection && !isTestingPing) onRetestPing else null,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (isConnectedForSection && (exitIp.isNotBlank() || networkChangeSummary.isNotBlank())) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (exitIp.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (exitLocation.isNotBlank()) {
+                            PnifoxCountryFlag(locationOrCode = exitLocation, width = 30.dp, height = 21.dp)
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            SpatialTechnicalValueRow(
+                                label = tr("Connected Exit IP", "آی‌پی خروجی متصل"),
+                                value = CountryFlagHelper.formatExitIpPlain(exitIp, exitLocation),
+                                valueColor = PnifoxSpatialTokens.Success,
+                            )
+                        }
+                    }
+                }
+                if (networkChangeSummary.isNotBlank()) {
+                    PnifoxCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                        contentPadding = 10.dp,
+                    ) {
+                        Text(
+                            text = tr("Network path: $networkChangeSummary", "تغییرات شبکه: $networkChangeSummary"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            if (networkChangeSummary.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = tr("Network changes: $networkChangeSummary", "تغییرات شبکه: $networkChangeSummary"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
-    }
     }
 }
 
@@ -162,16 +175,28 @@ private fun TelemetryMetricTile(
     sub: String,
     icon: ImageVector,
     tint: Color,
+    highlighted: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
     PnifoxCard(
-        modifier = modifier.let { m -> if (onClick != null) m.clickable(onClick = onClick) else m },
+        modifier = modifier
+            .heightIn(min = 84.dp)
+            .let { m -> if (onClick != null) m.clip(RoundedCornerShape(PnifoxRadius.lg)).clickable(onClick = onClick) else m },
+        highlighted = highlighted,
         contentPadding = 12.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
+            Surface(
+                shape = CircleShape,
+                color = tint.copy(alpha = 0.16f),
+                modifier = Modifier.size(22.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
+                }
+            }
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
@@ -180,17 +205,18 @@ private fun TelemetryMetricTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = sub,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -239,15 +265,14 @@ fun LiveActivityLogPanel(
         TunnelState.Disconnected -> tr("Idle — ready to connect", "آماده — گزارش زنده اتصال")
     }
     val dotColor = when (tunnelState) {
-        is TunnelState.Connected -> if (tunnelState.section == section) Color(0xFF10B981) else Color(0xFF38BDF8)
-        is TunnelState.Connecting -> Color(0xFFF97316)
-        is TunnelState.Error -> if (tunnelState.section == section) Color(0xFFEF4444) else Color(0xFF94A3B8)
-        TunnelState.Disconnected -> Color(0xFF94A3B8)
+        is TunnelState.Connected -> if (tunnelState.section == section) PnifoxSpatialTokens.Success else PnifoxSpatialTokens.AccentCyan
+        is TunnelState.Connecting -> PnifoxSpatialTokens.AccentBlue
+        is TunnelState.Error -> if (tunnelState.section == section) PnifoxSpatialTokens.Error else PnifoxSpatialTokens.TextDisabled
+        TunnelState.Disconnected -> PnifoxSpatialTokens.TextDisabled
     }
 
     PnifoxCard(
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         contentPadding = cardPadding,
     ) {
         Row(
@@ -279,17 +304,17 @@ fun LiveActivityLogPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onCopy, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Logs", modifier = Modifier.size(16.dp))
+            IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Logs", modifier = Modifier.size(17.dp))
             }
-            IconButton(onClick = onExpandAll, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Rounded.OpenInFull, contentDescription = "Open Full Logs", modifier = Modifier.size(16.dp))
+            IconButton(onClick = onExpandAll, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.OpenInFull, contentDescription = "Open Full Logs", modifier = Modifier.size(17.dp))
             }
         }
         Spacer(Modifier.height(8.dp))
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF0D1117),
+            shape = RoundedCornerShape(PnifoxRadius.md),
+            color = PnifoxSpatialTokens.ConsoleBg,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
             modifier = Modifier
                 .fillMaxWidth()
@@ -308,7 +333,7 @@ fun LiveActivityLogPanel(
                             "پس از زدن اتصال، جزئیات راه‌اندازی هسته، تست پینگ واقعی و وضعیت تونل اینجا نمایش داده می‌شود...",
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFF8B949E),
+                        color = PnifoxSpatialTokens.TextDisabled,
                     )
                 }
             } else {
@@ -316,17 +341,17 @@ fun LiveActivityLogPanel(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(recent) { entry ->
                         val msg = entry.message
                         val lineColor = when {
-                            entry.level == LogLevel.ERROR -> Color(0xFFF87171)
-                            entry.level == LogLevel.WARN -> Color(0xFFFBBF24)
-                            msg.contains("[+]") || msg.contains("confirmed ready") -> Color(0xFF34D399)
-                            msg.contains("candidate ok") || msg.contains("RealDelay") -> Color(0xFF38BDF8)
-                            else -> Color(0xFFD1D5DB)
+                            entry.level == LogLevel.ERROR -> PnifoxSpatialTokens.Error
+                            entry.level == LogLevel.WARN -> PnifoxSpatialTokens.Warning
+                            msg.contains("[+]") || msg.contains("confirmed ready") -> PnifoxSpatialTokens.Success
+                            msg.contains("candidate ok") || msg.contains("RealDelay") -> PnifoxSpatialTokens.AccentCyan
+                            else -> Color(0xFFD1D8E4)
                         }
                         Text(
                             text = "[${entry.timestamp}] ${entry.tag}: $msg",
@@ -380,13 +405,13 @@ fun CoreLogsModalSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp),
+                        .height(340.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(logs) { entry ->
                         val color = when (entry.level) {
-                            LogLevel.ERROR -> MaterialTheme.colorScheme.error
-                            LogLevel.WARN -> Color(0xFFF59E0B)
+                            LogLevel.ERROR -> PnifoxSpatialTokens.Error
+                            LogLevel.WARN -> PnifoxSpatialTokens.Warning
                             LogLevel.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         Text(

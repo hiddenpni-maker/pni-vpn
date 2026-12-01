@@ -88,7 +88,7 @@ class MhrEngineManager @Inject constructor(
             aetherSettings = aetherSettings,
             mhr = mhrSettings,
             overrideSocks5Port = aetherSettings.localSocksPort,
-            overrideListenPort = if (appSettings.allowLan) appSettings.httpProxyPort else mhrSettings.listenPort,
+            overrideListenPort = mhrSettings.listenPort,
             overrideListenHost = if (appSettings.allowLan || mhrSettings.shareOnLan) "0.0.0.0" else "127.0.0.1",
         )
         File(dir, "config.json").writeText(configJson)

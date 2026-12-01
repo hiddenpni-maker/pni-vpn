@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class LocalTcpLoadBalancer(
     private val listenPort: Int,
     private val upstreamPorts: List<Int>,
+    private val bindHost: String = "127.0.0.1",
 ) {
     private val running = AtomicBoolean(false)
     private val rrIndex = AtomicInteger(0)
@@ -33,7 +34,7 @@ class LocalTcpLoadBalancer(
         if (upstreamPorts.isEmpty()) return false
         if (!running.compareAndSet(false, true)) return true
         return try {
-            val srv = ServerSocket(listenPort, 64, InetAddress.getByName("127.0.0.1"))
+            val srv = ServerSocket(listenPort, 64, InetAddress.getByName(bindHost))
             srv.reuseAddress = true
             serverSocket = srv
             executor.submit { acceptLoop(srv) }

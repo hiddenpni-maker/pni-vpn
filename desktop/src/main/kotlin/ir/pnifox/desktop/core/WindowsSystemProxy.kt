@@ -39,8 +39,9 @@ class WindowsSystemProxy(
             backupFile.writeText(json.encodeToString(backup), Charsets.UTF_8)
         }
 
+        val rfc172 = (16..31).joinToString(";") { "172.$it.*" }
         val overrideList = buildString {
-            append("localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.20.*;192.168.*;<local>")
+            append("localhost;127.*;10.*;$rfc172;192.168.*;<local>")
             if (bypassIran) {
                 append(";*.ir")
             }
@@ -69,6 +70,8 @@ class WindowsSystemProxy(
             }
             if (!backup?.previousOverride.isNullOrBlank()) {
                 runReg("add", REG_PATH, "/v", "ProxyOverride", "/t", "REG_SZ", "/d", backup!!.previousOverride, "/f")
+            } else if (hadBackup) {
+                runCatching { runReg("delete", REG_PATH, "/v", "ProxyOverride", "/f") }
             }
             notifyWinInetChanged()
             runCatching { backupFile.delete() }

@@ -302,7 +302,7 @@ class AetherArgBuilder @Inject constructor() {
                 AetherProtocol.MASQUE -> {
                     add("--peer")
                     add(peerSpec)
-                    if (aether.masqueTransport == MasqueTransport.HTTP2) {
+                    if (effectiveMasqueTransport == MasqueTransport.HTTP2) {
                         add("--h2-peer")
                         add(peerSpec)
                     }
@@ -472,6 +472,7 @@ class AetherArgBuilder @Inject constructor() {
     fun buildDnsttArgs(
         dns: DnsTunnelSettings,
         localSocksPort: Int = 10820,
+        bindHost: String = "127.0.0.1",
     ): List<String> = buildList {
         val addr = dns.resolverAddress.trim()
         when (dns.mode) {
@@ -493,7 +494,7 @@ class AetherArgBuilder @Inject constructor() {
             add(dns.publicKeyHex.trim())
         }
         add(dns.nameserver.trim())
-        add("127.0.0.1:$localSocksPort")
+        add("$bindHost:$localSocksPort")
     }
 
     fun formatCommandPreview(

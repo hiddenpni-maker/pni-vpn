@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -119,7 +120,7 @@ fun RegionPickerSheet(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(text = region.flag, fontSize = 22.sp)
+                            PnifoxCountryFlag(locationOrCode = region.code, width = 30.dp, height = 21.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -194,13 +195,23 @@ fun PnifoxUserGuideSheet(
                     .height(440.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(PnifoxUsageGuideCatalog.cards) { item ->
+                itemsIndexed(PnifoxUsageGuideCatalog.cards) { index, item ->
                     PnifoxCard(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        highlighted = index == 0,
                         contentPadding = 14.dp,
                     ) {
-                        PnifoxBadgePill(text = if (isFa) item.badgeFa else item.badgeEn)
-                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PnifoxBadgePill(
+                                text = "%02d".format(index + 1),
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                contentColor = MaterialTheme.colorScheme.primary,
+                            )
+                            PnifoxBadgePill(text = if (isFa) item.badgeFa else item.badgeEn)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             text = if (isFa) item.titleFa else item.titleEn,
                             style = MaterialTheme.typography.titleMedium,
@@ -210,9 +221,9 @@ fun PnifoxUserGuideSheet(
                         Text(
                             text = if (isFa) item.whenToUseFa else item.whenToUseEn,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.secondary,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        SpatialSettingDivider()
                         Text(
                             text = if (isFa) item.howToUseFa else item.howToUseEn,
                             style = MaterialTheme.typography.bodyMedium,

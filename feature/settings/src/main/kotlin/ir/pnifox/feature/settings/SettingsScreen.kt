@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -18,27 +19,44 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.AlertDialog
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.core.ui.PnifoxPrimaryButton
+import ir.pnifox.core.ui.PnifoxSecondaryButton
+import ir.pnifox.core.ui.PnifoxSpatialTokens
+import ir.pnifox.core.ui.QrCodeMatrixCanvas
+import ir.pnifox.core.ui.SpatialSettingDivider
+import ir.pnifox.core.ui.SpatialTechnicalValueRow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -108,6 +126,15 @@ fun SettingsRoute(
     var expandGuide by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showPerAppDialog by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var backupQrToken by remember { mutableStateOf("") }
+    var backupJsonText by remember { mutableStateOf("") }
+    var backupPasteInput by remember { mutableStateOf("") }
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    val backupQrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let { viewModel.importBackup(it) }
+    }
 
     ResponsiveScreenContainer { metrics ->
         LazyColumn(
@@ -288,11 +315,21 @@ fun SettingsRoute(
                             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh LAN IPs")
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     val hostExample = state.detectedLanIps.firstOrNull() ?: "192.168.43.1"
+                    SpatialTechnicalValueRow(
+                        label = tr("HTTP Proxy (iPhone / Windows)", "پراکسی HTTP (آیفون / ویندوز)"),
+                        value = "$hostExample:${state.appSettings.httpProxyPort}",
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    SpatialTechnicalValueRow(
+                        label = tr("SOCKS5 Proxy", "پراکسی SOCKS5"),
+                        value = "$hostExample:${state.aetherSettings.localSocksPort}",
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -304,6 +341,73 @@ fun SettingsRoute(
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
+                    }
+                }
+            }
+
+            // 2a-2. Cross-Platform Backup & Sync (Android <-> Windows JSON & QR)
+            item {
+                PnifoxSectionLabel(
+                    title = tr("Cross-Device Backup (JSON & QR)", "بکاپ و انتقال بین اندروید و ویندوز"),
+                    trailing = {
+                        PnifoxBadgePill(
+                            text = tr(
+                                "${state.backupProfileCount} servers · ${state.backupSubscriptionCount} subs",
+                                "${state.backupProfileCount} سرور · ${state.backupSubscriptionCount} اشتراک",
+                            ),
+                        )
+                    },
+                )
+            }
+            item {
+                PnifoxCard(highlighted = true, contentPadding = metrics.cardPadding) {
+                    Text(
+                        text = tr(
+                            "Transfer all servers, subscriptions, rulesets & DNS settings instantly between Android and Windows via QR code or JSON.",
+                            "انتقال سریع تمام سرورها، اشتراک‌ها، قوانین مسیر و DNS بین اندروید و ویندوز با کد QR یا فایل JSON.",
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    PnifoxPrimaryButton(
+                        text = tr("Export Backup (QR & JSON)", "ایجاد بکاپ (کد QR و JSON)"),
+                        icon = Icons.Rounded.QrCode2,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            coroutineScope.launch {
+                                backupQrToken = viewModel.exportBackupQrToken()
+                                backupJsonText = viewModel.exportBackupJson()
+                                backupPasteInput = ""
+                                showBackupDialog = true
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val qrScanPrompt = tr("Scan pnifox Backup QR", "اسکن QR بکاپ pnifox")
+                        PnifoxSecondaryButton(
+                            text = tr("Scan QR", "اسکن QR"),
+                            icon = Icons.Rounded.QrCodeScanner,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                backupQrLauncher.launch(
+                                    ScanOptions().apply {
+                                        setPrompt(qrScanPrompt)
+                                        setBeepEnabled(false)
+                                    },
+                                )
+                            },
+                        )
+                        PnifoxSecondaryButton(
+                            text = tr("Paste Restore", "بازیابی کلیپ‌بورد"),
+                            icon = Icons.Rounded.Restore,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val clip = clipboard.getText()?.text.orEmpty()
+                                viewModel.importBackup(clip)
+                            },
+                        )
                     }
                 }
             }
@@ -544,9 +648,11 @@ fun SettingsRoute(
                                     AndroidInAppUpdater.launchApkInstaller(context, java.io.File(ready.filePath))
                                 } else {
                                     coroutineScope.launch {
+                                        val activeSocks = (state.tunnelState as? ir.pnifox.core.model.TunnelState.Connected)?.localSocksPort
                                         AndroidInAppUpdater.downloadAndInstall(
                                             context = context,
                                             info = avail.info,
+                                            activeSocksPort = activeSocks,
                                             onState = { dlState = it },
                                         )
                                     }
@@ -596,6 +702,31 @@ fun SettingsRoute(
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                     }
+                    Spacer(Modifier.height(8.dp))
+                    var copiedDiag by remember { mutableStateOf(false) }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(viewModel.buildDiagnosticReport()))
+                                copiedDiag = true
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(if (copiedDiag) Icons.Rounded.Check else Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (copiedDiag) tr("Copied ✓", "کپی شد ✓") else tr("Copy Diagnostics", "کپی گزارش خطا"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"))) } },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr("Report Bug", "گزارش باگ"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -625,6 +756,85 @@ fun SettingsRoute(
             onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
             onClear = viewModel::clearLogs,
             onDismiss = { showLogsSheet = false },
+        )
+    }
+
+    if (showBackupDialog) {
+        val qrMatrix = remember(backupQrToken) {
+            runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+        }
+        AlertDialog(
+            onDismissRequest = { showBackupDialog = false },
+            title = {
+                Text(
+                    tr("pnifox Backup (QR & JSON)", "بکاپ همگام‌سازی pnifox"),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (qrMatrix != null && backupQrToken.length <= 2900) {
+                        QrCodeMatrixCanvas(matrix = qrMatrix, size = 196.dp)
+                        Text(
+                            text = tr(
+                                "Scan on another pnifox device, or copy the backup token / JSON below.",
+                                "این کد QR را با گوشی/ویندوز دیگر اسکن کنید یا توکن / JSON زیر را کپی نمایید.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = tr(
+                                "Backup size (${backupJsonText.length} chars) is too large for one QR code — use Copy JSON or Backup Token below.",
+                                "حجم بکاپ برای یک کد QR زیاد است؛ از دکمه کپی توکن یا JSON زیر استفاده کنید.",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PnifoxSpatialTokens.Warning,
+                        )
+                    }
+                    SpatialTechnicalValueRow(
+                        label = tr("Compact Backup Token (pnifox://backup/...)", "توکن فشرده بکاپ"),
+                        value = backupQrToken,
+                    )
+                    PnifoxSecondaryButton(
+                        text = tr("Copy Full JSON", "کپی کامل JSON بکاپ"),
+                        icon = Icons.Rounded.ContentCopy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { clipboard.setText(AnnotatedString(backupJsonText)) },
+                    )
+                    SpatialSettingDivider()
+                    OutlinedTextField(
+                        value = backupPasteInput,
+                        onValueChange = { backupPasteInput = it },
+                        label = { Text(tr("Paste JSON or pnifox://backup token", "جای‌گذاری JSON یا توکن بکاپ")) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                PnifoxPrimaryButton(
+                    text = tr("Restore Pasted", "بازیابی متن"),
+                    enabled = backupPasteInput.isNotBlank(),
+                    onClick = {
+                        viewModel.importBackup(backupPasteInput)
+                        showBackupDialog = false
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupDialog = false }) {
+                    Text(tr("Close", "بستن"))
+                }
+            },
         )
     }
 }

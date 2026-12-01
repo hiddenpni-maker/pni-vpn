@@ -16,18 +16,24 @@ import ir.pnifox.core.model.RecoveryAction
 import ir.pnifox.core.model.SubscriptionGroup
 import ir.pnifox.core.model.TransportMode
 import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.core.network.PnifoxBackupBundle
 import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.network.SubscriptionClient
 import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.vpn.ProfilePingResult
 import ir.pnifox.core.vpn.RealDelayProber
+import ir.pnifox.core.vpn.ServerListMaintenance
 import ir.pnifox.core.vpn.VpnController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
@@ -36,6 +42,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
 
@@ -223,20 +230,110 @@ class ServersViewModel @Inject constructor(
     }
 
     fun importShareLinks(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.startsWith("pnifox://backup/", ignoreCase = true) ||
+            (trimmed.startsWith("{") && trimmed.contains("\"profiles\""))
+        ) {
+            importBackup(trimmed)
+            return
+        }
         viewModelScope.launch {
             val parsed = ShareLinkParser.parseBatch(rawText)
             if (parsed.isEmpty()) {
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    statusMessage = "No valid vless://, vmess://, trojan://, ss://, hy2://, wg:// link or Xray/MASQUE JSON config found.",
-                )
+                val backupRes = ConfigBackupCodec.parseBackup(trimmed)
+                if (backupRes.isSuccess) {
+                    applyBackupBundle(backupRes.getOrThrow())
+                    return@launch
+                }
+                runtimeFlags.update {
+                    it.copy(
+                        statusMessage = "No valid vless://, vmess://, trojan://, ss://, hy2://, wg://, pnifox://backup or JSON config found.",
+                    )
+                }
                 return@launch
             }
             dataRepo.saveProfiles(parsed)
             if (uiState.value.activeProfile == null) {
                 preferencesRepo.updateAppSettings { it.copy(activeProfileId = parsed.first().id) }
             }
-            runtimeFlags.value = runtimeFlags.value.copy(
-                statusMessage = "Imported ${parsed.size} server profile(s).",
+            runtimeFlags.update {
+                it.copy(statusMessage = "Imported ${parsed.size} server profile(s).")
+            }
+        }
+    }
+
+    suspend fun exportBackupJson(): String {
+        val profiles = dataRepo.observeProfiles().first()
+        val subs = dataRepo.observeSubscriptions().first()
+        val app = uiState.value.appSettings
+        return ConfigBackupCodec.exportJson(
+            PnifoxBackupBundle(
+                profiles = profiles,
+                subscriptions = subs,
+                customDirectRules = app.customDirectRules,
+                customBlockRules = app.customBlockRules,
+                localDns = app.localDns,
+                antiSanctionDns = app.antiSanctionDns,
+                bypassIranEnabled = app.bypassIranEnabled,
+                bypassPrivateLanEnabled = app.bypassPrivateLanEnabled,
+                blockAdsEnabled = app.blockAdsEnabled,
+            ),
+        )
+    }
+
+    suspend fun exportBackupQrToken(): String {
+        val profiles = dataRepo.observeProfiles().first()
+        val subs = dataRepo.observeSubscriptions().first()
+        val app = uiState.value.appSettings
+        return ConfigBackupCodec.exportShareToken(
+            PnifoxBackupBundle(
+                profiles = profiles,
+                subscriptions = subs,
+                customDirectRules = app.customDirectRules,
+                customBlockRules = app.customBlockRules,
+                localDns = app.localDns,
+                antiSanctionDns = app.antiSanctionDns,
+                bypassIranEnabled = app.bypassIranEnabled,
+                bypassPrivateLanEnabled = app.bypassPrivateLanEnabled,
+                blockAdsEnabled = app.blockAdsEnabled,
+            ),
+        )
+    }
+
+    fun importBackup(rawText: String) {
+        viewModelScope.launch {
+            val parsed = ConfigBackupCodec.parseBackup(rawText)
+            parsed.onSuccess { bundle ->
+                applyBackupBundle(bundle)
+            }.onFailure { err ->
+                runtimeFlags.update {
+                    it.copy(statusMessage = "خطا در بازیابی بکاپ: ${err.message ?: "فرمت نامعتبر"}")
+                }
+            }
+        }
+    }
+
+    private suspend fun applyBackupBundle(bundle: PnifoxBackupBundle) {
+        if (bundle.profiles.isNotEmpty()) {
+            dataRepo.saveProfiles(bundle.profiles)
+        }
+        bundle.subscriptions.forEach { dataRepo.saveSubscription(it) }
+        preferencesRepo.updateAppSettings { cur ->
+            val nextActive = cur.activeProfileId ?: bundle.profiles.firstOrNull()?.id
+            cur.copy(
+                activeProfileId = nextActive,
+                customDirectRules = bundle.customDirectRules.ifBlank { cur.customDirectRules },
+                customBlockRules = bundle.customBlockRules.ifBlank { cur.customBlockRules },
+                localDns = bundle.localDns.ifBlank { cur.localDns },
+                antiSanctionDns = bundle.antiSanctionDns.ifBlank { cur.antiSanctionDns },
+                bypassIranEnabled = bundle.bypassIranEnabled,
+                bypassPrivateLanEnabled = bundle.bypassPrivateLanEnabled,
+                blockAdsEnabled = bundle.blockAdsEnabled,
+            )
+        }
+        runtimeFlags.update {
+            it.copy(
+                statusMessage = "بکاپ بازیابی شد: ${bundle.profiles.size} سرور و ${bundle.subscriptions.size} اشتراک.",
             )
         }
     }
@@ -330,42 +427,51 @@ class ServersViewModel @Inject constructor(
 
     private var pingAllJob: Job? = null
 
-    fun pingAllProfiles() {
+    fun pingAllProfiles(useRealDelay: Boolean = true) {
         if (runtimeFlags.value.isTestingAllPings) {
             pingAllJob?.cancel()
             pingAllJob = null
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isTestingAllPings = false,
-                pingingProfileIds = emptySet(),
-                statusMessage = "تست پینگ متوقف شد",
-            )
+            runtimeFlags.update {
+                it.copy(
+                    isTestingAllPings = false,
+                    pingingProfileIds = emptySet(),
+                    statusMessage = "تست پینگ متوقف شد",
+                )
+            }
             return
         }
         val targets = uiState.value.profiles
         if (targets.isEmpty()) return
+        val modeLabel = if (useRealDelay) "Real Delay 204" else "TCP Ping"
         pingAllJob = viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isTestingAllPings = true,
-                statusMessage = "تست پینگ... 0/${targets.size}",
-            )
+            runtimeFlags.update {
+                it.copy(
+                    isTestingAllPings = true,
+                    statusMessage = "تست $modeLabel... 0/${targets.size}",
+                )
+            }
             val reachable = java.util.concurrent.atomic.AtomicInteger(0)
             val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
             try {
-                val sem = Semaphore(4)
+                val sem = Semaphore(if (useRealDelay) 4 else 10)
                 coroutineScope {
                     targets.map { profile ->
                         async {
                             sem.withPermit {
                                 if (!isActive) return@withPermit
-                                val res = runSingleRealPing(profile)
-                                if (res is ProfilePingResult.Success) {
+                                val ok = if (useRealDelay) {
+                                    runSingleRealPing(profile) is ProfilePingResult.Success
+                                } else {
+                                    runSingleTcpPing(profile) != null
+                                }
+                                if (ok) {
                                     reachable.incrementAndGet()
                                 }
                                 val done = doneCount.incrementAndGet()
                                 if (isActive) {
-                                    runtimeFlags.value = runtimeFlags.value.copy(
-                                        statusMessage = "تست پینگ... $done/${targets.size} (${reachable.get()} سالم)",
-                                    )
+                                    runtimeFlags.update {
+                                        it.copy(statusMessage = "$modeLabel: $done/${targets.size} (${reachable.get()} سالم)")
+                                    }
                                 }
                             }
                         }
@@ -373,19 +479,68 @@ class ServersViewModel @Inject constructor(
                 }
             } finally {
                 pingAllJob = null
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    isTestingAllPings = false,
-                    pingingProfileIds = emptySet(),
-                    statusMessage = "Real Delay test finished: ${reachable.get()}/${targets.size} servers responsive.",
-                )
+                runtimeFlags.update {
+                    it.copy(
+                        isTestingAllPings = false,
+                        pingingProfileIds = emptySet(),
+                        statusMessage = "$modeLabel finished: ${reachable.get()}/${targets.size} servers responsive.",
+                    )
+                }
             }
         }
     }
 
+    fun sortServersByFastest() {
+        val current = uiState.value.profiles
+        if (current.isEmpty()) return
+        viewModelScope.launch {
+            val sorted = ServerListMaintenance.sortByFastestForPersistence(current)
+            dataRepo.saveProfiles(sorted)
+            runtimeFlags.update {
+                it.copy(statusMessage = "سرورها بر اساس سریع‌ترین پینگ مرتب شدند (${sorted.size} سرور).")
+            }
+        }
+    }
+
+    fun removeDeadProfiles() {
+        val current = uiState.value.profiles
+        if (current.isEmpty()) return
+        viewModelScope.launch {
+            val all = dataRepo.observeProfiles().first()
+            val pruneRes = ServerListMaintenance.partitionDeadProfiles(
+                profiles = all,
+                activeProfileId = uiState.value.appSettings.activeProfileId,
+            )
+            if (pruneRes.removed.isEmpty()) {
+                runtimeFlags.update {
+                    it.copy(statusMessage = "سرور خرابی یافت نشد؛ ابتدا یک تست گروهی اجرا کنید.")
+                }
+                return@launch
+            }
+            pruneRes.removed.forEach { dead -> dataRepo.deleteProfile(dead.id) }
+            if (pruneRes.nextActiveProfileId != uiState.value.appSettings.activeProfileId) {
+                preferencesRepo.updateAppSettings { it.copy(activeProfileId = pruneRes.nextActiveProfileId) }
+            }
+            runtimeFlags.update {
+                it.copy(statusMessage = "تعداد ${pruneRes.removed.size} سرور خراب / Timeout حذف شد.")
+            }
+        }
+    }
+
+    private suspend fun runSingleTcpPing(profile: ProxyProfile): Int? {
+        runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds + profile.id) }
+        val ms = withContext(Dispatchers.IO) {
+            ServerListMaintenance.probeTcpConnectMs(profile.address, profile.port)
+        }
+        runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
+        dataRepo.saveProfile(profile.copy(lastPingMs = ms ?: -1))
+        return ms
+    }
+
     private suspend fun runSingleRealPing(profile: ProxyProfile): ProfilePingResult {
-        runtimeFlags.value = runtimeFlags.value.copy(pingingProfileIds = runtimeFlags.value.pingingProfileIds + profile.id)
+        runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds + profile.id) }
         val res = realDelayProber.measureProfileRealDelayMs(profile, uiState.value.appSettings)
-        runtimeFlags.value = runtimeFlags.value.copy(pingingProfileIds = runtimeFlags.value.pingingProfileIds - profile.id)
+        runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
         when (res) {
             is ProfilePingResult.Success -> dataRepo.saveProfile(profile.copy(lastPingMs = res.latencyMs))
             is ProfilePingResult.Failed -> dataRepo.saveProfile(profile.copy(lastPingMs = -1))
@@ -471,7 +626,7 @@ class ServersViewModel @Inject constructor(
 
     fun deleteAllProfiles() {
         viewModelScope.launch {
-            val all = uiState.value.profiles
+            val all = dataRepo.observeProfiles().first()
             all.forEach { dataRepo.deleteProfile(it.id) }
             preferencesRepo.updateAppSettings { it.copy(activeProfileId = null) }
             runtimeFlags.value = runtimeFlags.value.copy(
@@ -487,27 +642,26 @@ class ServersViewModel @Inject constructor(
                 isRefreshingSubs = true,
                 statusMessage = "Testing public servers & selecting top 4 working nodes...",
             )
-            val top4 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val feeds = listOf(
-                    "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
-                    "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
-                )
-                val candidates = mutableListOf<ProxyProfile>()
-                for (url in feeds) {
-                    runCatching {
-                        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 5000
-                            readTimeout = 7000
-                        }
-                        val body = conn.inputStream.bufferedReader().readText()
-                        conn.disconnect()
-                        val decoded = runCatching {
-                            if (!body.contains("://")) String(android.util.Base64.decode(body.trim(), android.util.Base64.DEFAULT)) else body
-                        }.getOrDefault(body)
-                        candidates += ShareLinkParser.parseBatch(decoded)
-                    }
-                    if (candidates.size >= 30) break
+            val activeSocksPort = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
+            val proxy = activeSocksPort?.takeIf { it > 0 }?.let {
+                java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", it))
+            }
+            val feeds = listOf(
+                "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
+                "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
+            )
+            val candidates = mutableListOf<ProxyProfile>()
+            for (url in feeds) {
+                subscriptionClient.fetchSubscriptionProfiles(
+                    url = url,
+                    groupId = "manual",
+                    proxy = proxy,
+                ).onSuccess { list ->
+                    candidates += list
                 }
+                if (candidates.size >= 30) break
+            }
+            val top4 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val unique = candidates
                     .filter { it.address.isNotBlank() && it.port in 1..65535 }
                     .distinctBy { "${it.address}:${it.port}" }
@@ -551,8 +705,18 @@ class ServersViewModel @Inject constructor(
     fun applyRecoveryAction(action: RecoveryAction, onNavigateScanner: () -> Unit, onNavigateDns: () -> Unit) {
         when (action) {
             RecoveryAction.ENABLE_FRAGMENT -> {
-                toggleFragmentMode()
-                toggleServerConnection()
+                viewModelScope.launch {
+                    preferencesRepo.updateAppSettings {
+                        val next = if (it.transportMode == TransportMode.FRAGMENT) TransportMode.NORMAL else TransportMode.FRAGMENT
+                        it.copy(transportMode = next)
+                    }
+                    val st = vpnController.tunnelState.value
+                    if (st is TunnelState.Connected || st is TunnelState.Connecting) {
+                        vpnController.disconnect()
+                        delay(350L)
+                    }
+                    vpnController.startConnection(ActiveSectionEngine.SERVER)
+                }
             }
             RecoveryAction.OPEN_CLOUDFLARE_SCANNER -> onNavigateScanner()
             RecoveryAction.TRY_DNS_TUNNEL -> onNavigateDns()

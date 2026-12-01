@@ -311,7 +311,12 @@ class VpnController @Inject constructor(
                         }
                     }
                     ActiveSectionEngine.MHR -> processManager.startMhrDaemon(appSettings, aetherSettings, mhrSettings)
-                    ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(appSettings = appSettings, aetherSettings = aetherSettings, localSocksPort = 10810)
+                    ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(
+                        appSettings = appSettings,
+                        aetherSettings = aetherSettings,
+                        localSocksPort = 10810,
+                        onStageUpdate = onStage,
+                    )
                 }
                 if (err != null) {
                     stateHolder.updateState(TunnelState.Error(section, err))
@@ -355,7 +360,7 @@ class VpnController @Inject constructor(
                     delay(800L)
                     refreshActiveRealDelay()
                     if (discoveredExitIp.isBlank()) {
-                        RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", aetherSettings.localSocksPort)?.let { (ip, loc) ->
+                        RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->
                             stateHolder.updateConnectedExitInfo(ip, loc)
                         }
                     }
@@ -391,10 +396,12 @@ class VpnController @Inject constructor(
         proxyConnectJob?.cancel()
         proxyStatsJob?.cancel()
         processManager.stopAll()
-        val stopIntent = Intent(context, PniVpnService::class.java).apply {
-            action = PniVpnService.ACTION_STOP
+        if (PniVpnService.isRunning) {
+            val stopIntent = Intent(context, PniVpnService::class.java).apply {
+                action = PniVpnService.ACTION_STOP
+            }
+            runCatching { context.startService(stopIntent) }
         }
-        runCatching { context.startService(stopIntent) }
         stateHolder.updateState(TunnelState.Disconnected)
     }
 }

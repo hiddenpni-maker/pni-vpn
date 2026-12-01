@@ -53,6 +53,7 @@ class AppUpdateChecker {
     suspend fun checkLatestRelease(
         currentVersionName: String,
         ownerRepo: String = DEFAULT_REPO,
+        supportedAbis: List<String> = emptyList(),
     ): UpdateCheckState = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("https://api.github.com/repos/$ownerRepo/releases/latest")
@@ -70,85 +71,124 @@ class AppUpdateChecker {
                     }
                 }
                 val body = resp.body?.string().orEmpty()
-                val obj = json.parseToJsonElement(body) as? JsonObject
-                    ?: return@withContext UpdateCheckState.Error("Invalid GitHub release JSON")
-
-                val tagName = obj["tag_name"]?.jsonPrimitive?.content.orEmpty()
-                if (tagName.isBlank()) {
-                    return@withContext UpdateCheckState.UpToDate(currentVersionName)
-                }
-
-                if (!VersionComparator.isRemoteNewer(currentVersionName, tagName)) {
-                    return@withContext UpdateCheckState.UpToDate(currentVersionName)
-                }
-
-                val assets = obj["assets"] as? JsonArray
-                var apkUrl: String? = null
-                var apkSize = 0L
-                var winExeUrl: String? = null
-                var winExeSize = 0L
-                var winZipUrl: String? = null
-                var winZipSize = 0L
-                assets?.forEach { el ->
-                    val asset = el as? JsonObject ?: return@forEach
-                    val name = asset["name"]?.jsonPrimitive?.content.orEmpty()
-                    val dlUrl = asset["browser_download_url"]?.jsonPrimitive?.content
-                    val sz = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
-                    when {
-                        apkUrl == null && name.endsWith(".apk", ignoreCase = true) -> {
-                            apkUrl = dlUrl
-                            apkSize = sz
-                        }
-                        winExeUrl == null && name.endsWith(".exe", ignoreCase = true) -> {
-                            winExeUrl = dlUrl
-                            winExeSize = sz
-                        }
-                        winZipUrl == null && name.endsWith(".zip", ignoreCase = true) && name.contains("windows", ignoreCase = true) -> {
-                            winZipUrl = dlUrl
-                            winZipSize = sz
-                        }
-                    }
-                }
-
-                val info = AppUpdateInfo(
-                    latestTag = tagName,
-                    versionName = tagName.removePrefix("v").removePrefix("V"),
-                    releaseName = obj["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { tagName },
-                    changelog = sanitizeReleaseNotes(obj["body"]?.jsonPrimitive?.content.orEmpty()),
-                    releaseUrl = obj["html_url"]?.jsonPrimitive?.content
-                        .orEmpty()
-                        .ifBlank { "https://github.com/$ownerRepo/releases/latest" },
-                    apkDownloadUrl = apkUrl,
-                    apkSizeBytes = apkSize,
-                    windowsExeDownloadUrl = winExeUrl,
-                    windowsExeSizeBytes = winExeSize,
-                    windowsZipDownloadUrl = winZipUrl,
-                    windowsZipSizeBytes = winZipSize,
-                    publishedAt = obj["published_at"]?.jsonPrimitive?.content.orEmpty().take(10),
+                parseReleaseJson(
+                    body = body,
+                    currentVersionName = currentVersionName,
+                    ownerRepo = ownerRepo,
+                    supportedAbis = supportedAbis,
                 )
-                UpdateCheckState.UpdateAvailable(info = info, currentVersion = currentVersionName)
             }
         }.getOrElse { err ->
             UpdateCheckState.Error(err.message ?: err::class.java.simpleName)
         }
     }
 
+    fun parseReleaseJson(
+        body: String,
+        currentVersionName: String,
+        ownerRepo: String = DEFAULT_REPO,
+        supportedAbis: List<String> = emptyList(),
+    ): UpdateCheckState {
+        val obj = json.parseToJsonElement(body) as? JsonObject
+            ?: return UpdateCheckState.Error("Invalid GitHub release JSON")
+
+        val tagName = obj["tag_name"]?.jsonPrimitive?.content.orEmpty()
+        if (tagName.isBlank() || !VersionComparator.isRemoteNewer(currentVersionName, tagName)) {
+            return UpdateCheckState.UpToDate(currentVersionName)
+        }
+
+        val assets = obj["assets"] as? JsonArray
+        val apkAssets = mutableListOf<Triple<String, String, Long>>()
+        var apkSumsUrl: String? = null
+        var winSumsUrl: String? = null
+        var winExeUrl: String? = null
+        var winExeName = ""
+        var winExeSize = 0L
+        var winZipUrl: String? = null
+        var winZipName = ""
+        var winZipSize = 0L
+
+        assets?.forEach { el ->
+            val asset = el as? JsonObject ?: return@forEach
+            val name = asset["name"]?.jsonPrimitive?.content.orEmpty()
+            val dlUrl = asset["browser_download_url"]?.jsonPrimitive?.content
+            val sz = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+            when {
+                name.endsWith(".apk", ignoreCase = true) && !dlUrl.isNullOrBlank() -> {
+                    apkAssets += Triple(name, dlUrl, sz)
+                }
+                name.equals("SHA256SUMS.txt", ignoreCase = true) && !dlUrl.isNullOrBlank() -> {
+                    apkSumsUrl = dlUrl
+                }
+                name.equals("SHA256SUMS-windows.txt", ignoreCase = true) && !dlUrl.isNullOrBlank() -> {
+                    winSumsUrl = dlUrl
+                }
+                winExeUrl == null && name.endsWith(".exe", ignoreCase = true) -> {
+                    winExeUrl = dlUrl
+                    winExeName = name
+                    winExeSize = sz
+                }
+                winZipUrl == null && name.endsWith(".zip", ignoreCase = true) && name.contains("windows", ignoreCase = true) -> {
+                    winZipUrl = dlUrl
+                    winZipName = name
+                    winZipSize = sz
+                }
+            }
+        }
+
+        val chosenApk = selectBestApkAsset(apkAssets, supportedAbis)
+        val info = AppUpdateInfo(
+            latestTag = tagName,
+            versionName = tagName.removePrefix("v").removePrefix("V"),
+            releaseName = obj["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { tagName },
+            changelog = sanitizeReleaseNotes(obj["body"]?.jsonPrimitive?.content.orEmpty()),
+            releaseUrl = obj["html_url"]?.jsonPrimitive?.content
+                .orEmpty()
+                .ifBlank { "https://github.com/$ownerRepo/releases/latest" },
+            apkDownloadUrl = chosenApk?.second,
+            apkSizeBytes = chosenApk?.third ?: 0L,
+            windowsExeDownloadUrl = winExeUrl,
+            windowsExeSizeBytes = winExeSize,
+            windowsZipDownloadUrl = winZipUrl,
+            windowsZipSizeBytes = winZipSize,
+            publishedAt = obj["published_at"]?.jsonPrimitive?.content.orEmpty().take(10),
+            apkAssetName = chosenApk?.first.orEmpty(),
+            apkSha256SumsUrl = apkSumsUrl,
+            windowsExeAssetName = winExeName,
+            windowsZipAssetName = winZipName,
+            windowsSha256SumsUrl = winSumsUrl,
+        )
+        return UpdateCheckState.UpdateAvailable(info = info, currentVersion = currentVersionName)
+    }
+
+    suspend fun fetchExpectedSha256(
+        sumsUrl: String?,
+        assetName: String,
+        socksPort: Int? = null,
+    ): String? = withContext(Dispatchers.IO) {
+        if (sumsUrl.isNullOrBlank() || assetName.isBlank()) return@withContext null
+        runCatching {
+            val dlClient = buildDownloadClient(socksPort, readTimeoutSec = 15L)
+            val req = Request.Builder()
+                .url(sumsUrl)
+                .header("User-Agent", "pnifox-updater/2.7")
+                .build()
+            dlClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                parseSha256ForAsset(resp.body?.string().orEmpty(), assetName)
+            }
+        }.getOrNull()
+    }
+
     suspend fun downloadAsset(
         url: String,
         destFile: java.io.File,
         socksPort: Int? = null,
+        expectedSha256: String? = null,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): Result<java.io.File> = withContext(Dispatchers.IO) {
         runCatching {
-            val builder = OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
-            if (socksPort != null && socksPort > 0) {
-                builder.proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", socksPort)))
-            }
-            val dlClient = builder.build()
+            val dlClient = buildDownloadClient(socksPort, readTimeoutSec = 60L)
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", "pnifox-updater/2.7")
@@ -177,6 +217,13 @@ class AppUpdateChecker {
                         }
                     }
                 }
+                if (!expectedSha256.isNullOrBlank()) {
+                    val actual = sha256Hex(tmpFile)
+                    if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
+                        runCatching { tmpFile.delete() }
+                        error("SHA-256 verification failed for ${destFile.name}")
+                    }
+                }
                 if (destFile.exists()) destFile.delete()
                 if (!tmpFile.renameTo(destFile)) {
                     tmpFile.copyTo(destFile, overwrite = true)
@@ -188,8 +235,69 @@ class AppUpdateChecker {
         }
     }
 
+    private fun buildDownloadClient(socksPort: Int?, readTimeoutSec: Long): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+        if (socksPort != null && socksPort > 0) {
+            builder.proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", socksPort)))
+        }
+        return builder.build()
+    }
+
     companion object {
         const val DEFAULT_REPO = "hiddenpni-maker/pni-vpn"
+
+        fun selectBestApkAsset(
+            apkAssets: List<Triple<String, String, Long>>,
+            supportedAbis: List<String>,
+        ): Triple<String, String, Long>? {
+            if (apkAssets.isEmpty()) return null
+            for (abi in supportedAbis) {
+                val needle = abi.trim().lowercase()
+                if (needle.isEmpty()) continue
+                apkAssets.firstOrNull { (name, _, _) ->
+                    name.lowercase().contains(needle)
+                }?.let { return it }
+            }
+            apkAssets.firstOrNull { (name, _, _) ->
+                name.contains("universal", ignoreCase = true)
+            }?.let { return it }
+            return apkAssets.first()
+        }
+
+        fun parseSha256ForAsset(sumsContent: String, assetName: String): String? {
+            if (sumsContent.isBlank() || assetName.isBlank()) return null
+            val targetBase = assetName.substringAfterLast('/').substringAfterLast('\\')
+            sumsContent.lineSequence().forEach { rawLine ->
+                val line = rawLine.trim()
+                if (line.isBlank() || line.startsWith("#")) return@forEach
+                val parts = line.split(Regex("\\s+"), limit = 2)
+                if (parts.size == 2) {
+                    val hash = parts[0].trim()
+                    val filePart = parts[1].trim().removePrefix("*").substringAfterLast('/').substringAfterLast('\\')
+                    if (filePart.equals(targetBase, ignoreCase = true) && hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                        return hash.lowercase()
+                    }
+                }
+            }
+            return null
+        }
+
+        fun sha256Hex(file: java.io.File): String {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
     }
 
     private fun sanitizeReleaseNotes(raw: String): String {

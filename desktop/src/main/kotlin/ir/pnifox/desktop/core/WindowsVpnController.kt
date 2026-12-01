@@ -180,31 +180,53 @@ class WindowsVpnController(
             is TunnelState.Connecting -> current.section
             else -> store.stateFlow.value.appSettings.activeSection
         }
+        reconnectSection(activeSection)
+    }
+
+    suspend fun reconnectSection(
+        section: ActiveSectionEngine,
+        fastScan: Boolean = false,
+        forceFreshScan: Boolean = false,
+    ) {
+        val current = _tunnelState.value
         if (current is TunnelState.Connected || current is TunnelState.Connecting) {
             disconnect()
             delay(350L)
         }
-        startConnection(activeSection)
+        startConnection(section, fastScan = fastScan, forceFreshScan = forceFreshScan)
     }
 
-    fun startConnection(section: ActiveSectionEngine) {
+    fun startConnection(
+        section: ActiveSectionEngine,
+        fastScan: Boolean = false,
+        forceFreshScan: Boolean = false,
+    ) {
         if (_tunnelState.value is TunnelState.Connecting) return
         userRequestedDisconnect = false
         watchdogJob?.cancel()
         connectJob?.cancel()
         connectJob = scope.launch {
-            executeConnection(section)
+            executeConnection(section, fastScan = fastScan, forceFreshScan = forceFreshScan)
         }
     }
 
-    private suspend fun executeConnection(section: ActiveSectionEngine, fastScan: Boolean = false) {
+    private suspend fun executeConnection(
+        section: ActiveSectionEngine,
+        fastScan: Boolean = false,
+        forceFreshScan: Boolean = false,
+    ) {
         store.updateAppSettings { it.copy(activeSection = section) }
         val persisted = store.stateFlow.value
         val app = persisted.appSettings
-        val aether = if (fastScan && (persisted.aetherSettings.scanForEndpoint || persisted.aetherSettings.endpointIp.isBlank())) {
-            persisted.aetherSettings.copy(scanMode = ir.pnifox.core.model.AetherScanMode.TURBO)
-        } else {
-            persisted.aetherSettings
+        val aether = when {
+            forceFreshScan && section == ActiveSectionEngine.AETHER -> persisted.aetherSettings.copy(
+                endpointIp = "",
+                scanForEndpoint = true,
+                scanMode = if (fastScan) ir.pnifox.core.model.AetherScanMode.TURBO else persisted.aetherSettings.scanMode,
+            )
+            fastScan && (persisted.aetherSettings.scanForEndpoint || persisted.aetherSettings.endpointIp.isBlank()) ->
+                persisted.aetherSettings.copy(scanMode = ir.pnifox.core.model.AetherScanMode.TURBO)
+            else -> persisted.aetherSettings
         }
         val dns = persisted.dnsSettings
         val mhr = persisted.mhrSettings
@@ -295,13 +317,16 @@ class WindowsVpnController(
                                 bypassIps += ip
                                 activeEndpointLabel = "$ip:$port"
                                 store.update { cur ->
+                                    val keepPinned = !cur.aetherSettings.scanForEndpoint &&
+                                        cur.aetherSettings.endpointIp.isNotBlank() &&
+                                        cur.aetherSettings.endpointIp != cur.aetherSettings.lastScannedEndpointIp
                                     cur.copy(
                                         aetherSettings = cur.aetherSettings.copy(
-                                            endpointIp = ip,
-                                            endpointPort = port,
+                                            endpointIp = if (keepPinned) cur.aetherSettings.endpointIp else ip,
+                                            endpointPort = if (keepPinned) cur.aetherSettings.endpointPort else port,
                                             lastScannedEndpointIp = ip,
                                             lastScannedEndpointPort = port,
-                                            scanForEndpoint = false,
+                                            scanForEndpoint = if (keepPinned) false else false,
                                         ),
                                     )
                                 }
@@ -312,6 +337,7 @@ class WindowsVpnController(
                                 discoveredExitLoc = exLoc
                             },
                             onLastLine = { lastLogLine = it },
+                            forceFreshScan = forceFreshScan,
                         )
                     }
                     ActiveSectionEngine.GAMING -> {
@@ -932,14 +958,32 @@ class WindowsVpnController(
             DnsEngineType.CUSTOM_DNSTT -> {
                 val dnsttExe = coreLocator.binaryFile("dnstt-client.exe")
                 if (!dnsttExe.exists()) return ConnectionError.MissingBinary("dnstt-client.exe", dnsttExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+                val cleanPub = dns.publicKeyHex.trim()
+                if (dns.nameserver.isBlank() || cleanPub.isBlank() || cleanPub == "-") {
+                    return ConnectionError.DnsBlocked(
+                        reasonEn = "Nameserver domain or 64-char hex Public Key is missing. On OpenTunnel, a '-' next to DNSTT Public Key means SlowDNS/DNSTT is disabled on that server (pick another server with a real key, or use Auto DNS Firewall Tunnel).",
+                        reasonFa = "کلید عمومی سرور (Public Key) یا دامنه Nameserver وارد نشده است! در اسکرین‌شات OpenTunnel روبه‌روی DNSTT PUBLIC KEY خالی (علامت خط تیره) است یعنی این سرور سرویس SlowDNS ندارد؛ سروری بسازید که کلید عمومی ۶۴ کاراکتری بدهد یا حالت بالا را روی «تونل از فایروال DNS (خودکار)» بگذارید.",
+                    )
+                }
+                if (dns.innerProtocol == DnsInnerProtocol.SSH && dns.sshUsername.isBlank()) {
+                    return ConnectionError.DnsBlocked(
+                        reasonEn = "Enter SSH Username & Password for DNSTT + SSH mode.",
+                        reasonFa = "در حالت DNSTT + SSH نام کاربری و رمز SSH را وارد کنید یا پروتکل داخلی را روی SOCKS5 بگذارید.",
+                    )
+                }
+                val resolverHost = dns.resolverAddress.trim().substringBefore(':')
+                if (resolverHost in setOf("178.22.122.100", "185.51.200.2", "78.157.42.100", "78.157.42.101", "10.202.10.202", "10.202.10.102", "10.202.10.10")) {
+                    logs.append("DNSTT", LogLevel.WARN, "نکته: DNS فعلی ($resolverHost) مخصوص گیم/رفع تحریم است و معمولاً کوئری DNSTT را رد نمی‌کند؛ از «اسکن نشتی پورت ۵۳» برای پیدا کردن DNS مناسب استفاده کنید.")
+                }
                 val effectiveFreq = (if (dns.mode == DnsTunnelMode.SUPER_DNS) maxOf(dns.tunnelFrequency, 4) else dns.tunnelFrequency).coerceIn(1, 8)
                 val directSocks = dns.innerProtocol == DnsInnerProtocol.SOCKS5
                 val dnsttListenPort = if (directSocks) coreSocksPort else coreSocksPort - 1
+                val dnsttBindHost = if (directSocks && app.allowLan) "0.0.0.0" else "127.0.0.1"
 
                 if (effectiveFreq > 1) {
                     val basePort = 10831
                     val healthyPorts = mutableListOf<Int>()
-                    logs.append("DNSTT", LogLevel.INFO, "Launching $effectiveFreq parallel DNSTT frequency channels -> 127.0.0.1:$dnsttListenPort")
+                    logs.append("DNSTT", LogLevel.INFO, "Launching $effectiveFreq parallel DNSTT frequency channels -> $dnsttBindHost:$dnsttListenPort")
                     for (idx in 0 until effectiveFreq) {
                         val port = basePort + idx
                         val args = argBuilder.buildDnsttArgs(dns, localSocksPort = port)
@@ -960,13 +1004,13 @@ class WindowsVpnController(
                         }
                     }
                     if (healthyPorts.isEmpty()) return ConnectionError.HandshakeTimeout("No DNSTT frequency channels bound locally.")
-                    val lb = LocalTcpLoadBalancer(listenPort = dnsttListenPort, upstreamPorts = healthyPorts)
-                    if (!lb.start()) return ConnectionError.ProcessExited(-1, "Failed to bind DNSTT load balancer on 127.0.0.1:$dnsttListenPort")
+                    val lb = LocalTcpLoadBalancer(listenPort = dnsttListenPort, upstreamPorts = healthyPorts, bindHost = dnsttBindHost)
+                    if (!lb.start()) return ConnectionError.ProcessExited(-1, "Failed to bind DNSTT load balancer on $dnsttBindHost:$dnsttListenPort")
                     dnsttLoadBalancer = lb
-                    logs.append("DNSTT", LogLevel.INFO, "DNSTT Multi-Frequency active: ${healthyPorts.size}/$effectiveFreq parallel channels -> 127.0.0.1:$dnsttListenPort")
+                    logs.append("DNSTT", LogLevel.INFO, "DNSTT Multi-Frequency active: ${healthyPorts.size}/$effectiveFreq parallel channels -> $dnsttBindHost:$dnsttListenPort")
                     if (directSocks) return null
                 } else {
-                    val dnsttArgs = argBuilder.buildDnsttArgs(dns, localSocksPort = dnsttListenPort)
+                    val dnsttArgs = argBuilder.buildDnsttArgs(dns, localSocksPort = dnsttListenPort, bindHost = dnsttBindHost)
                     val dnsttProc = ProcessBuilder(listOf(dnsttExe.absolutePath) + dnsttArgs)
                         .directory(dnsttExe.parentFile)
                         .redirectErrorStream(true)
@@ -1349,7 +1393,9 @@ class WindowsVpnController(
     }
 
     private fun isRetryableConnectionError(err: ConnectionError): Boolean =
-        err !is ConnectionError.MissingBinary && err !is ConnectionError.PermissionDenied
+        err !is ConnectionError.MissingBinary &&
+            err !is ConnectionError.PermissionDenied &&
+            err !is ConnectionError.DnsBlocked
 
     private fun activeNetworkSignature(): String = runCatching {
         NetworkInterface.getNetworkInterfaces()
@@ -1406,25 +1452,28 @@ class WindowsVpnController(
                 if (networkWasOffline || (lastSig.isNotEmpty() && curSig != lastSig)) {
                     val reason = if (networkWasOffline) "Internet restored ($curSig)" else "Network switched ($lastSig -> $curSig)"
                     logs.append("Watchdog", LogLevel.INFO, "$reason — refreshing tunnel automatically...")
-                    if (section == ActiveSectionEngine.AETHER && store.stateFlow.value.aetherSettings.endpointIp.isNotBlank()) {
-                        store.updateAetherSettings { it.copy(scanForEndpoint = true, endpointIp = "") }
+                    if (section == ActiveSectionEngine.AETHER) {
+                        resetAutoCachedEndpointIfUnpinned()
                     }
                     connectJob?.cancel()
-                    connectJob = scope.launch { executeConnection(section) }
+                    connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
                     return@launch
                 }
                 lastSig = curSig
 
                 val expectedGateway = (section != ActiveSectionEngine.MHR || !store.stateFlow.value.mhrSettings.proxyOnly)
+                val expectedBridge = (section == ActiveSectionEngine.FIREFOX_VPN && store.stateFlow.value.appSettings.firefoxIrancellBridgeEnabled)
                 val coreDead = coreProcess?.let { !it.isAlive } ?: false
                 val gwDead = expectedGateway && (gatewayProcess?.let { !it.isAlive } ?: false)
-                if (coreDead || gwDead) {
+                val bridgeDead = expectedBridge && (firefoxBridgeProcess?.let { !it.isAlive } ?: false)
+                val secDead = secondaryProcess?.let { !it.isAlive } ?: false
+                if (coreDead || gwDead || bridgeDead || secDead) {
                     logs.append("Watchdog", LogLevel.WARN, "Core/Gateway process exited unexpectedly — auto-reconnecting...")
                     if (section == ActiveSectionEngine.AETHER) {
-                        store.updateAetherSettings { it.copy(scanForEndpoint = true, endpointIp = "") }
+                        resetAutoCachedEndpointIfUnpinned()
                     }
                     connectJob?.cancel()
-                    connectJob = scope.launch { executeConnection(section) }
+                    connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
                     return@launch
                 }
 
@@ -1442,16 +1491,26 @@ class WindowsVpnController(
                         if (consecutiveProbesFailed >= 4) {
                             logs.append("Watchdog", LogLevel.WARN, "Tunnel stalled across consecutive checks while internet is UP — refreshing connection...")
                             if (section == ActiveSectionEngine.AETHER) {
-                                store.updateAetherSettings { it.copy(scanForEndpoint = true, endpointIp = "") }
+                                resetAutoCachedEndpointIfUnpinned()
                             }
                             connectJob?.cancel()
-                            connectJob = scope.launch { executeConnection(section) }
+                            connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
                             return@launch
                         }
                     } else {
                         consecutiveProbesFailed = 0
                     }
                 }
+            }
+        }
+    }
+
+    private fun resetAutoCachedEndpointIfUnpinned() {
+        store.updateAetherSettings { cur ->
+            if (cur.scanForEndpoint || cur.endpointIp == cur.lastScannedEndpointIp) {
+                cur.copy(scanForEndpoint = true, endpointIp = "")
+            } else {
+                cur
             }
         }
     }
@@ -1483,9 +1542,9 @@ class WindowsVpnController(
                 delay(waitMs)
                 if (userRequestedDisconnect) return@launch
                 if (section == ActiveSectionEngine.AETHER) {
-                    store.updateAetherSettings { it.copy(scanForEndpoint = true, endpointIp = "") }
+                    resetAutoCachedEndpointIfUnpinned()
                 }
-                executeConnection(section)
+                executeConnection(section, forceFreshScan = true)
                 if (_tunnelState.value is TunnelState.Connected) return@launch
                 if (attempt >= 5) {
                     logs.append("Watchdog", LogLevel.WARN, "Paused auto-retries after 5 attempts; will auto-retry when network changes.")
@@ -1496,7 +1555,7 @@ class WindowsVpnController(
                         if (nowSig.isNotEmpty() && nowSig != baseline) {
                             logs.append("Watchdog", LogLevel.INFO, "Network changed ($nowSig) — resuming auto-reconnect...")
                             connectJob?.cancel()
-                            connectJob = scope.launch { executeConnection(section) }
+                            connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
                             return@launch
                         }
                         if (nowSig.isEmpty()) baseline = ""
@@ -1520,6 +1579,7 @@ class WindowsVpnController(
         }
         killProcessTree(coreProcess)
         coreProcess = null
+        killOrphanedFirefoxWindows()
         killOrphanedPsiphonWindows()
         killProcessTree(secondaryProcess)
         secondaryProcess = null
@@ -1797,10 +1857,14 @@ class WindowsVpnController(
         extraCsv: String = "",
         onProgress: ((Int, Int) -> Unit)? = null,
     ): List<DnsE2EResult> = withContext(Dispatchers.IO) {
-        val probeHost = if (store.stateFlow.value.dnsSettings.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
+        val dns = store.stateFlow.value.dnsSettings
+        val probeHost = if (dns.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
+        val checkLeak = dns.engineType != DnsEngineType.DNS_CHANGER
         val results = DnsE2EScanner.scanResolvers(
             extraIpsCsv = extraCsv,
             probeDomain = probeHost,
+            blackoutLeakCheck = checkLeak,
+            tunnelNameserver = dns.nameserver,
             onProgress = onProgress,
         )
         val cleanCount = results.count { it.isReachable && !it.isPoisoned }

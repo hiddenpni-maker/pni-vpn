@@ -12,6 +12,7 @@ dependencies {
     api(libs.okhttp)
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
+    api(libs.zxing.core)
     implementation(libs.javax.inject)
 
     testImplementation(libs.junit)

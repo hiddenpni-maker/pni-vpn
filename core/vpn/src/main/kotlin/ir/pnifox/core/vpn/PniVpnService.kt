@@ -184,6 +184,7 @@ class PniVpnService : VpnService() {
 
         val requestedSection = intent?.getStringExtra(EXTRA_SECTION)
             ?.let { runCatching { ActiveSectionEngine.valueOf(it) }.getOrNull() }
+        isRunning = true
         userRequestedStop = false
         reconnectJob?.cancel()
         reconnectJob = null
@@ -767,6 +768,7 @@ class PniVpnService : VpnService() {
     }
 
     private fun teardownAndStop(keepErrorState: Boolean = false) {
+        isRunning = false
         connectJob?.cancel()
         statsJob?.cancel()
         runCatching { tProxyService?.stop() }
@@ -791,6 +793,7 @@ class PniVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         runCatching { unregisterReceiver(screenStateReceiver) }
         runCatching {
             val cm = getSystemService(ConnectivityManager::class.java)
@@ -806,6 +809,8 @@ class PniVpnService : VpnService() {
     }
 
     companion object {
+        @Volatile
+        var isRunning: Boolean = false
         const val ACTION_START = "ir.pnifox.core.vpn.START"
         const val ACTION_STOP = "ir.pnifox.core.vpn.STOP"
         const val EXTRA_SECTION = "section"

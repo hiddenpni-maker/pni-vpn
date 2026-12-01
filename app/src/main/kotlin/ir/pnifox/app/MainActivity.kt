@@ -11,33 +11,47 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.core.ui.LocalPnifoxDarkMode
+import ir.pnifox.core.ui.PnifoxRadius
+import ir.pnifox.core.ui.PnifoxSpatialTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,9 +59,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
+import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
 import ir.pnifox.core.model.UpdateDownloadState
 import ir.pnifox.core.vpn.AndroidInAppUpdater
+import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.core.network.AppUpdateChecker
 import ir.pnifox.feature.mhr.MhrRoute
 import androidx.compose.material.icons.rounded.Public
@@ -128,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var preferencesRepo: PreferencesRepository
     @Inject lateinit var dataRepo: PnifoxDataRepository
+    @Inject lateinit var vpnController: VpnController
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -154,7 +171,10 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(loadedSettings?.autoCheckUpdates) {
                 if (loadedSettings?.autoCheckUpdates == true) {
-                    val state = AppUpdateChecker().checkLatestRelease(installedVersion)
+                    val state = AppUpdateChecker().checkLatestRelease(
+                        currentVersionName = installedVersion,
+                        supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                    )
                     if (state is UpdateCheckState.UpdateAvailable &&
                         state.info.latestTag != loadedSettings?.lastDismissedUpdateTag
                     ) {
@@ -254,9 +274,11 @@ class MainActivity : ComponentActivity() {
                                         AndroidInAppUpdater.launchApkInstaller(this@MainActivity, java.io.File(ready.filePath))
                                     } else {
                                         lifecycleScope.launch {
+                                            val activeSocks = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
                                             AndroidInAppUpdater.downloadAndInstall(
                                                 context = this@MainActivity,
                                                 info = upd,
+                                                activeSocksPort = activeSocks,
                                                 onState = { dlState = it },
                                             )
                                         }
@@ -323,6 +345,18 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingShareIntent(intent: Intent?) {
         val rawUri = intent?.dataString ?: return
+        if (rawUri.startsWith("pnifox://backup/", ignoreCase = true)) {
+            ConfigBackupCodec.parseBackup(rawUri).onSuccess { bundle ->
+                lifecycleScope.launch {
+                    if (bundle.profiles.isNotEmpty()) dataRepo.saveProfiles(bundle.profiles)
+                    bundle.subscriptions.forEach { dataRepo.saveSubscription(it) }
+                    preferencesRepo.updateAppSettings { cur ->
+                        cur.copy(activeProfileId = cur.activeProfileId ?: bundle.profiles.firstOrNull()?.id)
+                    }
+                }
+            }
+            return
+        }
         val profiles = ShareLinkParser.parseBatch(rawUri)
         if (profiles.isEmpty()) return
         lifecycleScope.launch {
@@ -383,17 +417,40 @@ private fun PnifoxRootScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    val hierarchy = backStackEntry?.destination?.hierarchy
-                    BottomTab.entries.forEach { tab ->
-                        val selected = hierarchy?.any { it.route == tab.route } == true
-                        val label = if (language == AppLanguage.PERSIAN) tab.labelFa else tab.labelEn
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navigateToTab(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = label, modifier = Modifier.size(21.dp)) },
-                            label = { Text(text = label, fontSize = 10.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                val isDark = LocalPnifoxDarkMode.current
+                val dockColor = if (isDark) PnifoxSpatialTokens.GlassDock else MaterialTheme.colorScheme.surface
+                Surface(
+                    color = dockColor,
+                    tonalElevation = 0.dp,
+                ) {
+                    Column {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.25f else 0.14f),
                         )
+                        NavigationBar(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            tonalElevation = 0.dp,
+                        ) {
+                            val hierarchy = backStackEntry?.destination?.hierarchy
+                            BottomTab.entries.forEach { tab ->
+                                val selected = hierarchy?.any { it.route == tab.route } == true
+                                val label = if (language == AppLanguage.PERSIAN) tab.labelFa else tab.labelEn
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateToTab(tab.route) },
+                                    icon = { Icon(tab.icon, contentDescription = label, modifier = Modifier.size(22.dp)) },
+                                    label = { Text(text = label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -408,23 +465,54 @@ private fun PnifoxRootScreen(
         ) {
             composable(BottomTab.HUB.route) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Compact unified section switcher list (رفع فیلتر | گیمینگ | رله MHR)
-                    Row(
+                    // Spatial frosted glass Hub section selector pills
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(PnifoxRadius.lg),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
-                        HubSubSection.entries.forEach { sub ->
-                            val isSelected = activeHubSection == sub
-                            val lbl = if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn
-                            androidx.compose.material3.FilterChip(
-                                selected = isSelected,
-                                onClick = { activeHubSection = sub },
-                                leadingIcon = { Icon(sub.icon, null, modifier = Modifier.size(16.dp)) },
-                                label = { Text(lbl, maxLines = 1, softWrap = false, fontSize = 12.sp) },
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            HubSubSection.entries.forEach { sub ->
+                                val isSelected = activeHubSection == sub
+                                val lbl = if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn
+                                Surface(
+                                    onClick = { activeHubSection = sub },
+                                    shape = RoundedCornerShape(PnifoxRadius.md),
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent,
+                                    border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)) else null,
+                                    modifier = Modifier.heightIn(min = 34.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            sub.icon,
+                                            null,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Text(
+                                            lbl,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

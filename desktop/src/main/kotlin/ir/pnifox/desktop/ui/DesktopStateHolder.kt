@@ -6,7 +6,10 @@ import ir.pnifox.core.model.AetherSettings
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.AppUpdateInfo
+import ir.pnifox.core.model.DnsEngineType
+import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
+import ir.pnifox.core.model.TelegramProxyEntry
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingSettings
 import ir.pnifox.core.model.LogEntry
@@ -28,6 +31,7 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
 import ir.pnifox.core.model.UpdateDownloadState
 import ir.pnifox.core.network.AppUpdateChecker
+import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.network.FirefoxAccountInfo
 import ir.pnifox.core.network.FirefoxCoreSettings
 import ir.pnifox.core.network.FirefoxLocationInfo
@@ -35,14 +39,20 @@ import ir.pnifox.core.network.FirefoxPanelClient
 import ir.pnifox.core.network.FirefoxSignInState
 import ir.pnifox.core.network.FirefoxStatusSnapshot
 import ir.pnifox.core.network.MhrShareCodec
+import ir.pnifox.core.network.PnifoxBackupBundle
 import ir.pnifox.core.network.ShareLinkParser
+import ir.pnifox.core.vpn.BlackoutDiagnosisSummary
 import ir.pnifox.core.vpn.DnsE2EResult
+import ir.pnifox.core.vpn.DnsE2EScanner
 import ir.pnifox.core.vpn.EchBootstrapResolver
 import ir.pnifox.core.vpn.JvmScanCandidateResult
 import ir.pnifox.core.vpn.JvmScanProgress
 import ir.pnifox.core.vpn.LanNetworkHelper
+import ir.pnifox.core.vpn.SlipnetLinkParser
+import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.vpn.RealDelaySocketProber
+import ir.pnifox.core.vpn.ServerListMaintenance
 import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.core.WindowsSecurityHelper
 import ir.pnifox.desktop.core.WindowsSubscriptionFetcher
@@ -61,11 +71,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.UUID
@@ -104,6 +116,7 @@ data class DesktopUiState(
     val isSyncingSubs: Boolean = false,
     val isTestingPing: Boolean = false,
     val isTestingAllServers: Boolean = false,
+    val pingingProfileIds: Set<String> = emptySet(),
     val isScanning: Boolean = false,
     val scanProgressText: String = "",
     val scanResults: List<JvmScanCandidateResult> = emptyList(),
@@ -120,6 +133,9 @@ data class DesktopUiState(
     val dnsE2eResults: List<DnsE2EResult> = emptyList(),
     val isScanningDnsE2e: Boolean = false,
     val dnsE2eProgressText: String = "",
+    val dnsBlackoutDiagnosis: BlackoutDiagnosisSummary? = null,
+    val isProbingTelegramProxies: Boolean = false,
+    val slipnetImportFeedback: String? = null,
     val gamingPingResults: Map<String, Int?> = emptyMap(),
     val isRunningDnsSpy: Boolean = false,
     val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
@@ -131,7 +147,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.9",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.0",
 )
 
 private data class RuntimeUiFlags(
@@ -142,6 +158,7 @@ private data class RuntimeUiFlags(
     val isCaActionRunning: Boolean = false,
     val isTestingPing: Boolean = false,
     val isTestingAllServers: Boolean = false,
+    val pingingProfileIds: Set<String> = emptySet(),
     val isScanning: Boolean = false,
     val scanProgressText: String = "",
     val scanResults: List<JvmScanCandidateResult> = emptyList(),
@@ -158,6 +175,9 @@ private data class RuntimeUiFlags(
     val dnsE2eResults: List<DnsE2EResult> = emptyList(),
     val isScanningDnsE2e: Boolean = false,
     val dnsE2eProgressText: String = "",
+    val dnsBlackoutDiagnosis: BlackoutDiagnosisSummary? = null,
+    val isProbingTelegramProxies: Boolean = false,
+    val slipnetImportFeedback: String? = null,
     val gamingPingResults: Map<String, Int?> = emptyMap(),
     val isTestingGamingPings: Boolean = false,
     val isRunningDnsSpy: Boolean = false,
@@ -236,6 +256,7 @@ class DesktopStateHolder {
             isSyncingSubs = f.isSyncingSubs,
             isTestingPing = f.isTestingPing,
             isTestingAllServers = f.isTestingAllServers,
+            pingingProfileIds = f.pingingProfileIds,
             isScanning = f.isScanning,
             scanProgressText = f.scanProgressText,
             scanResults = f.scanResults,
@@ -252,6 +273,9 @@ class DesktopStateHolder {
             dnsE2eResults = f.dnsE2eResults,
             isScanningDnsE2e = f.isScanningDnsE2e,
             dnsE2eProgressText = f.dnsE2eProgressText,
+            dnsBlackoutDiagnosis = f.dnsBlackoutDiagnosis,
+            isProbingTelegramProxies = f.isProbingTelegramProxies,
+            slipnetImportFeedback = f.slipnetImportFeedback,
             gamingPingResults = f.gamingPingResults,
             isRunningDnsSpy = f.isRunningDnsSpy,
             dnsSpyResults = f.dnsSpyResults,
@@ -464,17 +488,95 @@ class DesktopStateHolder {
     fun runDnsE2EScan(extraCsv: String = "") {
         if (flags.value.isScanningDnsE2e) return
         scope.launch {
-            flags.value = flags.value.copy(isScanningDnsE2e = true, dnsE2eProgressText = "Scanning Port-53 resolvers (No ICMP)...")
+            flags.value = flags.value.copy(isScanningDnsE2e = true, dnsE2eProgressText = "Scanning Port-53 resolvers & external NS leak...")
             val results = controller.scanDnsE2E(extraCsv) { done, total ->
                 flags.value = flags.value.copy(dnsE2eProgressText = "Scanned $done/$total resolvers (UDP Port 53)...")
             }
             val clean = results.count { it.isReachable && !it.isPoisoned }
             val poisoned = results.count { it.isPoisoned }
+            val dns = store.stateFlow.value.dnsSettings
+            val diagnosis = DnsE2EScanner.diagnoseBlackout(
+                results = results,
+                hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
+            )
             flags.value = flags.value.copy(
                 isScanningDnsE2e = false,
                 dnsE2eResults = results,
+                dnsBlackoutDiagnosis = diagnosis,
                 dnsE2eProgressText = "Done: $clean clean, $poisoned poisoned (10.10.34.x)",
             )
+        }
+    }
+
+    fun importSlipnetLink(rawLink: String, isFa: Boolean) {
+        val parsed = SlipnetLinkParser.parse(rawLink)
+        parsed.fold(
+            onSuccess = { cfg ->
+                updateDns {
+                    it.copy(
+                        engineType = DnsEngineType.CUSTOM_DNSTT,
+                        mode = cfg.tunnelMode,
+                        resolverAddress = cfg.resolverAddress,
+                        secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(cfg.resolverAddress),
+                        nameserver = cfg.nameserver,
+                        publicKeyHex = cfg.publicKeyHex,
+                        innerProtocol = cfg.innerProtocol,
+                        sshUsername = cfg.sshUsername,
+                        sshPassword = cfg.sshPassword,
+                    )
+                }
+                val msg = if (isFa) "${cfg.name}: ${cfg.noteFa}" else "${cfg.name}: ${cfg.noteEn}"
+                logs.append("SlipNet", LogLevel.INFO, "Imported ${cfg.protocolKind} ns=${cfg.nameserver}")
+                flags.value = flags.value.copy(slipnetImportFeedback = msg)
+                setBanner(msg)
+            },
+            onFailure = { err ->
+                val msg = if (isFa) "خطا در خواندن لینک: ${err.message}" else "Import failed: ${err.message}"
+                flags.value = flags.value.copy(slipnetImportFeedback = msg)
+            },
+        )
+    }
+
+    fun importTelegramProxies(rawText: String, probeImmediately: Boolean = true) {
+        val parsed = TelegramProxyToolkit.parseProxies(rawText)
+        if (parsed.isEmpty()) {
+            setBanner("No valid tg://proxy or t.me/proxy link found.")
+            return
+        }
+        updateDns { dns ->
+            val merged = (parsed + dns.telegramProxies)
+                .distinctBy { "${it.server}:${it.port}:${it.secret}" }
+            dns.copy(telegramProxies = merged)
+        }
+        if (probeImmediately) {
+            probeAllTelegramProxies()
+        }
+    }
+
+    fun probeAllTelegramProxies() {
+        val list = store.stateFlow.value.dnsSettings.telegramProxies
+        if (list.isEmpty() || flags.value.isProbingTelegramProxies) return
+        scope.launch {
+            flags.value = flags.value.copy(isProbingTelegramProxies = true)
+            val probed = list.map { entry -> TelegramProxyToolkit.probeProxy(entry) }
+                .sortedWith(
+                    compareBy<TelegramProxyEntry>(
+                        { it.isReachable != true },
+                        { it.lastPingMs ?: Int.MAX_VALUE },
+                    ),
+                )
+            updateDns { dns -> dns.copy(telegramProxies = probed) }
+            flags.value = flags.value.copy(isProbingTelegramProxies = false)
+        }
+    }
+
+    fun deleteTelegramProxy(id: String) {
+        updateDns { dns -> dns.copy(telegramProxies = dns.telegramProxies.filterNot { it.id == id }) }
+    }
+
+    fun openTelegramUri(uri: String) {
+        WindowsSecurityHelper.openExternalUrl(uri).onFailure { err ->
+            setBanner("Open Telegram URI failed: ${err.message}")
         }
     }
 
@@ -545,6 +647,25 @@ class DesktopStateHolder {
         scope.launch { controller.reconnectActive() }
     }
 
+    fun rescanAndReconnectAether() {
+        store.updateAetherSettings {
+            it.copy(
+                endpointIp = "",
+                lastScannedEndpointIp = "",
+                scanForEndpoint = true,
+                scanMode = ir.pnifox.core.model.AetherScanMode.TURBO,
+            )
+        }
+        setBanner("Scanning WARP subnets...")
+        scope.launch {
+            controller.reconnectSection(
+                section = ActiveSectionEngine.AETHER,
+                fastScan = true,
+                forceFreshScan = true,
+            )
+        }
+    }
+
     fun testActiveRealPing() {
         if (flags.value.isTestingPing) return
         scope.launch {
@@ -580,6 +701,12 @@ class DesktopStateHolder {
             setBanner("Paste config URI, Base64, JSON, Clash YAML, or https:// subscription link.")
             return
         }
+        if (trimmed.startsWith("pnifox://backup/", ignoreCase = true) ||
+            (trimmed.startsWith("{") && trimmed.contains("\"profiles\""))
+        ) {
+            importBackup(trimmed)
+            return
+        }
         val parsed = ShareLinkParser.parseBatch(trimmed)
         if (parsed.isNotEmpty()) {
             store.saveProfiles(parsed)
@@ -587,6 +714,12 @@ class DesktopStateHolder {
                 store.updateAppSettings { it.copy(activeProfileId = parsed.first().id) }
             }
             setBanner("Imported ${parsed.size} server profile(s).")
+            return
+        }
+
+        val backupRes = ConfigBackupCodec.parseBackup(trimmed)
+        if (backupRes.isSuccess) {
+            applyBackupBundle(backupRes.getOrThrow())
             return
         }
 
@@ -602,7 +735,59 @@ class DesktopStateHolder {
             return
         }
 
-        setBanner("No valid URI, Base64, Clash YAML, or Xray/Sing-box/MASQUE JSON found.")
+        setBanner("No valid URI, Base64, Clash YAML, pnifox://backup token, or Xray/Sing-box/MASQUE JSON found.")
+    }
+
+    fun exportBackupBundle(): PnifoxBackupBundle {
+        val state = store.stateFlow.value
+        val app = state.appSettings
+        return PnifoxBackupBundle(
+            profiles = state.profiles,
+            subscriptions = state.subscriptions,
+            customDirectRules = app.customDirectRules,
+            customBlockRules = app.customBlockRules,
+            localDns = app.localDns,
+            antiSanctionDns = app.antiSanctionDns,
+            bypassIranEnabled = app.bypassIranEnabled,
+            bypassPrivateLanEnabled = app.bypassPrivateLanEnabled,
+            blockAdsEnabled = app.blockAdsEnabled,
+        )
+    }
+
+    fun exportBackupJson(): String = ConfigBackupCodec.exportJson(exportBackupBundle())
+
+    fun exportBackupQrToken(): String = ConfigBackupCodec.exportShareToken(exportBackupBundle())
+
+    fun importBackup(rawText: String): Result<PnifoxBackupBundle> {
+        val parsed = ConfigBackupCodec.parseBackup(rawText)
+        parsed.onSuccess { bundle ->
+            applyBackupBundle(bundle)
+        }.onFailure { err ->
+            setBanner("خطا در بازیابی بکاپ: ${err.message ?: "داده نامعتبر"}")
+        }
+        return parsed
+    }
+
+    private fun applyBackupBundle(bundle: PnifoxBackupBundle) {
+        if (bundle.profiles.isNotEmpty()) {
+            store.saveProfiles(bundle.profiles)
+        }
+        bundle.subscriptions.forEach { store.saveSubscription(it) }
+        store.updateAppSettings { cur ->
+            cur.copy(
+                activeProfileId = cur.activeProfileId ?: bundle.profiles.firstOrNull()?.id,
+                customDirectRules = bundle.customDirectRules.ifBlank { cur.customDirectRules },
+                customBlockRules = bundle.customBlockRules.ifBlank { cur.customBlockRules },
+                localDns = bundle.localDns.ifBlank { cur.localDns },
+                antiSanctionDns = bundle.antiSanctionDns.ifBlank { cur.antiSanctionDns },
+                bypassIranEnabled = bundle.bypassIranEnabled,
+                bypassPrivateLanEnabled = bundle.bypassPrivateLanEnabled,
+                blockAdsEnabled = bundle.blockAdsEnabled,
+            )
+        }
+        val msg = "بکاپ بازیابی شد: ${bundle.profiles.size} سرور و ${bundle.subscriptions.size} اشتراک ✓"
+        logs.append("Backup", LogLevel.INFO, msg)
+        setBanner(msg)
     }
 
     fun addSubscription(name: String, url: String) {
@@ -705,23 +890,20 @@ class DesktopStateHolder {
         if (flags.value.isSyncingSubs) return
         scope.launch {
             flags.value = flags.value.copy(isSyncingSubs = true, statusBanner = "Testing public servers & picking top 4 working nodes...")
+            val (httpPort, socksPort) = controller.activeProxyPorts()
             val feeds = listOf(
                 "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
                 "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
             )
             val candidates = mutableListOf<ProxyProfile>()
             for (url in feeds) {
-                runCatching {
-                    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 5000
-                        readTimeout = 7000
-                    }
-                    val body = conn.inputStream.bufferedReader().readText()
-                    conn.disconnect()
-                    val decoded = runCatching {
-                        if (!body.contains("://")) String(java.util.Base64.getDecoder().decode(body.trim())) else body
-                    }.getOrDefault(body)
-                    candidates += ShareLinkParser.parseBatch(decoded)
+                subscriptionFetcher.fetch(
+                    url = url,
+                    groupId = "manual",
+                    activeHttpPort = httpPort,
+                    activeSocksPort = socksPort,
+                ).onSuccess { outcome ->
+                    candidates += outcome.profiles
                 }
                 if (candidates.size >= 30) break
             }
@@ -729,20 +911,22 @@ class DesktopStateHolder {
                 .filter { it.address.isNotBlank() && it.port in 1..65535 }
                 .distinctBy { "${it.address}:${it.port}" }
                 .take(28)
-            val top4 = kotlinx.coroutines.coroutineScope {
-                unique.map { p ->
-                    async {
-                        val ms = runCatching {
-                            val t0 = System.nanoTime()
-                            java.net.Socket().use { s ->
-                                s.connect(java.net.InetSocketAddress(p.address, p.port), 1800)
-                            }
-                            ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-                        }.getOrNull()
-                        if (ms != null) p.copy(lastPingMs = ms) else null
-                    }
-                }.awaitAll().filterNotNull()
-            }.sortedBy { it.lastPingMs ?: Int.MAX_VALUE }.take(4)
+            val top4 = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                kotlinx.coroutines.coroutineScope {
+                    unique.map { p ->
+                        async {
+                            val ms = runCatching {
+                                val t0 = System.nanoTime()
+                                java.net.Socket().use { s ->
+                                    s.connect(java.net.InetSocketAddress(p.address, p.port), 1800)
+                                }
+                                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                            }.getOrNull()
+                            if (ms != null) p.copy(lastPingMs = ms) else null
+                        }
+                    }.awaitAll().filterNotNull()
+                }.sortedBy { it.lastPingMs ?: Int.MAX_VALUE }.take(4)
+            }
 
             if (top4.isEmpty()) {
                 flags.value = flags.value.copy(isSyncingSubs = false, statusBanner = "No responsive public servers found right now.")
@@ -864,7 +1048,9 @@ class DesktopStateHolder {
 
     fun pingProfile(profile: ProxyProfile) {
         scope.launch {
+            flags.update { it.copy(pingingProfileIds = it.pingingProfileIds + profile.id) }
             val ms = measureSingleProfileHttpDelay(profile)
+            flags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
             store.saveProfiles(listOf(profile.copy(lastPingMs = ms ?: -1)))
             setBanner(if (ms != null) "${profile.name}: ${ms}ms (HTTP 204)" else "${profile.name}: Timeout")
         }
@@ -872,59 +1058,102 @@ class DesktopStateHolder {
 
     private var pingAllJob: kotlinx.coroutines.Job? = null
 
-    fun pingAllProfiles() {
+    fun pingAllProfiles(useRealDelay: Boolean = true) {
         if (flags.value.isTestingAllServers) {
             pingAllJob?.cancel()
             pingAllJob = null
-            flags.value = flags.value.copy(
-                isTestingAllServers = false,
-                statusBanner = "تست پینگ متوقف شد",
-            )
+            flags.update {
+                it.copy(
+                    isTestingAllServers = false,
+                    pingingProfileIds = emptySet(),
+                    statusBanner = "تست پینگ متوقف شد",
+                )
+            }
             return
         }
         val list = store.stateFlow.value.profiles
         if (list.isEmpty()) return
+        val modeLabel = if (useRealDelay) "Real Delay 204" else "TCP Ping"
         pingAllJob = scope.launch {
-            flags.value = flags.value.copy(
-                isTestingAllServers = true,
-                statusBanner = "تست پینگ... 0/${list.size}",
-            )
+            flags.update {
+                it.copy(
+                    isTestingAllServers = true,
+                    statusBanner = "تست $modeLabel... 0/${list.size}",
+                )
+            }
             val okCount = java.util.concurrent.atomic.AtomicInteger(0)
             val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
             val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
             try {
-                val sem = kotlinx.coroutines.sync.Semaphore(6)
-                kotlinx.coroutines.withTimeoutOrNull(35_000L) {
-                    kotlinx.coroutines.coroutineScope {
-                        list.map { p ->
-                            async(kotlinx.coroutines.Dispatchers.IO) {
-                                sem.withPermit {
-                                    if (!isActive || cancelled.get()) return@withPermit
-                                    val ms = measureSingleProfileHttpDelay(p, hardTimeoutMs = 5_000L, cancelled = cancelled)
-                                    if (ms != null) okCount.incrementAndGet()
-                                    val done = doneCount.incrementAndGet()
-                                    store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
-                                    if (isActive) {
-                                        flags.value = flags.value.copy(
-                                            statusBanner = "تست پینگ... $done/${list.size} (${okCount.get()} سالم)",
-                                        )
+                val sem = kotlinx.coroutines.sync.Semaphore(if (useRealDelay) 6 else 12)
+                kotlinx.coroutines.coroutineScope {
+                    list.map { p ->
+                        async(Dispatchers.IO) {
+                            sem.withPermit {
+                                if (!isActive || cancelled.get()) return@withPermit
+                                flags.update { it.copy(pingingProfileIds = it.pingingProfileIds + p.id) }
+                                val ms = try {
+                                    if (useRealDelay) {
+                                        measureSingleProfileHttpDelay(p, hardTimeoutMs = 5_000L, cancelled = cancelled)
+                                    } else {
+                                        ServerListMaintenance.probeTcpConnectMs(p.address, p.port)
+                                    }
+                                } finally {
+                                    flags.update { it.copy(pingingProfileIds = it.pingingProfileIds - p.id) }
+                                }
+                                if (ms != null) okCount.incrementAndGet()
+                                val done = doneCount.incrementAndGet()
+                                store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
+                                if (isActive) {
+                                    flags.update {
+                                        it.copy(statusBanner = "$modeLabel: $done/${list.size} (${okCount.get()} سالم)")
                                     }
                                 }
                             }
-                        }.awaitAll()
-                    }
+                        }
+                    }.awaitAll()
                 }
             } catch (_: kotlinx.coroutines.CancellationException) {
                 cancelled.set(true)
             } finally {
                 cancelled.set(true)
                 pingAllJob = null
-                flags.value = flags.value.copy(
-                    isTestingAllServers = false,
-                    statusBanner = "Real Delay probe finished: ${okCount.get()}/${list.size} reachable.",
-                )
+                flags.update {
+                    it.copy(
+                        isTestingAllServers = false,
+                        pingingProfileIds = emptySet(),
+                        statusBanner = "$modeLabel finished: ${okCount.get()}/${list.size} reachable.",
+                    )
+                }
             }
         }
+    }
+
+    fun sortProfilesByFastest() {
+        val current = store.stateFlow.value.profiles
+        if (current.isEmpty()) return
+        val sorted = ServerListMaintenance.sortByFastestForPersistence(current)
+        store.saveProfiles(sorted)
+        setBanner("سرورها بر اساس سریع‌ترین پینگ مرتب شدند (${sorted.size} سرور).")
+    }
+
+    fun removeDeadProfiles() {
+        val cur = store.stateFlow.value
+        val res = ServerListMaintenance.partitionDeadProfiles(
+            profiles = cur.profiles,
+            activeProfileId = cur.appSettings.activeProfileId,
+        )
+        if (res.removed.isEmpty()) {
+            setBanner("سرور خرابی یافت نشد؛ ابتدا یک تست گروهی اجرا کنید.")
+            return
+        }
+        store.update { state ->
+            state.copy(
+                profiles = res.surviving,
+                appSettings = state.appSettings.copy(activeProfileId = res.nextActiveProfileId),
+            )
+        }
+        setBanner("تعداد ${res.removed.size} سرور خراب / Timeout حذف شد.")
     }
 
     private suspend fun measureSingleProfileHttpDelay(
@@ -1254,6 +1483,31 @@ class DesktopStateHolder {
         }
     }
 
+    fun openGitHubIssues() {
+        val url = "https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"
+        WindowsSecurityHelper.openExternalUrl(url).onFailure { err ->
+            setBanner("Open GitHub Issues failed: ${err.message}")
+        }
+    }
+
+    fun buildDiagnosticReport(): String {
+        val snap = uiState.value
+        val logLines = snap.logs.map { "[${it.timestamp}] ${it.level.name}/${it.tag}: ${it.message}" }
+        return ir.pnifox.core.vpn.DiagnosticReportBuilder.build(
+            platform = "Windows ${System.getProperty("os.arch").orEmpty()}",
+            appVersion = snap.appVersion,
+            tunnelState = snap.tunnelState,
+            appSettings = snap.persisted.appSettings,
+            binaryStatuses = snap.binaries.map { it.name to it.available },
+            recentLogs = logLines,
+            extraFields = mapOf(
+                "Windows Mode" to snap.persisted.windowsTunnelMode.name,
+                "Running As Admin" to snap.isAdmin.toString(),
+                "OS" to "${System.getProperty("os.name").orEmpty()} ${System.getProperty("os.version").orEmpty()}".trim(),
+            ),
+        )
+    }
+
     fun downloadAndInstallUpdate(info: AppUpdateInfo) {
         if (flags.value.updateDownloadState is UpdateDownloadState.Downloading) return
         val exeUrl = info.windowsExeDownloadUrl
@@ -1264,6 +1518,7 @@ class DesktopStateHolder {
             return
         }
         val isExe = exeUrl != null
+        val targetAssetName = if (isExe) info.windowsExeAssetName else info.windowsZipAssetName
         val expectedBytes = if (isExe) info.windowsExeSizeBytes else info.windowsZipSizeBytes
         val connected = controller.tunnelState.value as? TunnelState.Connected
         val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
@@ -1275,10 +1530,17 @@ class DesktopStateHolder {
             val tmpDir = File(System.getProperty("java.io.tmpdir"), "pnifox-updates").apply { mkdirs() }
             val ext = if (isExe) "exe" else "zip"
             val dest = File(tmpDir, "pnifox-update-${info.versionName}.$ext")
-            val res = AppUpdateChecker().downloadAsset(
+            val checker = AppUpdateChecker()
+            val expectedSha256 = checker.fetchExpectedSha256(
+                sumsUrl = info.windowsSha256SumsUrl,
+                assetName = targetAssetName,
+                socksPort = socksPort,
+            )
+            val res = checker.downloadAsset(
                 url = targetUrl,
                 destFile = dest,
                 socksPort = socksPort,
+                expectedSha256 = expectedSha256,
                 onProgress = { done, total ->
                     val tot = if (total > 0L) total else expectedBytes
                     val frac = if (tot > 0L) (done.toFloat() / tot.toFloat()).coerceIn(0f, 1f) else 0f
@@ -1374,6 +1636,21 @@ class DesktopStateHolder {
                 locations = locs ?: cur.locations,
                 coreSettings = cfg ?: cur.coreSettings,
             )
+        }
+    }
+
+    fun refreshFirefoxQuotaAndStatus() {
+        scope.launch(Dispatchers.IO) {
+            val st = firefoxClient.getStatus().getOrNull()
+            val accs = firefoxClient.getAccounts().getOrNull()
+            if (st != null || accs != null) {
+                updateFirefox { cur ->
+                    cur.copy(
+                        status = st ?: cur.status,
+                        accounts = accs ?: cur.accounts,
+                    )
+                }
+            }
         }
     }
 

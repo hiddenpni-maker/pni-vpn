@@ -65,7 +65,8 @@ class TProxyService(private val context: Context) {
             appendLine("socks5:")
             appendLine("  port: $socksPort")
             appendLine("  address: 127.0.0.1")
-            appendLine("  udp: 'udp'")
+            // Use TCP encapsulation fallback when upstream SOCKS5 disables native UDP Associate.
+            appendLine(if (enableUdp) "  udp: 'udp'" else "  udp: 'tcp'")
             if (useMapDns) {
                 appendLine("mapdns:")
                 appendLine("  address: $mapDnsAddress")

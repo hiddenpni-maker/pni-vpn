@@ -123,6 +123,22 @@ object PnifoxUsageGuideCatalog {
             howToUseFa = "• اگر در لاگ خطای «TLS handshake failed unexpected EOF» دیدید، حتماً گزینه Fragment را خاموش بگذارید (در برخی اینترنت‌ها پکت تکه شده بسته می‌شود).\n• در تب سرورها روی لینک‌های بدون TLS (مثل پورت 8080/80) تیک SNI Spoof را خاموش بگذارید.\n• هنگام تعویض وای‌فای به اینترنت سیم‌کارت، یک بار «اسکن مجدد» را بزنید.",
         ),
         UsageGuideCard(
+            badgeEn = "BLACKOUT RESCUE",
+            badgeFa = "نجات در قطعی کامل و تلگرام",
+            titleEn = "Port-53 Leak Scanner, slipnet://, ee Proxies & tg://socks",
+            titleFa = "اسکن نشتی پورت ۵۳، لینک slipnet:// و نجات تلگرام",
+            whenToUseEn = "Use during severe international shutdowns or when only domestic/ISP DNS or whitelisted Iranian relays stay reachable.",
+            whenToUseFa = "مخصوص زمان قطعی شدید بین‌الملل یا وقتی فقط پورت ۵۳ برخی DNSهای داخلی یا سرورهای واسط وایت‌لیست باز مانده‌اند.",
+            howToUseEn = "1. Open DNS tab -> tap 'Scan Port-53 Leak' to see if ISP resolvers (TCI, Shatel, Electro...) forward external NS queries.\n" +
+                "2. If Port-53 leak is Open: paste a slipnet:// / dnstt:// link (or Nameserver + PubKey from your VPS/OpenTunnel), apply the green resolver, tap Connect, then tap 'Open tg://socks'.\n" +
+                "3. If Port-53 is fully cut: paste tg://proxy?... links with an 'ee' FakeTLS secret hosted on a whitelisted Iranian relay and tap 'Add & Test FakeTLS'.\n" +
+                "4. To help family devices on Hotspot: turn ON Allow LAN (0.0.0.0) in the DNS Rescue card and share the QR code.",
+            howToUseFa = "۱. به تب «تونل DNS» بروید و «اسکن نشتی پورت ۵۳» را بزنید تا ببینید آیا DNSهای مخابرات، شاتل، رادار یا الکترو خروج DNS را به خارج رد می‌کنند یا نه.\n" +
+                "۲. اگر نشتی پورت ۵۳ باز بود: لینک آماده slipnet:// یا dnstt:// (یا دامنه NS + کلید سرور شخصی / OpenTunnel) را وارد کرده، بهترین DNS سبز را اعمال و متصل شوید؛ سپس دکمه «ست مستقیم روی تلگرام (tg://socks)» را بزنید.\n" +
+                "۳. اگر پورت ۵۳ هم کامل بسته بود: لینک‌های پروکسی تلگرام tg://proxy با سکرت ee (ترجیحاً روی IP سرور واسط داخل ایران وایت‌لیست) را وارد و تست FakeTLS بگیرید تا سالم‌ها جدا شوند.\n" +
+                "۴. برای گوشی‌های خانواده روی هات‌اسپات: سوییچ Allow LAN (0.0.0.0) را روشن و QR تلگرام را اسکن کنید.",
+        ),
+        UsageGuideCard(
             badgeEn = "HOTSPOT SHARE",
             badgeFa = "اشتراک به لپ‌تاپ/iOS",
             titleEn = "Share Phone VPN to Laptop & iOS (Hotspot / LAN)",

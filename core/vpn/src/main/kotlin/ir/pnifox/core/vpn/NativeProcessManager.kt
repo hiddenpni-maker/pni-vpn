@@ -549,19 +549,21 @@ class NativeProcessManager @Inject constructor(
                 buildHint = "Compile Mygod/dnstt into jniLibs.",
             )
         }
-        if (dns.nameserver.isBlank() || dns.publicKeyHex.isBlank()) {
+        val cleanPub = dns.publicKeyHex.trim()
+        if (dns.nameserver.isBlank() || cleanPub.isBlank() || cleanPub == "-") {
             return@withContext ConnectionError.DnsBlocked(
-                reasonEn = "Enter both Nameserver domain and Server Public Key (Hex), or switch DNS mode to 'One-Tap Auto Tunnel' above.",
-                reasonFa = "در حالت DNSTT اختصاصی، دامنه Nameserver و کلید عمومی سرور را وارد کنید یا از بالا حالت «اتصال خودکار (بدون کلید)» را بزنید.",
+                reasonEn = "Enter both Nameserver domain and Server Public Key (Hex), or switch DNS mode to 'One-Tap Auto Tunnel' above. A '-' on panels like OpenTunnel means DNSTT is disabled on that host.",
+                reasonFa = "کلید عمومی سرور (Public Key) یا دامنه Nameserver خالی است! اگر در پنل‌هایی مثل OpenTunnel روبه‌روی DNSTT Public Key علامت «-» بود، یعنی این سرور SlowDNS ندارد؛ سروری با کلید معتبر انتخاب کنید یا حالت «اتصال خودکار (بدون کلید)» را بزنید.",
             )
         }
 
         val effectiveFreq = (if (dns.mode == DnsTunnelMode.SUPER_DNS) maxOf(dns.tunnelFrequency, 4) else dns.tunnelFrequency).coerceIn(1, 8)
         val innerDnsttPort = 10823
+        val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         when (dns.innerProtocol) {
             DnsInnerProtocol.SOCKS5 -> {
                 if (effectiveFreq <= 1) {
-                    val args = argBuilder.buildDnsttArgs(dns, localSocksPort)
+                    val args = argBuilder.buildDnsttArgs(dns, localSocksPort, bindHost = publicBindHost)
                     launchAndAwaitCoreReady(
                         tag = "DNSTT",
                         command = listOf(exe.absolutePath) + args,
@@ -576,6 +578,7 @@ class NativeProcessManager @Inject constructor(
                         dns = dns,
                         channels = effectiveFreq,
                         listenPort = localSocksPort,
+                        bindHost = publicBindHost,
                         timeoutMs = 18_000L,
                         verifySocksReply = true,
                     )
@@ -1301,6 +1304,7 @@ class NativeProcessManager @Inject constructor(
         dns: DnsTunnelSettings,
         channels: Int,
         listenPort: Int,
+        bindHost: String = "127.0.0.1",
         timeoutMs: Long,
         verifySocksReply: Boolean,
     ): ConnectionError? = withContext(Dispatchers.IO) {
@@ -1327,7 +1331,7 @@ class NativeProcessManager @Inject constructor(
             }
             val deadline = System.currentTimeMillis() + (timeoutMs / channels.coerceAtLeast(1)).coerceIn(3_000L, 8_000L)
             var ready = false
-            while (System.currentTimeMillis() < deadline && proc.isAlive) {
+            while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
                 if (runCatching { Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", port), 350) }; true }.getOrDefault(false)) {
                     ready = true
                     break
@@ -1345,13 +1349,13 @@ class NativeProcessManager @Inject constructor(
                 reasonFa = "هیچ‌کدام از $channels کانال موازی DNSTT راه‌اندازی نشد.",
             )
         }
-        val lb = LocalTcpLoadBalancer(listenPort = listenPort, upstreamPorts = healthyPorts)
+        val lb = LocalTcpLoadBalancer(listenPort = listenPort, upstreamPorts = healthyPorts, bindHost = bindHost)
         if (!lb.start()) {
             stopAll()
-            return@withContext ConnectionError.ProcessExited(-1, "Failed to bind DNSTT load balancer on 127.0.0.1:$listenPort")
+            return@withContext ConnectionError.ProcessExited(-1, "Failed to bind DNSTT load balancer on $bindHost:$listenPort")
         }
         dnsttLoadBalancer = lb
-        logs.append("DNSTT", LogLevel.INFO, "DNSTT Multi-Frequency active: ${healthyPorts.size}/$channels parallel channels -> 127.0.0.1:$listenPort")
+        logs.append("DNSTT", LogLevel.INFO, "DNSTT Multi-Frequency active: ${healthyPorts.size}/$channels parallel channels -> $bindHost:$listenPort")
         if (verifySocksReply) {
             val ok = runCatching {
                 Socket().use { s ->
@@ -1396,6 +1400,9 @@ class NativeProcessManager @Inject constructor(
         dnsttLoadBalancer = null
         extraDnsttProcesses.forEach { proc -> terminateProcessGracefully(proc) }
         extraDnsttProcesses.clear()
+        firefoxPanelProcess?.let { proc -> terminateProcessGracefully(proc) }
+        firefoxPanelProcess = null
+        killOrphanedProcesses("libfirefoxvpn.so")
         killOrphanedProcesses("libpsiphon.so")
         if (xrayStarted) {
             runCatching {

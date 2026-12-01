@@ -93,8 +93,15 @@ class SubscriptionClient @Inject constructor(
 
     private fun resilientDns(): Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
+            val isLocalHost = hostname.equals("localhost", ignoreCase = true) || hostname.endsWith(".local", ignoreCase = true)
             val sys = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrDefault(emptyList())
-            val validSys = sys.filterNot { it.isLoopbackAddress || it.isAnyLocalAddress }
+            val validSys = sys.filterNot { addr ->
+                val ip = addr.hostAddress.orEmpty()
+                addr.isLoopbackAddress ||
+                    addr.isAnyLocalAddress ||
+                    addr.isLinkLocalAddress ||
+                    (!isLocalHost && (addr.isSiteLocalAddress || ip.startsWith("10.10.34.")))
+            }
             if (validSys.isNotEmpty()) return validSys
 
             // Fallback DoH JSON lookup via Cloudflare & Google public resolvers

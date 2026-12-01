@@ -1,5 +1,7 @@
 package ir.pnifox.desktop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,8 +20,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,26 +35,31 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.ui.draw.scale
+import kotlin.math.cos
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +72,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import ir.pnifox.core.model.ConnectionError
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -85,10 +94,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -96,20 +108,46 @@ import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.AccentColorPref
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.ConnectionError
+import ir.pnifox.core.model.CountryFlagHelper
 import ir.pnifox.core.model.LogEntry
 import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.ThemeModePref
 import ir.pnifox.core.model.TrafficFormatters
 import ir.pnifox.core.model.TunnelState
+import kotlinx.coroutines.delay
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 val LocalDesktopLanguage = staticCompositionLocalOf { AppLanguage.ENGLISH }
+val LocalDesktopDarkMode = staticCompositionLocalOf { true }
 
 @Composable
 fun dtr(en: String, fa: String): String =
     if (LocalDesktopLanguage.current == AppLanguage.PERSIAN) fa else en
+
+/**
+ * Futuristic Dark Glassmorphism + Spatial Neon Blue tokens synchronized across Android & Desktop.
+ */
+object DesktopSpatialTokens {
+    val BgMain = Color(0xFF101319)
+    val BgSecondary = Color(0xFF171C25)
+    val SurfaceElevated = Color(0xFF202733)
+    val GlassSurface = Color(0xFF1A212E).copy(alpha = 0.88f)
+    val RailBg = Color(0xFF121720)
+    val ConsoleBg = Color(0xFF0B0F15)
+
+    val AccentBlue = Color(0xFF278CFF)
+    val AccentCyan = Color(0xFF32D5EE)
+    val TextPrimary = Color(0xFFF4F6FA)
+    val TextSecondary = Color(0xFFB0BAC8)
+    val TextDisabled = Color(0xFF788392)
+    val BorderSubtle = Color(0xFF2C3545)
+
+    val Success = Color(0xFF35C98A)
+    val Warning = Color(0xFFF4B65B)
+    val Error = Color(0xFFF06B76)
+}
 
 private val desktopVazirmatnFamily: FontFamily = runCatching {
     FontFamily(
@@ -128,37 +166,44 @@ fun PnifoxDesktopTheme(
 ) {
     val primary = Color(accent.colorHex)
     val dark = themeMode != ThemeModePref.LIGHT
+    val secondaryAccent = if (accent == AccentColorPref.TEAL) DesktopSpatialTokens.AccentBlue else DesktopSpatialTokens.AccentCyan
     val colorScheme = if (dark) {
         darkColorScheme(
             primary = primary,
-            onPrimary = Color(0xFF1A0E07),
+            onPrimary = Color.White,
             primaryContainer = primary.copy(alpha = 0.22f),
-            onPrimaryContainer = Color(0xFFFFEDE2),
-            secondary = Color(0xFF38BDF8),
-            background = Color(0xFF0A0D14),
-            surface = Color(0xFF121722),
-            surfaceVariant = Color(0xFF1C2538),
-            onBackground = Color(0xFFF1F5F9),
-            onSurface = Color(0xFFF1F5F9),
-            onSurfaceVariant = Color(0xFFAAB7CC),
-            outline = Color(0xFF334155),
-            error = Color(0xFFEF4444),
+            onPrimaryContainer = Color(0xFFE3F0FF),
+            secondary = secondaryAccent,
+            onSecondary = Color(0xFF041C24),
+            tertiary = DesktopSpatialTokens.Success,
+            background = DesktopSpatialTokens.BgMain,
+            surface = DesktopSpatialTokens.BgSecondary,
+            surfaceVariant = DesktopSpatialTokens.SurfaceElevated,
+            onBackground = DesktopSpatialTokens.TextPrimary,
+            onSurface = DesktopSpatialTokens.TextPrimary,
+            onSurfaceVariant = DesktopSpatialTokens.TextSecondary,
+            outline = DesktopSpatialTokens.BorderSubtle,
+            error = DesktopSpatialTokens.Error,
+            onError = Color(0xFF280509),
         )
     } else {
         lightColorScheme(
             primary = primary,
             onPrimary = Color.White,
-            primaryContainer = primary.copy(alpha = 0.14f),
-            onPrimaryContainer = Color(0xFF7C2D12),
-            secondary = Color(0xFF0284C7),
-            background = Color(0xFFF6F7FB),
+            primaryContainer = primary.copy(alpha = 0.13f),
+            onPrimaryContainer = Color(0xFF0D2F59),
+            secondary = Color(0xFF0891B2),
+            onSecondary = Color.White,
+            tertiary = Color(0xFF10B981),
+            background = Color(0xFFF3F6FB),
             surface = Color.White,
-            surfaceVariant = Color(0xFFEEF1F7),
+            surfaceVariant = Color(0xFFEAEFF7),
             onBackground = Color(0xFF0F172A),
             onSurface = Color(0xFF0F172A),
             onSurfaceVariant = Color(0xFF475569),
-            outline = Color(0xFFCBD5E1),
+            outline = Color(0xFFD5DEE9),
             error = Color(0xFFDC2626),
+            onError = Color.White,
         )
     }
 
@@ -183,6 +228,7 @@ fun PnifoxDesktopTheme(
     val dir = if (language == AppLanguage.PERSIAN) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(
         LocalDesktopLanguage provides language,
+        LocalDesktopDarkMode provides dark,
         LocalLayoutDirection provides dir,
     ) {
         MaterialTheme(
@@ -196,19 +242,43 @@ fun PnifoxDesktopTheme(
 @Composable
 fun DesktopCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+    containerColor: Color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.GlassSurface else MaterialTheme.colorScheme.surface,
+    borderColor: Color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.BorderSubtle.copy(alpha = 0.72f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
     padding: Dp = 16.dp,
+    highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val border = if (highlighted) {
+        BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                    DesktopSpatialTokens.AccentCyan.copy(alpha = 0.52f),
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                ),
+            ),
+        )
+    } else {
+        BorderStroke(1.dp, borderColor)
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = border,
     ) {
         Column(modifier = Modifier.padding(padding), content = content)
     }
+}
+
+@Composable
+fun DesktopSettingDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier.padding(vertical = 4.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
+    )
 }
 
 @Composable
@@ -220,6 +290,7 @@ fun DesktopBadgePill(
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = containerColor,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
     ) {
         Text(
             text = text,
@@ -234,21 +305,79 @@ fun DesktopBadgePill(
 }
 
 @Composable
+fun DesktopPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = Color.White,
+        ),
+        modifier = modifier.heightIn(min = 42.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun DesktopSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    accentTint: Color? = null,
+) {
+    val tint = accentTint ?: MaterialTheme.colorScheme.primary
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.50f else 0.20f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = tint.copy(alpha = 0.08f),
+            contentColor = if (accentTint != null) tint else MaterialTheme.colorScheme.onSurface,
+        ),
+        modifier = modifier.heightIn(min = 42.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 fun DesktopSwitchRow(
     title: String,
     subtitle: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val dark = LocalDesktopDarkMode.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -259,12 +388,154 @@ fun DesktopSwitchRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF10B981),
-                uncheckedThumbColor = Color(0xFFCBD5E1),
-                uncheckedTrackColor = Color(0xFF283347),
-                uncheckedBorderColor = Color(0xFF475569),
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = if (dark) Color(0xFFA0AEC0) else Color(0xFF64748B),
+                uncheckedTrackColor = if (dark) Color(0xFF1F2735) else Color(0xFFE2E8F0),
+                uncheckedBorderColor = MaterialTheme.colorScheme.outline,
             ),
         )
+    }
+}
+
+@Composable
+fun DesktopTechnicalCopyRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800L)
+            copied = false
+        }
+    }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = value.isNotBlank()) {
+                clipboard.setText(AnnotatedString(value))
+                copied = true
+            },
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(
+            1.dp,
+            if (copied) DesktopSpatialTokens.Success.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = value.ifBlank { "—" },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    color = valueColor,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (value.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (copied) DesktopSpatialTokens.Success.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy",
+                            tint = if (copied) DesktopSpatialTokens.Success else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (copied) dtr("Copied", "کپی شد") else dtr("Copy", "کپی"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (copied) DesktopSpatialTokens.Success else MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DesktopQrMatrixCanvas(
+    matrix: List<BooleanArray>,
+    size: Dp = 200.dp,
+    modifier: Modifier = Modifier,
+) {
+    if (matrix.isEmpty()) return
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+            val rows = matrix.size
+            val cols = matrix.firstOrNull()?.size ?: return@Canvas
+            val cellW = this.size.width / cols
+            val cellH = this.size.height / rows
+            for (y in 0 until rows) {
+                val row = matrix[y]
+                for (x in 0 until cols) {
+                    if (row[x]) {
+                        drawRect(
+                            color = Color(0xFF0A0D14),
+                            topLeft = Offset(x * cellW, y * cellH),
+                            size = Size(cellW + 0.35f, cellH + 0.35f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DesktopEmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    DesktopCard(padding = 24.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                modifier = Modifier.size(50.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                }
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(4.dp))
+                DesktopPrimaryButton(text = actionLabel, onClick = onAction)
+            }
+        }
     }
 }
 
@@ -273,8 +544,22 @@ fun DesktopConnectButton(
     isConnected: Boolean,
     isConnecting: Boolean,
     onClick: () -> Unit,
-    size: Dp = 76.dp,
+    size: Dp = 84.dp,
 ) {
+    val redOff = Color(0xFFEF4444)
+    val greenOn = Color(0xFF10B981)
+    val blueConn = DesktopSpatialTokens.AccentBlue
+
+    val targetColor = when {
+        isConnected -> greenOn
+        isConnecting -> blueConn
+        else -> redOff
+    }
+    val coreColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(300),
+    )
+
     val transition = rememberInfiniteTransition(label = "desktop_connect_btn")
     val spinAngle by transition.animateFloat(
         initialValue = 0f,
@@ -282,60 +567,91 @@ fun DesktopConnectButton(
         animationSpec = infiniteRepeatable(animation = tween(1050, easing = LinearEasing), repeatMode = RepeatMode.Restart),
         label = "spin",
     )
-
-    val coreColor = when {
-        isConnected -> Color(0xFF10B981)
-        isConnecting -> Color(0xFFF97316)
-        else -> Color(0xFFEF4444)
-    }
+    val waveExpand by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(1750, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Restart),
+        label = "wave",
+    )
+    val breatheScale by transition.animateFloat(
+        initialValue = 0.98f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(animation = tween(1200, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
+        label = "scale",
+    )
 
     Box(
-        modifier = Modifier.size(size + 14.dp),
+        modifier = Modifier
+            .size(size + 18.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = (this.size.minDimension / 2f) - 4.dp.toPx()
+            val baseR = (this.size.minDimension / 2f) - 7.dp.toPx()
             if (isConnecting) {
+                drawCircle(
+                    color = DesktopSpatialTokens.AccentBlue.copy(alpha = 0.20f),
+                    radius = baseR,
+                    style = Stroke(width = 3.dp.toPx()),
+                )
                 rotate(spinAngle) {
                     drawArc(
                         brush = Brush.sweepGradient(
                             listOf(
-                                Color(0xFFF97316).copy(alpha = 0.05f),
-                                Color(0xFFFACC15),
-                                Color(0xFFF97316),
+                                DesktopSpatialTokens.AccentBlue.copy(alpha = 0.14f),
+                                DesktopSpatialTokens.AccentCyan,
+                                Color.White.copy(alpha = 0.94f),
                             ),
                         ),
                         startAngle = 0f,
-                        sweepAngle = 290f,
+                        sweepAngle = 300f,
                         useCenter = false,
-                        topLeft = Offset(center.x - radius, center.y - radius),
-                        size = Size(radius * 2f, radius * 2f),
-                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                        topLeft = Offset(center.x - baseR, center.y - baseR),
+                        size = Size(baseR * 2f, baseR * 2f),
+                        style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round),
                     )
                 }
             } else {
+                val pulseR = baseR + waveExpand * 6.dp.toPx()
+                val pulseAlpha = (1f - waveExpand) * (if (isConnected) 0.56f else 0.36f)
                 drawCircle(
-                    color = coreColor.copy(alpha = 0.28f),
-                    radius = radius,
-                    style = Stroke(width = 2.5.dp.toPx()),
+                    color = coreColor.copy(alpha = pulseAlpha),
+                    radius = pulseR,
+                    style = Stroke(width = 2.4.dp.toPx()),
+                )
+                drawCircle(
+                    color = coreColor.copy(alpha = if (isConnected) 0.72f else 0.48f),
+                    radius = baseR,
+                    style = Stroke(width = 2.dp.toPx()),
                 )
             }
         }
         Surface(
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
-                .clickable(onClick = onClick),
+                .scale(if (isConnected || isConnecting) breatheScale else 1f)
+                .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
             shape = CircleShape,
             color = coreColor,
-            shadowElevation = 6.dp,
+            shadowElevation = if (isConnected) 12.dp else 6.dp,
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.PowerSettingsNew,
                     contentDescription = "Connect / Disconnect",
                     tint = Color.White,
-                    modifier = Modifier.size(size * 0.45f),
+                    modifier = Modifier.size(size * 0.44f),
                 )
             }
         }
@@ -363,7 +679,7 @@ fun DesktopFoxMascot(
     val runPhase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(animation = tween(520, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(animation = tween(480, easing = LinearEasing), repeatMode = RepeatMode.Restart),
         label = "run_phase",
     )
     val breathe by transition.animateFloat(
@@ -372,111 +688,157 @@ fun DesktopFoxMascot(
         animationSpec = infiniteRepeatable(animation = tween(1400, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
         label = "breathe",
     )
+    val sparkleSpin by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(animation = tween(4200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        label = "sparkle",
+    )
 
-    val foxOrange = Color(0xFFF97316)
+    val foxPrimary = Color(0xFFF97316)
+    val foxDark = Color(0xFFEA580C)
+    val foxCream = Color(0xFFFFF7ED)
+    val nodeAccent = when {
+        isConnected -> Color(0xFF10B981)
+        isConnecting -> DesktopSpatialTokens.AccentCyan
+        isError -> Color(0xFFEF4444)
+        else -> Color(0xFFF87171)
+    }
     val badgeBg = when {
         isConnected -> Color(0xFF10B981).copy(alpha = 0.14f)
-        isConnecting -> Color(0xFFF97316).copy(alpha = 0.15f)
+        isConnecting -> DesktopSpatialTokens.AccentBlue.copy(alpha = 0.16f)
         isError -> Color(0xFFEF4444).copy(alpha = 0.14f)
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        else -> foxPrimary.copy(alpha = 0.11f)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = badgeBg,
-                modifier = Modifier.size(62.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxHeight().padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                    val w = this.size.width
-                    val h = this.size.height
-                    val bob = if (isConnecting) sin(runPhase) * 2.5f else -breathe * 1.6f
-                    val legSwing = if (isConnecting) sin(runPhase) * (w * 0.12f) else 0f
-
-                    if (isConnecting) {
-                        drawLine(
-                            Color(0xFF94A3B8).copy(alpha = 0.45f),
-                            Offset(w * 0.05f, h * 0.4f),
-                            Offset(w * 0.24f, h * 0.4f),
-                            strokeWidth = 2f,
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
-                    // Tail
-                    drawLine(
-                        color = foxOrange,
-                        start = Offset(w * 0.3f, h * 0.68f + bob),
-                        end = Offset(w * 0.1f, h * 0.56f + bob),
-                        strokeWidth = w * 0.12f,
-                        cap = StrokeCap.Round,
-                    )
-                    // Body
-                    drawRoundRect(
-                        color = foxOrange,
-                        topLeft = Offset(w * 0.28f, h * 0.52f + bob),
-                        size = Size(w * 0.42f, h * 0.24f),
-                        cornerRadius = CornerRadius(8f, 8f),
-                    )
-                    // Legs
-                    drawLine(Color(0xFF1E293B), Offset(w * 0.36f, h * 0.74f + bob), Offset(w * 0.34f - legSwing, h * 0.90f), strokeWidth = 3f, cap = StrokeCap.Round)
-                    drawLine(Color(0xFF1E293B), Offset(w * 0.60f, h * 0.74f + bob), Offset(w * 0.62f + legSwing, h * 0.90f), strokeWidth = 3f, cap = StrokeCap.Round)
-                    // Head
-                    val hx = w * 0.72f
-                    val hy = h * 0.43f + bob
-                    drawCircle(color = foxOrange, radius = w * 0.17f, center = Offset(hx, hy))
-                    drawFoxEar(Offset(hx - w * 0.10f, hy - w * 0.10f), w * 0.13f, foxOrange)
-                    drawFoxEar(Offset(hx + w * 0.04f, hy - w * 0.12f), w * 0.13f, foxOrange)
-                    // Eye
-                    val eyeColor = if (isError) Color(0xFFEF4444) else Color(0xFF0F172A)
-                    drawCircle(color = eyeColor, radius = 2.6f, center = Offset(hx + w * 0.06f, hy - 1.5f))
-                    if (isConnected) {
-                        drawCircle(color = Color(0xFF10B981), radius = 4f, center = Offset(w * 0.88f, h * 0.2f))
-                    }
+                Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(foxPrimary))
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .weight(1f)
+                        .padding(vertical = 2.dp)
+                        .background(Brush.verticalGradient(listOf(foxPrimary, nodeAccent))),
+                )
+                Box(
+                    modifier = Modifier.size(11.dp).clip(CircleShape).background(nodeAccent.copy(alpha = 0.25f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(nodeAccent))
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                val isFaLang = LocalDesktopLanguage.current == AppLanguage.PERSIAN
-                val headline = ir.pnifox.core.vpn.ConnectionStatusNarrator.headlineForState(
-                    state = if (isConnecting || isConnected || errState != null) tunnelState else TunnelState.Disconnected,
-                    isFa = isFaLang,
-                    rotationSeed = System.currentTimeMillis() / 5000L,
-                )
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val headline = when {
+                    isConnected -> dtr("You're Connected & Free ✓", "وصل شدی! اینترنت الان آزاده ✓")
+                    isConnecting -> dtr("Connecting safely...", "در حال ساخت مسیر امن...")
+                    errState != null -> dtr("Couldn't connect on this line", "این مسیر وصل نشد — راه‌حل پایینه")
+                    else -> dtr("Not connected yet", "الان به اینترنت آزاد وصل نیستی")
+                }
                 val sub = when {
                     isConnecting -> (tunnelState as TunnelState.Connecting).let { dtr(it.stageLabelEn, it.stageLabelFa) }
                     isConnected -> (tunnelState as TunnelState.Connected).let { c ->
                         if (c.exitIp.isNotBlank()) {
-                            "${ir.pnifox.core.model.CountryFlagHelper.formatExitIpPlain(c.exitIp, c.exitLocation)} • ${c.activeEndpoint}"
+                            "${CountryFlagHelper.formatExitIpPlain(c.exitIp, c.exitLocation)} • ${c.activeEndpoint}"
                         } else {
                             c.activeEndpoint
                         }
                     }
                     errState != null -> dtr(errState.error.reasonEn, errState.error.reasonFa)
-                    else -> dtr("Tap power to start tunnel", "برای شروع دکمه اتصال را بزنید")
+                    else -> dtr("Tap the Red power button to start ->", "برای شروع دکمه قرمز رو بزن 👈")
                 }
-                Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = nodeAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isConnected) {
                         val c = tunnelState as TunnelState.Connected
                         if (c.exitLocation.isNotBlank()) {
-                            DesktopCountryFlag(locationOrCode = c.exitLocation, width = 18.dp, height = 13.dp)
+                            DesktopCountryFlag(locationOrCode = c.exitLocation, width = 22.dp, height = 15.dp)
                         }
                     }
                     Text(
                         text = sub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (isError) DesktopSpatialTokens.Error else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = badgeBg,
+                border = BorderStroke(1.dp, (if (isConnected || isConnecting || isError) nodeAccent else foxPrimary).copy(alpha = 0.35f)),
+                modifier = Modifier.size(66.dp),
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val bob = if (isConnecting) sin(runPhase) * 2.5f else -breathe * 2f
+                    val earTwitch = (breathe - 0.5f) * 2.5f
+                    val legSwing = if (isConnecting) sin(runPhase) * (w * 0.13f) else 0f
+
+                    if (isConnected) {
+                        val rad = (sparkleSpin * PI / 180.0).toFloat()
+                        val orbitR = w * 0.42f
+                        drawCircle(Color(0xFF35C98A), radius = 2.8f, center = Offset(w * 0.5f + cos(rad) * orbitR, h * 0.5f + sin(rad) * orbitR))
+                        drawCircle(DesktopSpatialTokens.AccentCyan, radius = 2.4f, center = Offset(w * 0.5f + cos(rad + PI.toFloat()) * orbitR, h * 0.5f + sin(rad + PI.toFloat()) * orbitR))
+                    }
+
+                    if (isConnecting) {
+                        drawLine(
+                            DesktopSpatialTokens.AccentCyan.copy(alpha = 0.72f),
+                            Offset(w * 0.04f, h * 0.36f),
+                            Offset(w * 0.25f, h * 0.36f),
+                            strokeWidth = 2.4f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+
+                    drawLine(
+                        color = foxDark,
+                        start = Offset(w * 0.3f, h * 0.68f + bob),
+                        end = Offset(w * 0.1f, h * 0.54f + bob + if (isConnected) sin(runPhase) * 2f else 0f),
+                        strokeWidth = w * 0.12f,
+                        cap = StrokeCap.Round,
+                    )
+                    drawCircle(color = foxCream, radius = w * 0.058f, center = Offset(w * 0.1f, h * 0.54f + bob))
+                    drawRoundRect(
+                        color = foxPrimary,
+                        topLeft = Offset(w * 0.28f, h * 0.52f + bob),
+                        size = Size(w * 0.42f, h * 0.24f),
+                        cornerRadius = CornerRadius(8f, 8f),
+                    )
+                    drawLine(Color(0xFF0F172A), Offset(w * 0.36f, h * 0.74f + bob), Offset(w * 0.34f - legSwing, h * 0.90f), strokeWidth = 3f, cap = StrokeCap.Round)
+                    drawLine(Color(0xFF0F172A), Offset(w * 0.60f, h * 0.74f + bob), Offset(w * 0.62f + legSwing, h * 0.90f), strokeWidth = 3f, cap = StrokeCap.Round)
+
+                    val hx = w * 0.72f
+                    val hy = h * 0.43f + bob
+                    drawCircle(color = foxPrimary, radius = w * 0.17f, center = Offset(hx, hy))
+                    drawFoxEar(Offset(hx - w * 0.10f, hy - w * 0.10f + earTwitch), w * 0.13f, foxDark)
+                    drawFoxEar(Offset(hx + w * 0.04f, hy - w * 0.12f - earTwitch), w * 0.13f, foxDark)
+                    val eyeColor = if (isError) DesktopSpatialTokens.Error else Color(0xFF0F172A)
+                    drawCircle(color = eyeColor, radius = 2.6f, center = Offset(hx + w * 0.06f, hy - 1.5f))
+                    if (isConnected) {
+                        drawCircle(color = Color(0xFF10B981), radius = 4.2f, center = Offset(w * 0.88f, h * 0.18f))
+                    }
                 }
             }
         }
 
         if (isPermissionDenied) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -487,45 +849,31 @@ fun DesktopFoxMascot(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (onFallbackSystemProxy != null) {
-                        Button(
+                        DesktopPrimaryButton(
+                            text = dtr("Connect via System Proxy", "اتصال بدون ادمین (پروکسی)"),
                             onClick = onFallbackSystemProxy,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                dtr("Connect via System Proxy", "اتصال بدون ادمین (پروکسی)"),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        )
                     }
                     if (onRestartAdmin != null) {
-                        OutlinedButton(
+                        DesktopSecondaryButton(
+                            text = dtr("Restart as Admin (TUN)", "اجرا با ادمین (TUN)"),
                             onClick = onRestartAdmin,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                dtr("Restart as Admin (TUN)", "اجرا با ادمین (TUN)"),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        )
                     }
                 }
             }
-        } else if (errState != null && !isPermissionDenied && errState.error.suggestions.isNotEmpty() && onRecoveryAction != null) {
+        } else if (errState != null && errState.error.suggestions.isNotEmpty() && onRecoveryAction != null) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(12.dp),
+                color = DesktopSpatialTokens.Error.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, DesktopSpatialTokens.Error.copy(alpha = 0.42f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = dtr("Quick Recovery Actions:", "پیشنهاد فوری برای رفع مشکل:"),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        color = DesktopSpatialTokens.Error,
                         fontWeight = FontWeight.Bold,
                     )
                     @OptIn(ExperimentalLayoutApi::class)
@@ -535,29 +883,24 @@ fun DesktopFoxMascot(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         errState.error.suggestions.forEach { action ->
-                            OutlinedButton(
+                            DesktopSecondaryButton(
+                                text = if (LocalDesktopLanguage.current == AppLanguage.PERSIAN) action.labelFa else action.labelEn,
                                 onClick = { onRecoveryAction(action) },
-                                shape = RoundedCornerShape(8.dp),
-                            ) {
-                                Text(
-                                    text = if (LocalDesktopLanguage.current == AppLanguage.PERSIAN) action.labelFa else action.labelEn,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                                accentTint = DesktopSpatialTokens.Error,
+                            )
                         }
                     }
                 }
             }
         } else if (isConnected && showTunSuggestion) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -572,9 +915,7 @@ fun DesktopFoxMascot(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (onEnableTunMode != null) {
-                        Button(onClick = onEnableTunMode, shape = RoundedCornerShape(8.dp)) {
-                            Text(dtr("Enable TUN", "روشن کردن TUN"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
+                        DesktopPrimaryButton(text = dtr("Enable TUN", "روشن کردن TUN"), onClick = onEnableTunMode)
                     }
                     if (onDismissTunSuggestion != null) {
                         TextButton(onClick = onDismissTunSuggestion) {
@@ -606,6 +947,7 @@ fun <T> DesktopDropdownButton(
             shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+            modifier = Modifier.heightIn(min = 38.dp),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -678,7 +1020,7 @@ fun DesktopInfoPopupButton(
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         modifier = modifier,
     ) {
-        Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp))
+        Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(5.dp))
         Text(buttonLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -725,93 +1067,99 @@ fun DesktopTelemetryBar(
     networkChangeSummary: String = "",
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        TelemetryMiniTile(
-            title = dtr("Download", "دانلود"),
-            value = TrafficFormatters.formatSpeedBps(rxSpeedBps),
-            sub = TrafficFormatters.formatBytes(sessionRxBytes),
-            icon = Icons.Rounded.ArrowDownward,
-            tint = Color(0xFF10B981),
-            modifier = Modifier.weight(1f),
-        )
-        TelemetryMiniTile(
-            title = dtr("Upload", "آپلود"),
-            value = TrafficFormatters.formatSpeedBps(txSpeedBps),
-            sub = TrafficFormatters.formatBytes(sessionTxBytes),
-            icon = Icons.Rounded.ArrowUpward,
-            tint = Color(0xFFF97316),
-            modifier = Modifier.weight(1f),
-        )
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(enabled = isConnected && !isTestingPing, onClick = onRetestPing),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(dtr("Network Latency", "تأخیر شبکه (Latency)"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val valStr = when {
-                        isTestingPing -> dtr("Testing...", "در حال تست...")
-                        isConnected && pingMs != null && pingMs > 0 -> "$pingMs ms"
-                        isConnected -> dtr("Tap to test", "کلیک برای تست")
-                        else -> "—"
+            TelemetryMiniTile(
+                title = dtr("Download", "دانلود"),
+                value = TrafficFormatters.formatSpeedBps(rxSpeedBps),
+                sub = TrafficFormatters.formatBytes(sessionRxBytes),
+                icon = Icons.Rounded.ArrowDownward,
+                tint = DesktopSpatialTokens.Success,
+                modifier = Modifier.weight(1f),
+            )
+            TelemetryMiniTile(
+                title = dtr("Upload", "آپلود"),
+                value = TrafficFormatters.formatSpeedBps(txSpeedBps),
+                sub = TrafficFormatters.formatBytes(sessionTxBytes),
+                icon = Icons.Rounded.ArrowUpward,
+                tint = DesktopSpatialTokens.AccentCyan,
+                modifier = Modifier.weight(1f),
+            )
+            val pingTint = when {
+                pingMs != null && pingMs > 0 && pingMs <= 280 -> DesktopSpatialTokens.Success
+                pingMs != null && pingMs > 280 -> DesktopSpatialTokens.Warning
+                pingMs != null && pingMs < 0 -> DesktopSpatialTokens.Error
+                else -> DesktopSpatialTokens.AccentBlue
+            }
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = isConnected && !isTestingPing, onClick = onRetestPing),
+                shape = RoundedCornerShape(14.dp),
+                color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.GlassSurface else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isConnected) pingTint.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                ),
+            ) {
+                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = pingTint.copy(alpha = 0.16f), modifier = Modifier.size(30.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Speed, null, tint = pingTint, modifier = Modifier.size(16.dp))
+                        }
                     }
-                    Text(valStr, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                }
-                if (isConnected) {
-                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dtr("Network Latency", "تأخیر شبکه (Latency)"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val valStr = when {
+                            isTestingPing -> dtr("Testing...", "در حال تست...")
+                            isConnected && pingMs != null && pingMs > 0 -> "$pingMs ms"
+                            isConnected -> dtr("Click to test", "کلیک برای تست")
+                            else -> "—"
+                        }
+                        Text(
+                            valStr,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    if (isConnected) {
+                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
-    }
-    if (isConnected && (exitIp.isNotBlank() || networkChangeSummary.isNotBlank())) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        if (isConnected && (exitIp.isNotBlank() || networkChangeSummary.isNotBlank())) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (exitIp.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (exitLocation.isNotBlank()) {
-                            DesktopCountryFlag(locationOrCode = exitLocation, width = 20.dp, height = 14.dp)
-                        }
-                        Text(
-                            text = dtr("Connected IP: ", "آی‌پی اتصال: ") + ir.pnifox.core.model.CountryFlagHelper.formatExitIpPlain(exitIp, exitLocation),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF10B981),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Box(modifier = Modifier.weight(1f)) {
+                        DesktopTechnicalCopyRow(
+                            label = dtr("Connected Exit IP", "آی‌پی اتصال خروجی"),
+                            value = CountryFlagHelper.formatExitIpPlain(exitIp, exitLocation),
+                            valueColor = DesktopSpatialTokens.Success,
                         )
                     }
                 }
                 if (networkChangeSummary.isNotBlank()) {
-                    Text(
-                        text = dtr("Changes: ", "تغییرات شبکه: ") + networkChangeSummary,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    DesktopCard(modifier = Modifier.weight(1f), padding = 10.dp) {
+                        Text(
+                            text = dtr("Network changes: ", "تغییرات شبکه: ") + networkChangeSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
-    }
     }
 }
 
@@ -827,15 +1175,25 @@ private fun TelemetryMiniTile(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.GlassSurface else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Surface(shape = CircleShape, color = tint.copy(alpha = 0.16f), modifier = Modifier.size(30.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(Modifier.width(10.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("$value  •  $sub", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "$value  •  $sub",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -848,59 +1206,88 @@ fun DesktopLiveLogConsole(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var expanded by remember { mutableStateOf(false) }
     val recent = remember(logs) { logs.takeLast(80) }
+    val latest = recent.lastOrNull()
     val listState = rememberLazyListState()
-    LaunchedEffect(recent.size) {
-        if (recent.isNotEmpty()) {
+    LaunchedEffect(recent.size, expanded) {
+        if (expanded && recent.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(recent.lastIndex) }
         }
     }
 
-    DesktopCard(modifier = modifier, padding = 10.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Terminal, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(dtr("Live Core Logs", "لاگ زنده هسته و اتصال"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Logs", modifier = Modifier.size(15.dp))
-            }
-            IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Logs", modifier = Modifier.size(15.dp))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF0D1117),
+    DesktopCard(modifier = modifier, padding = 8.dp) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(145.dp),
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 4.dp, vertical = 2.dp),
         ) {
-            if (recent.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        text = dtr("Ready. Connect any engine to inspect live core output...", "آماده است. پس از اتصال، گزارش زنده هسته‌ها اینجا نمایش داده می‌شود..."),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFF8B949E),
-                    )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(recent) { item ->
-                        val c = when (item.level) {
-                            LogLevel.ERROR -> Color(0xFFF87171)
-                            LogLevel.WARN -> Color(0xFFFBBF24)
-                            LogLevel.INFO -> Color(0xFFD1D5DB)
-                        }
+            Icon(Icons.Rounded.Terminal, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (latest == null) {
+                    dtr("Activity Log · Ready", "گزارش زنده · آماده به کار")
+                } else {
+                    "[${latest.timestamp}] ${latest.tag}: ${latest.message}"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Logs", modifier = Modifier.size(14.dp))
+            }
+            IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Logs", modifier = Modifier.size(14.dp))
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                contentDescription = "Toggle Logs",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = DesktopSpatialTokens.ConsoleBg,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .height(145.dp),
+            ) {
+                if (recent.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.CenterStart) {
                         Text(
-                            text = "[${item.timestamp}] ${item.tag}: ${item.message}",
+                            text = dtr("Ready. Connect any engine to inspect live core output...", "آماده است. پس از اتصال، گزارش زنده هسته‌ها اینجا نمایش داده می‌شود..."),
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = c,
+                            color = DesktopSpatialTokens.TextDisabled,
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(recent) { item ->
+                            val c = when (item.level) {
+                                LogLevel.ERROR -> DesktopSpatialTokens.Error
+                                LogLevel.WARN -> DesktopSpatialTokens.Warning
+                                LogLevel.INFO -> Color(0xFFD1D8E4)
+                            }
+                            Text(
+                                text = "[${item.timestamp}] ${item.tag}: ${item.message}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = c,
+                            )
+                        }
                     }
                 }
             }

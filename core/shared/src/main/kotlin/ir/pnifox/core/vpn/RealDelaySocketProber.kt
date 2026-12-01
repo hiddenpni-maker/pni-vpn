@@ -252,20 +252,65 @@ object RealDelaySocketProber {
 
     fun measureDnsResolverLatencyMs(dns: DnsTunnelSettings, timeoutMs: Int = 3500): Int? = runCatching {
         val raw = dns.resolverAddress.trim()
+        val query = buildGoogleADnsQuery()
         if (dns.mode == DnsTunnelMode.DOH || raw.startsWith("https://", ignoreCase = true)) {
-            val url = if (raw.startsWith("http")) raw else "https://$raw/dns-query"
+            val url = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw/dns-query"
             val tStart = System.nanoTime()
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                requestMethod = "GET"
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/dns-message")
+                setRequestProperty("Accept", "application/dns-message")
             }
+            conn.outputStream.use { it.write(query) }
             val code = conn.responseCode
+            val len = runCatching { conn.inputStream?.readBytes()?.size ?: 0 }.getOrDefault(0)
             conn.disconnect()
-            check(code < 500)
+            check(code in 200..299 && len >= 12) { "DoH probe failed: HTTP $code len=$len" }
             return@runCatching ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
         }
-        val host = raw.removePrefix("quic://").removePrefix("tls://").substringBefore('/').substringBefore(':')
+        val isTls = raw.startsWith("tls://", ignoreCase = true) || dns.mode == DnsTunnelMode.DOT
+        val isQuic = raw.startsWith("quic://", ignoreCase = true)
+        val cleaned = raw.removePrefix("quic://").removePrefix("tls://").substringBefore('/')
+        val host = cleaned.substringBefore(':')
+        val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535)
+            ?: if (isTls || isQuic) 853 else 53
+        if (isTls || isQuic) {
+            val tStart = System.nanoTime()
+            val sock = Socket()
+            sock.connect(InetSocketAddress(host, port), timeoutMs)
+            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                .createSocket(sock, host, port, true) as SSLSocket
+            return@runCatching ssl.use { tlsSock ->
+                tlsSock.soTimeout = timeoutMs
+                tlsSock.startHandshake()
+                val frame = ByteArray(2 + query.size)
+                frame[0] = ((query.size shr 8) and 0xFF).toByte()
+                frame[1] = (query.size and 0xFF).toByte()
+                System.arraycopy(query, 0, frame, 2, query.size)
+                tlsSock.outputStream.write(frame)
+                tlsSock.outputStream.flush()
+                val lenHdr = ByteArray(2)
+                readExact(tlsSock.inputStream, lenHdr)
+                val respLen = ((lenHdr[0].toInt() and 0xFF) shl 8) or (lenHdr[1].toInt() and 0xFF)
+                check(respLen >= 12) { "Invalid DoT DNS frame len=$respLen" }
+                ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+            }
+        }
+        val tStart = System.nanoTime()
+        DatagramSocket().use { s ->
+            s.soTimeout = timeoutMs
+            s.send(DatagramPacket(query, query.size, InetAddress.getByName(host), port))
+            val rx = DatagramPacket(ByteArray(512), 512)
+            s.receive(rx)
+            check(rx.length >= 12)
+        }
+        ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+    }.getOrNull()
+
+    private fun buildGoogleADnsQuery(): ByteArray {
         val baos = ByteArrayOutputStream()
         baos.write(byteArrayOf(0x41, 0x42, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
         "google.com".split('.').forEach { label ->
@@ -275,15 +320,8 @@ object RealDelaySocketProber {
         }
         baos.write(0x00)
         baos.write(byteArrayOf(0x00, 0x01, 0x00, 0x01))
-        val query = baos.toByteArray()
-        val tStart = System.nanoTime()
-        DatagramSocket().use { s ->
-            s.soTimeout = timeoutMs
-            s.send(DatagramPacket(query, query.size, InetAddress.getByName(host), 53))
-            s.receive(DatagramPacket(ByteArray(512), 512))
-        }
-        ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
-    }.getOrNull()
+        return baos.toByteArray()
+    }
 
     private fun readExact(ins: InputStream, buf: ByteArray) {
         var offset = 0

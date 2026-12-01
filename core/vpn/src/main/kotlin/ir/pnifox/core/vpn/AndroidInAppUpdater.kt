@@ -38,10 +38,17 @@ object AndroidInAppUpdater {
             if (f.isFile && f.name.endsWith(".apk")) runCatching { f.delete() }
         }
         val destFile = File(updatesDir, "pnifox-${info.versionName}.apk")
-        val res = AppUpdateChecker().downloadAsset(
+        val checker = AppUpdateChecker()
+        val expectedSha256 = checker.fetchExpectedSha256(
+            sumsUrl = info.apkSha256SumsUrl,
+            assetName = info.apkAssetName,
+            socksPort = activeSocksPort,
+        )
+        val res = checker.downloadAsset(
             url = url,
             destFile = destFile,
             socksPort = activeSocksPort,
+            expectedSha256 = expectedSha256,
             onProgress = { done, total ->
                 val effectiveTotal = if (total > 0L) total else info.apkSizeBytes
                 val frac = if (effectiveTotal > 0L) (done.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f) else 0f

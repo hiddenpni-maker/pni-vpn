@@ -83,13 +83,13 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
 
-private val SpeedStageBg = Color(0xFF141526)
-private val SpeedCardBg = Color(0xFF1C1E36)
-private val SpeedCyan = Color(0xFF00E5FF)
-private val SpeedBlue = Color(0xFF2563EB)
-private val SpeedPurple = Color(0xFFC084FC)
-private val SpeedPink = Color(0xFFEC4899)
-private val SpeedAmber = Color(0xFFFBBF24)
+private val SpeedStageBg = Color(0xFF141A24)
+private val SpeedCardBg = Color(0xFF1C2331)
+private val SpeedCyan = Color(0xFF32D5EE)
+private val SpeedBlue = Color(0xFF278CFF)
+private val SpeedPurple = Color(0xFFA78BFA)
+private val SpeedPink = Color(0xFF38BDF8)
+private val SpeedAmber = Color(0xFFF4B65B)
 
 @Composable
 fun StatsRoute(
@@ -151,14 +151,14 @@ fun StatsRoute(
                     PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
                         Text(tr("Download ($tfLabel)", "دانلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
-                        Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
-                        Text("Rate: ${formatSpeedBps(state.summary.rxSpeedBps)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = Color(0xFF35C98A))
+                        Text("Rate: ${formatSpeedBps(state.summary.rxSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
                         Text(tr("Upload ($tfLabel)", "آپلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
-                        Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFFF97316))
-                        Text("Rate: ${formatSpeedBps(state.summary.txSpeedBps)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = Color(0xFF32D5EE))
+                        Text("Rate: ${formatSpeedBps(state.summary.txSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -498,15 +498,25 @@ private fun OoklaStyleSpeedTestCard(
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(enabled = !snap.isRunning) { onSelectServer(srv) },
                     ) {
-                        Text(
-                            text = "${srv.flag} ${if (isFa) srv.labelFa else srv.labelEn}",
-                            color = if (selected) SpeedCyan else Color(0xFFCBD5E1),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ir.pnifox.core.ui.PnifoxCountryFlag(
+                                locationOrCode = srv.flag.ifBlank { srv.labelEn },
+                                width = 18.dp,
+                                height = 13.dp,
+                            )
+                            Text(
+                                text = if (isFa) srv.labelFa else srv.labelEn,
+                                color = if (selected) SpeedCyan else Color(0xFFCBD5E1),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -537,23 +547,34 @@ private fun OoklaStyleSpeedTestCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = buildString {
-                                val srvLabel = snap.activeServerLabel.ifBlank {
-                                    "${snap.server.flag} ${if (isFa) snap.server.labelFa else snap.server.labelEn}"
-                                }
-                                append(srvLabel)
-                                if (snap.exitIp.isNotBlank()) {
-                                    append("  •  ")
-                                    append(CountryFlagHelper.formatExitIpWithFlag(snap.exitIp, snap.exitLocation))
-                                }
-                            },
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val srvFlagSource = snap.exitLocation.ifBlank { snap.server.flag.ifBlank { snap.server.labelEn } }
+                            ir.pnifox.core.ui.PnifoxCountryFlag(
+                                locationOrCode = srvFlagSource,
+                                width = 18.dp,
+                                height = 13.dp,
+                            )
+                            Text(
+                                text = buildString {
+                                    val srvLabel = snap.activeServerLabel.ifBlank {
+                                        if (isFa) snap.server.labelFa else snap.server.labelEn
+                                    }
+                                    append(srvLabel)
+                                    if (snap.exitIp.isNotBlank()) {
+                                        append("  •  ")
+                                        append(snap.exitIp)
+                                    }
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             text = "Jitter: ${snap.jitterMs?.let { "${it}ms" } ?: "—"} • Loss: ${snap.packetLossPct}% • ↓Load: ${snap.downloadLoadedPingMs?.let { "${it}ms" } ?: "—"} • ↑Load: ${snap.uploadLoadedPingMs?.let { "${it}ms" } ?: "—"}",
                             color = Color(0xFF94A3B8),
@@ -644,8 +665,8 @@ private fun OoklaLiveSparkline(
 @Composable
 private fun TrafficSevenDayChart(points: List<TrafficChartPoint>) {
     val maxBytes = points.maxOfOrNull { (it.rxBytes + it.txBytes).coerceAtLeast(1L) } ?: 1L
-    val rxColor = Color(0xFF10B981)
-    val txColor = Color(0xFFF97316)
+    val rxColor = Color(0xFF35C98A)
+    val txColor = Color(0xFF32D5EE)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     Column(modifier = Modifier.fillMaxWidth()) {

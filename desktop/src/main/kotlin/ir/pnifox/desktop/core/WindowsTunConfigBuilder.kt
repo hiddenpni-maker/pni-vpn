@@ -145,6 +145,18 @@ object WindowsTunConfigBuilder {
             raw = overrideResolver?.ifBlank { null } ?: appSettings.localDns,
             detourTag = if (dnsChangerOnly) null else "socks-out",
         )
+        val perAppProcs = if (isTunMode && !dnsChangerOnly && appSettings.perAppProxyEnabled) {
+            appSettings.perAppPackages.map { it.trim() }.filter { it.isNotBlank() }
+        } else {
+            emptyList()
+        }
+        val perAppWhitelistActive = perAppProcs.isNotEmpty() && appSettings.perAppWhitelistMode
+        val dnsRules = buildDnsRules(
+            appSettings = appSettings,
+            dnsChangerOnly = dnsChangerOnly,
+            perAppProcs = perAppProcs,
+            perAppWhitelistActive = perAppWhitelistActive,
+        )
         val root = buildJsonObject {
             putJsonObject("log") {
                 put("level", "info")
@@ -173,7 +185,10 @@ object WindowsTunConfigBuilder {
                         },
                     )
                 }
-                put("final", "dns-remote")
+                if (dnsRules.isNotEmpty()) {
+                    put("rules", JsonArray(dnsRules))
+                }
+                put("final", if (perAppWhitelistActive) "dns-direct" else "dns-remote")
             }
             put("inbounds", inbounds)
             putJsonArray("outbounds") {
@@ -197,11 +212,6 @@ object WindowsTunConfigBuilder {
                     put("auto_detect_interface", true)
                 }
                 put("default_domain_resolver", "dns-direct")
-                val perAppProcs = if (isTunMode && !dnsChangerOnly && appSettings.perAppProxyEnabled) {
-                    appSettings.perAppPackages.map { it.trim() }.filter { it.isNotBlank() }
-                } else {
-                    emptyList()
-                }
                 val finalRules = buildList {
                     addAll(routeRules)
                     if (perAppProcs.isNotEmpty()) {
@@ -215,7 +225,6 @@ object WindowsTunConfigBuilder {
                         )
                     }
                 }
-                val perAppWhitelistActive = perAppProcs.isNotEmpty() && appSettings.perAppWhitelistMode
                 put("rules", JsonArray(finalRules))
                 put("final", if (dnsChangerOnly || perAppWhitelistActive) "direct" else "socks-out")
             }
@@ -223,12 +232,68 @@ object WindowsTunConfigBuilder {
         return root.toString()
     }
 
+    private fun buildDnsRules(
+        appSettings: AppSettings,
+        dnsChangerOnly: Boolean,
+        perAppProcs: List<String>,
+        perAppWhitelistActive: Boolean,
+    ): List<JsonObject> {
+        if (dnsChangerOnly) return emptyList()
+        val rules = mutableListOf<JsonObject>()
+        if (appSettings.bypassIranEnabled || appSettings.customDirectRules.isNotBlank()) {
+            val suffixes = mutableListOf<String>()
+            val exact = mutableListOf<String>()
+            val keywords = mutableListOf<String>()
+            val regexes = mutableListOf<String>()
+            if (appSettings.bypassIranEnabled) {
+                suffixes += ".ir"
+                suffixes += PnifoxRulesetsCatalog.iranPopularNonIrDomains
+            }
+            PnifoxRulesetsCatalog.parseCustomRules(appSettings.customDirectRules).forEach { entry ->
+                when (entry.kind) {
+                    ParsedRuleKind.DOMAIN_SUFFIX -> suffixes += entry.value
+                    ParsedRuleKind.DOMAIN_EXACT -> exact += entry.value
+                    ParsedRuleKind.DOMAIN_KEYWORD -> keywords += entry.value
+                    ParsedRuleKind.DOMAIN_REGEX -> regexes += entry.value
+                    ParsedRuleKind.IP_OR_CIDR -> Unit
+                }
+            }
+            if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || regexes.isNotEmpty()) {
+                rules += buildJsonObject {
+                    if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
+                    if (suffixes.isNotEmpty()) putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
+                    if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
+                    if (regexes.isNotEmpty()) putJsonArray("domain_regex") { regexes.distinct().forEach { add(JsonPrimitive(it)) } }
+                    put("action", "route")
+                    put("server", "dns-direct")
+                }
+            }
+        }
+        if (perAppProcs.isNotEmpty()) {
+            rules += buildJsonObject {
+                putJsonArray("process_name") {
+                    perAppProcs.forEach { add(JsonPrimitive(it)) }
+                }
+                put("action", "route")
+                put("server", if (perAppWhitelistActive) "dns-remote" else "dns-direct")
+            }
+        }
+        return rules
+    }
+
     private fun buildSingBoxDnsServer(raw: String, detourTag: String?): JsonObject {
         val clean = raw.trim().ifBlank { "1.1.1.1" }
+        var dohPath: String? = null
         val (type, host, port) = when {
             clean.startsWith("https://", ignoreCase = true) -> {
-                val u = clean.removePrefix("https://").substringBefore('/')
-                Triple("https", u.substringBefore(':'), u.substringAfter(':', "").toIntOrNull() ?: 443)
+                val uri = runCatching { java.net.URI(clean) }.getOrNull()
+                val rawHost = uri?.host?.takeIf { it.isNotBlank() }
+                    ?: clean.removePrefix("https://").substringBefore('/').substringBefore(':')
+                val rawPort = uri?.port?.takeIf { it in 1..65535 }
+                    ?: clean.removePrefix("https://").substringBefore('/').substringAfter(':', "").toIntOrNull()
+                    ?: 443
+                dohPath = uri?.rawPath?.takeIf { it.isNotBlank() && it != "/" }
+                Triple("https", rawHost, rawPort)
             }
             clean.startsWith("quic://", ignoreCase = true) -> {
                 val u = clean.removePrefix("quic://").substringBefore('/')
@@ -244,7 +309,10 @@ object WindowsTunConfigBuilder {
             put("tag", "dns-remote")
             put("type", type)
             put("server", host)
-            if (port != 53 && type == "udp") put("server_port", port)
+            if (port != 53 && (type == "udp" || type == "tcp")) put("server_port", port)
+            if (port != 443 && type == "https") put("server_port", port)
+            if (port != 853 && (type == "tls" || type == "quic")) put("server_port", port)
+            if (!dohPath.isNullOrBlank() && type == "https") put("path", dohPath)
             if (detourTag != null) put("detour", detourTag)
         }
     }

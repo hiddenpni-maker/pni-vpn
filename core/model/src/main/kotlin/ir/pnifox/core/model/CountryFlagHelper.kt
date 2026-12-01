@@ -4,18 +4,104 @@ object CountryFlagHelper {
 
     private val isoCodeRegex = Regex("""\b([A-Z]{2})\b""")
 
+    private val keywordToIso = listOf(
+        "GERMANY" to "DE", "FRANKFURT" to "DE", "BERLIN" to "DE", "MUNICH" to "DE", "آلمان" to "DE",
+        "NETHERLANDS" to "NL", "HOLLAND" to "NL", "AMSTERDAM" to "NL", "هلند" to "NL",
+        "UNITED STATES" to "US", "USA" to "US", "NEW YORK" to "US", "DALLAS" to "US", "CHICAGO" to "US", "MIAMI" to "US", "LOS ANGELES" to "US", "SEATTLE" to "US", "آمریکا" to "US",
+        "UNITED KINGDOM" to "GB", "ENGLAND" to "GB", "LONDON" to "GB", "BRITAIN" to "GB", "انگلستان" to "GB", "انگلیس" to "GB", "لندن" to "GB",
+        "FRANCE" to "FR", "PARIS" to "FR", "فرانسه" to "FR",
+        "FINLAND" to "FI", "HELSINKI" to "FI", "فنلاند" to "FI",
+        "SWEDEN" to "SE", "STOCKHOLM" to "SE", "سوئد" to "SE",
+        "SWITZERLAND" to "CH", "ZURICH" to "CH", "سوئیس" to "CH",
+        "AUSTRIA" to "AT", "VIENNA" to "AT", "اتریش" to "AT",
+        "CANADA" to "CA", "TORONTO" to "CA", "MONTREAL" to "CA", "کانادا" to "CA",
+        "TURKEY" to "TR", "ISTANBUL" to "TR", "ترکیه" to "TR",
+        "EMIRATES" to "AE", "DUBAI" to "AE", "UAE" to "AE", "امارات" to "AE", "دبی" to "AE",
+        "SINGAPORE" to "SG", "سنگاپور" to "SG",
+        "JAPAN" to "JP", "TOKYO" to "JP", "ژاپن" to "JP",
+        "NORWAY" to "NO", "OSLO" to "NO", "نروژ" to "NO",
+        "DENMARK" to "DK", "دانمارک" to "DK",
+        "BELGIUM" to "BE", "بلژیک" to "BE",
+        "POLAND" to "PL", "WARSAW" to "PL", "لهستان" to "PL",
+        "ITALY" to "IT", "MILAN" to "IT", "ایتالیا" to "IT",
+        "SPAIN" to "ES", "MADRID" to "ES", "اسپانیا" to "ES",
+        "CZECH" to "CZ", "PRAGUE" to "CZ", "چک" to "CZ",
+        "ROMANIA" to "RO", "رومانی" to "RO",
+        "BULGARIA" to "BG", "بلغارستان" to "BG",
+        "ESTONIA" to "EE", "استونی" to "EE",
+        "LITHUANIA" to "LT", "لیتوانی" to "LT",
+        "IRELAND" to "IE", "DUBLIN" to "IE", "ایرلند" to "IE",
+        "AUSTRALIA" to "AU", "SYDNEY" to "AU", "استرالیا" to "AU",
+        "BRAZIL" to "BR", "برزیل" to "BR",
+        "INDIA" to "IN", "MUMBAI" to "IN", "هند" to "IN",
+        "INDONESIA" to "ID", "اندونزی" to "ID",
+        "SERBIA" to "RS", "صربستان" to "RS",
+        "UKRAINE" to "UA", "اوکراین" to "UA",
+        "RUSSIA" to "RU", "MOSCOW" to "RU", "روسیه" to "RU",
+        "KOREA" to "KR", "SEOUL" to "KR", "کره" to "KR",
+        "HONG KONG" to "HK", "هنگ کنگ" to "HK",
+        "IRAN" to "IR", "TEHRAN" to "IR", "ایران" to "IR",
+        "AUTO" to "AUTO", "FASTEST" to "AUTO",
+    )
+
+    private val commonFlagCodes = setOf(
+        "AUTO", "DE", "NL", "GB", "UK", "US", "FR", "AT", "CH", "FI", "SE", "NO", "DK", "BE",
+        "CA", "AU", "JP", "SG", "IT", "ES", "PL", "CZ", "RO", "BG", "EE", "LT", "IE", "BR",
+        "IN", "ID", "RS", "TR", "IR", "AE", "UA", "RU", "KR", "HK",
+    )
+
     fun extractCountryCode(location: String): String? {
-        val trimmed = location.trim().uppercase()
-        if (trimmed.isBlank()) return null
-        return if (trimmed.length == 2 && trimmed.all { it in 'A'..'Z' }) {
-            trimmed
-        } else {
-            isoCodeRegex.find(trimmed)?.groupValues?.getOrNull(1)
+        val raw = location.trim()
+        if (raw.isBlank()) return null
+
+        // 1. Regional Indicator Unicode Emoji pair (e.g. 🇩🇪 -> DE)
+        val flagEmojiIso = decodeRegionalEmojiToIso(raw)
+        if (flagEmojiIso != null) return flagEmojiIso
+
+        val upper = raw.uppercase()
+        if (upper == "AUTO") return "AUTO"
+        if (upper.length == 2 && upper.all { it in 'A'..'Z' }) {
+            return if (upper == "UK") "GB" else upper
         }
+
+        // 2. Two-letter ISO token match (e.g. "DE - Frankfurt", "Frankfurt (DE)")
+        isoCodeRegex.findAll(upper).forEach { m ->
+            val candidate = m.groupValues[1]
+            if (candidate in commonFlagCodes) {
+                return if (candidate == "UK") "GB" else candidate
+            }
+        }
+
+        // 3. Country/city keyword match in English or Persian
+        for ((needle, iso) in keywordToIso) {
+            if (upper.contains(needle) || raw.contains(needle)) {
+                return iso
+            }
+        }
+        return null
+    }
+
+    private fun decodeRegionalEmojiToIso(text: String): String? {
+        var i = 0
+        while (i < text.length) {
+            val cp1 = text.codePointAt(i)
+            val charCount1 = Character.charCount(cp1)
+            if (cp1 in 0x1F1E6..0x1F1FF && i + charCount1 < text.length) {
+                val cp2 = text.codePointAt(i + charCount1)
+                if (cp2 in 0x1F1E6..0x1F1FF) {
+                    val c1 = ('A'.code + (cp1 - 0x1F1E6)).toChar()
+                    val c2 = ('A'.code + (cp2 - 0x1F1E6)).toChar()
+                    return "$c1$c2"
+                }
+            }
+            i += charCount1
+        }
+        return null
     }
 
     fun flagForLocation(location: String): String {
         val code = extractCountryCode(location) ?: return "🌐"
+        if (code == "AUTO") return "⚡"
         return isoToFlagEmoji(code)
     }
 

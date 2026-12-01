@@ -15,10 +15,15 @@ import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.LogEntry
 import ir.pnifox.core.model.LogLevel
+import ir.pnifox.core.model.TelegramProxyEntry
 import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.vpn.BlackoutDiagnosisSummary
 import ir.pnifox.core.vpn.DnsE2EResult
 import ir.pnifox.core.vpn.DnsE2EScanner
+import ir.pnifox.core.vpn.LanNetworkHelper
 import ir.pnifox.core.vpn.LogRingBuffer
+import ir.pnifox.core.vpn.SlipnetLinkParser
+import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.core.vpn.VpnController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,6 +51,10 @@ data class DnsUiState(
     val e2eResults: List<DnsE2EResult> = emptyList(),
     val isScanningE2e: Boolean = false,
     val e2eScanProgress: String = "",
+    val blackoutDiagnosis: BlackoutDiagnosisSummary? = null,
+    val lanIps: List<String> = emptyList(),
+    val isProbingTelegramProxies: Boolean = false,
+    val slipnetImportFeedback: String? = null,
     val rxSpeedBps: Long = 0L,
     val txSpeedBps: Long = 0L,
     val sessionRxBytes: Long = 0L,
@@ -60,6 +69,10 @@ private data class DnsRuntimeFlags(
     val e2eResults: List<DnsE2EResult> = emptyList(),
     val isScanningE2e: Boolean = false,
     val e2eScanProgress: String = "",
+    val blackoutDiagnosis: BlackoutDiagnosisSummary? = null,
+    val lanIps: List<String> = emptyList(),
+    val isProbingTelegramProxies: Boolean = false,
+    val slipnetImportFeedback: String? = null,
 )
 
 private data class DnsTrafficTuple(
@@ -76,7 +89,9 @@ class DnsViewModel @Inject constructor(
     private val logRingBuffer: LogRingBuffer,
 ) : ViewModel() {
 
-    private val runtimeFlags = MutableStateFlow(DnsRuntimeFlags())
+    private val runtimeFlags = MutableStateFlow(
+        DnsRuntimeFlags(lanIps = LanNetworkHelper.detectLocalIpv4Addresses()),
+    )
 
     private val trafficFlow = combine(
         vpnController.rxSpeedBps,
@@ -114,6 +129,10 @@ class DnsViewModel @Inject constructor(
             e2eResults = rt.e2eResults,
             isScanningE2e = rt.isScanningE2e,
             e2eScanProgress = rt.e2eScanProgress,
+            blackoutDiagnosis = rt.blackoutDiagnosis,
+            lanIps = rt.lanIps,
+            isProbingTelegramProxies = rt.isProbingTelegramProxies,
+            slipnetImportFeedback = rt.slipnetImportFeedback,
             rxSpeedBps = traffic.rxSpeedBps,
             txSpeedBps = traffic.txSpeedBps,
             sessionRxBytes = traffic.sessionRxBytes,
@@ -301,25 +320,123 @@ class DnsViewModel @Inject constructor(
         ms to rcode
     }
 
-    fun runE2eDnsScan(extraCsv: String = "") {
+    fun runE2eDnsScan(extraCsv: String = "", blackoutLeakCheck: Boolean = true) {
         if (runtimeFlags.value.isScanningE2e) return
         viewModelScope.launch {
             runtimeFlags.value = runtimeFlags.value.copy(
                 isScanningE2e = true,
-                e2eScanProgress = "Scanning Port-53 resolvers (No ICMP)...",
+                e2eScanProgress = "Scanning Port-53 resolvers & external NS leak...",
             )
-            val probeHost = if (uiState.value.settings.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
-            val results = DnsE2EScanner.scanResolvers(extraIpsCsv = extraCsv, probeDomain = probeHost) { done, total ->
+            val dns = uiState.value.settings
+            val probeHost = if (dns.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
+            val checkLeak = blackoutLeakCheck && dns.engineType != DnsEngineType.DNS_CHANGER
+            val results = DnsE2EScanner.scanResolvers(
+                extraIpsCsv = extraCsv,
+                probeDomain = probeHost,
+                blackoutLeakCheck = checkLeak,
+                tunnelNameserver = dns.nameserver,
+            ) { done, total ->
                 runtimeFlags.value = runtimeFlags.value.copy(e2eScanProgress = "Scanned $done/$total resolvers (UDP/53)...")
             }
             val clean = results.count { it.isReachable && !it.isPoisoned }
             val poisoned = results.count { it.isPoisoned }
-            logRingBuffer.append("DNS-E2E", LogLevel.INFO, "Port-53 E2E scan: $clean clean, $poisoned poisoned (10.10.34.x).")
+            val diagnosis = DnsE2EScanner.diagnoseBlackout(
+                results = results,
+                hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
+            )
+            logRingBuffer.append("DNS-E2E", LogLevel.INFO, "Port-53 scan: $clean clean, $poisoned poisoned. Verdict: ${diagnosis.titleEn}")
             runtimeFlags.value = runtimeFlags.value.copy(
                 isScanningE2e = false,
                 e2eResults = results,
+                blackoutDiagnosis = diagnosis,
                 e2eScanProgress = "Done: $clean clean, $poisoned poisoned",
             )
+        }
+    }
+
+    fun refreshLanIps() {
+        runtimeFlags.value = runtimeFlags.value.copy(lanIps = LanNetworkHelper.detectLocalIpv4Addresses())
+    }
+
+    fun setAllowLan(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepo.updateAppSettings { it.copy(allowLan = enabled) }
+            refreshLanIps()
+        }
+    }
+
+    fun importSlipnetLink(rawLink: String, isFa: Boolean) {
+        val parsed = SlipnetLinkParser.parse(rawLink)
+        parsed.fold(
+            onSuccess = { cfg ->
+                viewModelScope.launch {
+                    preferencesRepo.updateDnsSettings {
+                        it.copy(
+                            engineType = DnsEngineType.CUSTOM_DNSTT,
+                            mode = cfg.tunnelMode,
+                            resolverAddress = cfg.resolverAddress,
+                            secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(cfg.resolverAddress),
+                            nameserver = cfg.nameserver,
+                            publicKeyHex = cfg.publicKeyHex,
+                            innerProtocol = cfg.innerProtocol,
+                            sshUsername = cfg.sshUsername,
+                            sshPassword = cfg.sshPassword,
+                        )
+                    }
+                }
+                val msg = if (isFa) "${cfg.name}: ${cfg.noteFa}" else "${cfg.name}: ${cfg.noteEn}"
+                logRingBuffer.append("SlipNet", LogLevel.INFO, "Imported ${cfg.protocolKind} ns=${cfg.nameserver}")
+                runtimeFlags.value = runtimeFlags.value.copy(slipnetImportFeedback = msg)
+            },
+            onFailure = { err ->
+                runtimeFlags.value = runtimeFlags.value.copy(
+                    slipnetImportFeedback = if (isFa) "خطا در خواندن لینک: ${err.message}" else "Import failed: ${err.message}",
+                )
+            },
+        )
+    }
+
+    fun importTelegramProxies(rawText: String, probeImmediately: Boolean = true) {
+        val parsed = TelegramProxyToolkit.parseProxies(rawText)
+        if (parsed.isEmpty()) {
+            runtimeFlags.value = runtimeFlags.value.copy(probeStatus = "No valid tg://proxy or t.me/proxy link found.")
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepo.updateDnsSettings { dns ->
+                val merged = (parsed + dns.telegramProxies)
+                    .distinctBy { "${it.server}:${it.port}:${it.secret}" }
+                dns.copy(telegramProxies = merged)
+            }
+            if (probeImmediately) {
+                probeAllTelegramProxies()
+            }
+        }
+    }
+
+    fun probeAllTelegramProxies() {
+        val list = uiState.value.settings.telegramProxies
+        if (list.isEmpty() || runtimeFlags.value.isProbingTelegramProxies) return
+        viewModelScope.launch {
+            runtimeFlags.value = runtimeFlags.value.copy(isProbingTelegramProxies = true)
+            val probed = withContext(Dispatchers.IO) {
+                list.map { entry -> TelegramProxyToolkit.probeProxy(entry) }
+            }.sortedWith(
+                compareBy<TelegramProxyEntry>(
+                    { it.isReachable != true },
+                    { it.lastPingMs ?: Int.MAX_VALUE },
+                ),
+            )
+            preferencesRepo.updateDnsSettings { dns -> dns.copy(telegramProxies = probed) }
+            runtimeFlags.value = runtimeFlags.value.copy(isProbingTelegramProxies = false)
+        }
+    }
+
+    fun deleteTelegramProxy(id: String) {
+        viewModelScope.launch {
+            preferencesRepo.updateDnsSettings { dns ->
+                dns.copy(telegramProxies = dns.telegramProxies.filterNot { it.id == id })
+            }
         }
     }
 

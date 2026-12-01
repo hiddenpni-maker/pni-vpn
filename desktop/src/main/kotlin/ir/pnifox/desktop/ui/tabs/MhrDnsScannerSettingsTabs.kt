@@ -1,10 +1,15 @@
 package ir.pnifox.desktop.ui.tabs
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -42,10 +47,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
@@ -53,6 +60,15 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.desktop.ui.DesktopPrimaryButton
+import ir.pnifox.desktop.ui.DesktopQrMatrixCanvas
+import ir.pnifox.desktop.ui.DesktopSecondaryButton
+import ir.pnifox.desktop.ui.DesktopSettingDivider
+import ir.pnifox.desktop.ui.DesktopSpatialTokens
+import ir.pnifox.desktop.ui.DesktopTechnicalCopyRow
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -102,6 +118,10 @@ import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopDropdownButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
 import ir.pnifox.desktop.ui.DesktopStateHolder
+import ir.pnifox.desktop.ui.DesktopSwitchRow
+import ir.pnifox.core.vpn.BlackoutDiagnosisLevel
+import ir.pnifox.core.vpn.DnsLeakStatus
+import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.desktop.ui.DesktopSwitchRow
 import ir.pnifox.desktop.ui.DesktopUiState
 import ir.pnifox.desktop.ui.LocalDesktopLanguage
@@ -509,10 +529,17 @@ fun DnsDesktopTab(
     holder: DesktopStateHolder,
 ) {
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
+    val clipboard = LocalClipboardManager.current
     val dns = state.persisted.dnsSettings
     val isConnected = state.tunnelState is TunnelState.Connected && state.tunnelState.section == ActiveSectionEngine.DNS
     val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.DNS
     var customScanIps by remember { mutableStateOf("") }
+    var slipnetPasteInput by remember { mutableStateOf("") }
+    var tgProxyPasteInput by remember { mutableStateOf("") }
+    var expandRescueGuide by remember { mutableStateOf(true) }
+    var expandTelegramRescue by remember { mutableStateOf(true) }
+    var expandHotspotShare by remember { mutableStateOf(false) }
+    var showLanQrDialog by remember { mutableStateOf(false) }
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
 
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -673,20 +700,149 @@ fun DnsDesktopTab(
             }
         }
 
-        // Zero-ICMP Port-53 End-to-End DNS Scanner (rejects 10.10.34.34-36 sinkhole poisoning)
+        // 1. Step-by-Step Blackout Rescue Guide
+        item {
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandRescueGuide = !expandRescueGuide },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Info, null, tint = Color(0xFFF97316), modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            dtr("Step-by-Step Blackout Rescue Guide", "راهنمای قدم‌به‌قدم نجات در قطعی و نت ملی"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            dtr("Where to find configs, how to test UDP/53 leaks, and what every status means", "از کجا لینک بگیرم، چطور نشتی پورت ۵۳ را تست کنم و معنی هر وضعیت چیه؟"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(if (expandRescueGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                }
+                AnimatedVisibility(visible = expandRescueGuide) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, Color(0xFF0EA5E9).copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = dtr(
+                                    "Step 1 — Diagnose your connection: Tap 'Scan Port-53 Leak' below. pnifox tests Iranian ISPs (TCI, Shatel, Radar, Electro...) and tells you honestly whether external UDP/53 forwarding is open, domestic-only, or fully cut.",
+                                    "قدم ۱ — اول وضعیت نتت را بفهم:\nپایین دکمه «اسکن نشتی پورت ۵۳» را بزن. برنامه DNSهای مخابرات، شاتل، رادار، الکترو و جهانی را بررسی می‌کند و صریح می‌گوید پورت ۵۳ به خارج نشتی دارد یا خیر.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF97316).copy(alpha = 0.11f),
+                            border = BorderStroke(1.dp, Color(0xFFF97316).copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = dtr(
+                                    "Step 2 — Where to get configs:\n• Normal/limited net: No config needed! Use Unblock or Auto DNS Tunnel.\n• Port-53 Leak Open: Paste a slipnet:// / dnstt:// link (or Nameserver + PubKey from your own VPS with NS record or panels like OpenTunnel) below and tap Apply.\n• Total Port-53 Cut: Paste a Telegram tg://proxy link with 'ee...' secret hosted on an inside-Iran whitelisted relay IP and verify FakeTLS reachability below.",
+                                    "قدم ۲ — لینک یا کانفیگ را از کجا بیاورم؟\n• نت عادی یا نیمه‌محدود: بدون نیاز به لینک از تب «رفع فیلتر» یا «اتصال خودکار» بالا وصل شو.\n• وقتی نشتی پورت ۵۳ باز است: لینک آماده slipnet:// یا dnstt:// (یا دامنه NS + کلید سرور شخصی / پنل‌هایی مثل OpenTunnel) را پایین Paste کن و دکمه اتصال DNSTT را بزن.\n• وقتی پورت ۵۳ هم کامل قطع است: لینک پروکسی تلگرام tg://proxy با سکرت ee (روی IP واسط داخل ایران دارای اینترنت وایت‌لیست) را پایین وارد کن و تست واقعی FakeTLS بگیر.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF10B981).copy(alpha = 0.11f),
+                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = dtr(
+                                    "Step 3 — Open in Telegram & Share Hotspot:\nWhen ANY tunnel is connected, tap 'Open tg://socks' below to connect Telegram Desktop straight to :10820. Enable 'Allow LAN (0.0.0.0)' below to share with phones via Wi-Fi / Windows Mobile Hotspot + QR.",
+                                    "قدم ۳ — اتصال مستقیم به تلگرام و اشتراک خانواده:\nبعد از وصل شدن هر تونل، دکمه «ست مستقیم روی تلگرام (tg://socks)» را بزن. برای گوشی‌های دیگر خانه هم سوییچ «Allow LAN» را روشن کن تا کد QR و آی‌پی آماده برای تلگرام گوشی بسازد.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Quick slipnet:// / dnstt:// Importer
+        item {
+            DesktopCard {
+                Text(dtr("Import slipnet:// or dnstt:// Link", "ورود سریع لینک slipnet:// یا dnstt://"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    dtr("Decodes Base64 JSON / query parameters and fills Nameserver, Public Key & Resolver automatically.", "اطلاعات دامنه NS، کلید عمومی و رِزالور را خودکار از لینک استخراج کرده و حالت DNSTT را آماده می‌کند."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = slipnetPasteInput,
+                        onValueChange = { slipnetPasteInput = it },
+                        label = { Text(dtr("Paste slipnet:// or dnstt:// link", "جای‌گذاری لینک slipnet:// یا dnstt://")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val clip = clipboard.getText()?.text.orEmpty()
+                            if (clip.isNotBlank()) {
+                                slipnetPasteInput = clip
+                                holder.importSlipnetLink(clip, isFa)
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(dtr("Paste & Apply", "پیست از کلیپ‌بورد"))
+                    }
+                    Button(
+                        onClick = { holder.importSlipnetLink(slipnetPasteInput, isFa) },
+                        enabled = slipnetPasteInput.isNotBlank(),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(dtr("Apply Link", "اعمال لینک"))
+                    }
+                }
+                state.slipnetImportFeedback?.let { fb ->
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(fb, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                    }
+                }
+            }
+        }
+
+        // 3. Zero-ICMP Port-53 Blackout Leak Scanner & Diagnosis
         item {
             DesktopCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            dtr("Zero-ICMP Port-53 E2E DNS Scanner", "اسکنر واقعی پورت ۵۳ DNS (بدون پینگ ICMP)"),
+                            dtr("Port-53 Blackout Leak Scanner (TCI, Shatel & Global)", "اسکنر نشتی پورت ۵۳ (مخابرات، شاتل، رادار و جهانی)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
                             dtr(
-                                "Tests real UDP/53 resolution instead of ICMP ping and detects ISP DNS poisoning (10.10.34.34-36).",
-                                "به جای پینگ عادی، رزولوشن واقعی روی پورت ۵۳ را می‌سنجد و سرورهای مسموم (10.10.34.x) را جدا می‌کند.",
+                                "Tests real UDP/53 external NS/TXT leak instead of ICMP ping and rejects ISP DNS poisoning (10.10.34.x).",
+                                "نشتی واقعی خروج DNS روی پورت ۵۳ را می‌سنجد و سرورهای مسموم (10.10.34.x) را جدا می‌کند.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -699,14 +855,14 @@ fun DnsDesktopTab(
                     ) {
                         if (state.isScanningDnsE2e) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (state.isScanningDnsE2e) dtr("Scanning...", "در حال اسکن...") else dtr("Scan Clean DNS", "اسکن DNS سالم"))
+                        Text(if (state.isScanningDnsE2e) dtr("Scanning...", "در حال اسکن...") else dtr("Scan Port-53 Leak", "اسکن نشتی پورت ۵۳"))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = customScanIps,
                     onValueChange = { customScanIps = it },
-                    label = { Text(dtr("Extra Custom Resolver IPs (comma-separated, optional)", "آی‌پی‌های دلخواه اضافه (با کاما جدا کنید)")) },
+                    label = { Text(dtr("Extra Custom Resolver IPs (comma-separated, optional)", "آی‌پی رِزالور دلخواه اضافه (با کاما جدا کنید)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -714,13 +870,51 @@ fun DnsDesktopTab(
                     Spacer(Modifier.height(6.dp))
                     Text(state.dnsE2eProgressText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
+                state.dnsBlackoutDiagnosis?.let { diag ->
+                    val diagColor = when (diag.level) {
+                        BlackoutDiagnosisLevel.READY_LEAK_OPEN -> Color(0xFF10B981)
+                        BlackoutDiagnosisLevel.LIMITED_RETRY_OR_RELAY -> Color(0xFFF59E0B)
+                        BlackoutDiagnosisLevel.BLOCKED_NEED_RELAY -> Color(0xFFEF4444)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = diagColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, diagColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(if (isFa) diag.titleFa else diag.titleEn, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = diagColor)
+                                Text(if (isFa) diag.detailFa else diag.detailEn, style = MaterialTheme.typography.bodySmall)
+                            }
+                            diag.bestLeakIp?.let { bestIp ->
+                                Button(
+                                    onClick = {
+                                        holder.updateDns { it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "$bestIp:53", secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(bestIp)) }
+                                        holder.updateGaming { it.copy(selectedDnsIp = bestIp) }
+                                        holder.setBanner("Applied clean DNS $bestIp:53")
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(dtr("Apply Best ($bestIp)", "اعمال بهترین ($bestIp)"))
+                                }
+                            }
+                        }
+                    }
+                }
                 if (state.dnsE2eResults.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         state.dnsE2eResults.forEach { res ->
                             val statusColor = when {
-                                res.isPoisoned -> Color(0xFFEF4444)
-                                res.isReachable -> Color(0xFF10B981)
+                                res.isPoisoned || res.leakStatus == DnsLeakStatus.TIMEOUT -> Color(0xFFEF4444)
+                                res.nsLeakVerified -> Color(0xFF10B981)
+                                res.isReachable -> Color(0xFFF59E0B)
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Surface(
@@ -763,6 +957,203 @@ fun DnsDesktopTab(
                 }
             }
         }
+
+        // 4. Telegram Rescue (tg://socks + MTProto ee FakeTLS Checker)
+        item {
+            val localSocksPort = state.persisted.aetherSettings.localSocksPort
+            val localSocksUri = TelegramProxyToolkit.buildTgSocksUri("127.0.0.1", localSocksPort)
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandTelegramRescue = !expandTelegramRescue },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Send, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dtr("Telegram Rescue (tg://socks & ee Proxy Tester)", "نجات تلگرام (اتصال tg://socks + تستر پروکسی ee)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            dtr("Apply active SOCKS5 tunnel straight to Telegram Desktop, or verify FakeTLS (ee) proxies", "اتصال مستقیم تلگرام دسکتاپ به تونل فعلی، یا تست واقعی پروکسی‌های ee وایت‌لیست"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(if (expandTelegramRescue) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                }
+                AnimatedVisibility(visible = expandTelegramRescue) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { holder.openTelegramUri(localSocksUri) }, shape = RoundedCornerShape(10.dp)) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(dtr("Open tg://socks in Telegram ($localSocksPort)", "ست مستقیم روی تلگرام (پورت $localSocksPort)"))
+                            }
+                            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(localSocksUri)); holder.setBanner(localSocksUri) }, shape = RoundedCornerShape(10.dp)) {
+                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(dtr("Copy tg://socks", "کپی لینک"))
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = tgProxyPasteInput,
+                                onValueChange = { tgProxyPasteInput = it },
+                                label = { Text(dtr("Paste tg://proxy?... or t.me/proxy?... (supports multiple links)", "جای‌گذاری لینک یا لیست پروکسی تلگرام (tg://proxy با سکرت ee)")) },
+                                minLines = 2,
+                                maxLines = 3,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = {
+                                        holder.importTelegramProxies(tgProxyPasteInput, probeImmediately = true)
+                                        tgProxyPasteInput = ""
+                                    },
+                                    enabled = tgProxyPasteInput.isNotBlank() && !state.isProbingTelegramProxies,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(dtr("Add & Test ee", "افزودن و تست FakeTLS"))
+                                }
+                                OutlinedButton(
+                                    onClick = { holder.probeAllTelegramProxies() },
+                                    enabled = dns.telegramProxies.isNotEmpty() && !state.isProbingTelegramProxies,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(if (state.isProbingTelegramProxies) dtr("Probing...", "در حال تست...") else dtr("Re-test All", "تست مجدد همه"))
+                                }
+                            }
+                        }
+                        dns.telegramProxies.forEach { proxy ->
+                            val pColor = when (proxy.isReachable) {
+                                true -> Color(0xFF10B981)
+                                false -> Color(0xFFEF4444)
+                                null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("${proxy.server}:${proxy.port}${if (proxy.domainSni.isNotBlank()) " • SNI: ${proxy.domainSni}" else ""}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                        if (proxy.diagnosisFa.isNotBlank() || proxy.diagnosisEn.isNotBlank()) {
+                                            Text(if (isFa) proxy.diagnosisFa else proxy.diagnosisEn, style = MaterialTheme.typography.labelSmall, color = pColor)
+                                        }
+                                    }
+                                    proxy.lastPingMs?.let { ms ->
+                                        DesktopBadgePill(
+                                            text = if (ms > 0) "${ms}ms" else dtr("Dead", "قطع"),
+                                            containerColor = pColor.copy(alpha = 0.16f),
+                                            contentColor = pColor,
+                                        )
+                                    }
+                                    Button(onClick = { holder.openTelegramUri(TelegramProxyToolkit.buildTgProxyUri(proxy)) }, shape = RoundedCornerShape(8.dp)) {
+                                        Text(dtr("Open", "اتصال در تلگرام"), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    IconButton(onClick = { holder.deleteTelegramProxy(proxy.id) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Family Hotspot / LAN Share Card (Allow LAN 0.0.0.0 + QR)
+        item {
+            val lanIp = state.lanIps.firstOrNull().orEmpty()
+            val app = state.persisted.appSettings
+            val socksPort = state.persisted.aetherSettings.localSocksPort
+            DesktopCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandHotspotShare = !expandHotspotShare },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.WifiTethering, null, tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dtr("Family Hotspot Share (Allow LAN)", "اشتراک هات‌اسپات خانواده (Allow LAN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (app.allowLan) dtr("Exposed on 0.0.0.0 (${lanIp.ifBlank { "Turn on Wi-Fi / Hotspot" }})", "روشن روی 0.0.0.0 • IP شبکه: ${lanIp.ifBlank { "وای‌فای یا هات‌اسپات را روشن کنید" }}")
+                            else dtr("Share PC tunnel with phones via Windows Mobile Hotspot / Wi-Fi", "اشتراک اینترنت لپ‌تاپ/کامپیوتر روی موبایل‌های خانه با وای‌فای یا هات‌اسپات"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (app.allowLan) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(if (expandHotspotShare) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                }
+                AnimatedVisibility(visible = expandHotspotShare) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DesktopSwitchRow(
+                            title = dtr("Allow LAN / Hotspot Connections (Bind 0.0.0.0)", "باز کردن پورت روی شبکه محلی و هات‌اسپات (0.0.0.0)"),
+                            checked = app.allowLan,
+                            onCheckedChange = { c ->
+                                holder.updateApp { it.copy(allowLan = c) }
+                                holder.refreshLanIps()
+                            },
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { holder.refreshLanIps() }, shape = RoundedCornerShape(10.dp)) {
+                                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(dtr("Refresh PC IP", "بروزرسانی IP"))
+                            }
+                            if (lanIp.isNotBlank()) {
+                                val tgShareUri = TelegramProxyToolkit.buildTgSocksUri(lanIp, socksPort)
+                                Button(onClick = { showLanQrDialog = true }, shape = RoundedCornerShape(10.dp)) {
+                                    Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(dtr("Show QR for Phone", "نمایش QR تلگرام گوشی"))
+                                }
+                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(tgShareUri)); holder.setBanner("Copied $tgShareUri") }, shape = RoundedCornerShape(10.dp)) {
+                                    Text("SOCKS5: $lanIp:$socksPort")
+                                }
+                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString("$lanIp:${app.httpProxyPort}")); holder.setBanner("Copied $lanIp:${app.httpProxyPort}") }, shape = RoundedCornerShape(10.dp)) {
+                                    Text("HTTP: $lanIp:${app.httpProxyPort}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLanQrDialog) {
+        val lanIp = state.lanIps.firstOrNull().orEmpty().ifBlank { "192.168.137.1" }
+        val tgShareUri = TelegramProxyToolkit.buildTgSocksUri(lanIp, state.persisted.aetherSettings.localSocksPort)
+        val qrMatrix = remember(tgShareUri) { runCatching { ConfigBackupCodec.generateQrMatrix(tgShareUri, 220) }.getOrNull() }
+        AlertDialog(
+            onDismissRequest = { showLanQrDialog = false },
+            title = { Text(dtr("Phone Telegram Hotspot QR", "کد QR تلگرام برای گوشی"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (qrMatrix != null) {
+                        DesktopQrMatrixCanvas(matrix = qrMatrix, size = 200.dp)
+                    }
+                    Text(tgShareUri, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        dtr(
+                            "Enable Windows Mobile Hotspot, turn on Allow LAN above, reconnect tunnel once, then scan this QR from your phone.",
+                            "هات‌اسپات ویندوز را روشن کنید، سوییچ Allow LAN را فعال و یک‌بار قطع و وصل کنید، سپس این کد QR را با گوشی اسکن کنید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { clipboard.setText(AnnotatedString(tgShareUri)); showLanQrDialog = false }) {
+                    Text(dtr("Copy Link", "کپی لینک"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLanQrDialog = false }) {
+                    Text(dtr("Close", "بستن"))
+                }
+            },
+        )
     }
 }
 
@@ -932,6 +1323,11 @@ fun SettingsDesktopTab(
 ) {
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
     val app = state.persisted.appSettings
+    val clipboard = LocalClipboardManager.current
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var backupQrToken by remember { mutableStateOf("") }
+    var backupJsonText by remember { mutableStateOf("") }
+    var backupPasteInput by remember { mutableStateOf("") }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Windows Connection Mode (System Proxy vs Wintun TUN)
@@ -1157,15 +1553,75 @@ fun SettingsDesktopTab(
                     IconButton(onClick = { holder.refreshLanIps() }) { Icon(Icons.Rounded.Refresh, null) }
                 }
                 DesktopSwitchRow(dtr("Allow LAN Connections (0.0.0.0)", "باز کردن پورت روی شبکه محلی (Allow LAN)"), checked = app.allowLan, onCheckedChange = { c -> holder.updateApp { it.copy(allowLan = c) } })
+                Spacer(Modifier.height(6.dp))
                 val ip = state.lanIps.firstOrNull() ?: "192.168.x.x"
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopTechnicalCopyRow(
+                        label = dtr("HTTP Proxy (Phone / iOS)", "پراکسی HTTP (موبایل / آیفون)"),
+                        value = "$ip:${app.httpProxyPort}",
+                        modifier = Modifier.weight(1f),
+                    )
+                    DesktopTechnicalCopyRow(
+                        label = dtr("SOCKS5 Proxy", "پراکسی SOCKS5"),
+                        value = "$ip:${state.persisted.aetherSettings.localSocksPort}",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = dtr(
-                        "Detected PC LAN IP: ${state.lanIps.joinToString(", ").ifBlank { "Turn on Wi-Fi / Hotspot" }}\nOn iPhone/Android (same Wi-Fi): Manual HTTP Proxy -> $ip:${app.httpProxyPort} (SOCKS5: ${state.persisted.aetherSettings.localSocksPort})",
-                        "IP کامپیوتر در شبکه: ${state.lanIps.joinToString(", ").ifBlank { "به وای‌فای یا هات‌اسپات وصل شوید" }}\nدر گوشی یا آیفون (متصل به همین مودم/هات‌اسپات): HTTP Proxy -> $ip:${app.httpProxyPort}",
+                        "Detected PC LAN IPs: ${state.lanIps.joinToString(", ").ifBlank { "Turn on Wi-Fi / Hotspot" }}",
+                        "IP شناسایی‌شده کامپیوتر در شبکه: ${state.lanIps.joinToString(", ").ifBlank { "به وای‌فای یا هات‌اسپات وصل شوید" }}",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        // 4b. Cross-Device Backup & QR Sync (Windows <-> Android)
+        item {
+            DesktopCard(highlighted = true) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(
+                        text = dtr("Cross-Device Backup (Windows <-> Android)", "بکاپ و انتقال بین ویندوز و اندروید"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DesktopBadgePill("${state.persisted.profiles.size} servers · ${state.persisted.subscriptions.size} subs")
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = dtr(
+                        "Export servers, subscriptions, rulesets & DNS settings to a scannable QR code or JSON file to transfer directly to Android pnifox.",
+                        "انتقال سریع سرورها، اشتراک‌ها، قوانین و تنظیمات DNS از ویندوز به اندروید با کد QR یا فایل JSON.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopPrimaryButton(
+                        text = dtr("Export Backup (QR & JSON)", "ایجاد بکاپ (کد QR و JSON)"),
+                        icon = Icons.Rounded.QrCode2,
+                        onClick = {
+                            backupQrToken = holder.exportBackupQrToken()
+                            backupJsonText = holder.exportBackupJson()
+                            backupPasteInput = ""
+                            showBackupDialog = true
+                        },
+                    )
+                    DesktopSecondaryButton(
+                        text = dtr("Restore from Clipboard", "بازیابی از کلیپ‌بورد"),
+                        icon = Icons.Rounded.Restore,
+                        onClick = {
+                            val raw = clipboard.getText()?.text.orEmpty()
+                            holder.importBackup(raw)
+                        },
+                    )
+                }
             }
         }
 
@@ -1195,6 +1651,23 @@ fun SettingsDesktopTab(
                         Text("@otaqe_pni")
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
+                    }
+                    val copiedDiagBanner = dtr("Redacted diagnostics report copied to clipboard.", "گزارش عیب‌یابی (بدون کلیدهای محرمانه) کپی شد.")
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(holder.buildDiagnosticReport()))
+                            holder.setBanner(copiedDiagBanner)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(dtr("Copy Diagnostics", "کپی گزارش خطا"))
+                    }
+                    OutlinedButton(onClick = { holder.openGitHubIssues() }, shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(dtr("GitHub Issues", "گزارش باگ"))
                     }
                 }
                 val avail = state.updateState as? UpdateCheckState.UpdateAvailable
@@ -1276,18 +1749,99 @@ fun SettingsDesktopTab(
             DesktopCard {
                 Text(dtr("Simple Usage Guides", "آموزش ساده استفاده از بخش‌ها"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
-                PnifoxUsageGuideCatalog.cards.forEach { card ->
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            DesktopBadgePill(if (isFa) card.badgeFa else card.badgeEn)
-                            Spacer(Modifier.height(4.dp))
+                PnifoxUsageGuideCatalog.cards.forEachIndexed { idx, card ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DesktopBadgePill(
+                                    text = "%02d".format(idx + 1),
+                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                )
+                                DesktopBadgePill(if (isFa) card.badgeFa else card.badgeEn)
+                            }
+                            Spacer(Modifier.height(6.dp))
                             Text(if (isFa) card.titleFa else card.titleEn, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(3.dp))
                             Text(if (isFa) card.howToUseFa else card.howToUseEn, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showBackupDialog) {
+        val qrMatrix = remember(backupQrToken) {
+            runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+        }
+        AlertDialog(
+            onDismissRequest = { showBackupDialog = false },
+            title = { Text(dtr("pnifox Backup (QR & JSON)", "بکاپ همگام‌سازی pnifox"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (qrMatrix != null && backupQrToken.length <= 2900) {
+                        DesktopQrMatrixCanvas(matrix = qrMatrix, size = 196.dp)
+                        Text(
+                            text = dtr("Scan this QR on Android pnifox -> Settings -> Backup -> Scan QR.", "این کد QR را در pnifox اندروید اسکن کنید."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = dtr("Backup is large for 1 QR code; copy token or JSON below.", "حجم بکاپ برای یک QR زیاد است؛ از توکن یا JSON زیر استفاده کنید."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DesktopSpatialTokens.Warning,
+                        )
+                    }
+                    DesktopTechnicalCopyRow(
+                        label = dtr("Share Token (pnifox://backup/...)", "توکن فشرده بکاپ"),
+                        value = backupQrToken,
+                    )
+                    val jsonCopiedBanner = dtr("Full JSON backup copied to clipboard.", "بکاپ JSON کپی شد.")
+                    DesktopSecondaryButton(
+                        text = dtr("Copy Full JSON", "کپی کامل JSON بکاپ"),
+                        icon = Icons.Rounded.ContentCopy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            clipboard.setText(AnnotatedString(backupJsonText))
+                            holder.setBanner(jsonCopiedBanner)
+                        },
+                    )
+                    DesktopSettingDivider()
+                    OutlinedTextField(
+                        value = backupPasteInput,
+                        onValueChange = { backupPasteInput = it },
+                        label = { Text(dtr("Paste JSON or pnifox://backup token", "جای‌گذاری JSON یا توکن بکاپ")) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                DesktopPrimaryButton(
+                    text = dtr("Restore Pasted", "بازیابی متن"),
+                    enabled = backupPasteInput.isNotBlank(),
+                    onClick = {
+                        holder.importBackup(backupPasteInput)
+                        showBackupDialog = false
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupDialog = false }) { Text(dtr("Close", "بستن")) }
+            },
+        )
     }
 }
 
@@ -1312,6 +1866,12 @@ fun FirefoxVpnDesktopTab(
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         holder.initFirefoxPanel()
+    }
+    androidx.compose.runtime.LaunchedEffect(isConnected) {
+        while (isConnected) {
+            kotlinx.coroutines.delay(25_000L)
+            holder.refreshFirefoxQuotaAndStatus()
+        }
     }
     androidx.compose.runtime.LaunchedEffect(ff.signIn?.step) {
         challengeInput = ""
@@ -1691,7 +2251,7 @@ fun FirefoxVpnDesktopTab(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(loc.flagEmoji, style = MaterialTheme.typography.titleMedium)
+                                    ir.pnifox.desktop.ui.DesktopCountryFlag(locationOrCode = loc.code, width = 26.dp, height = 18.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(loc.name.ifBlank { loc.code }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -1848,7 +2408,15 @@ fun FirefoxVpnDesktopTab(
                     FilterChip(
                         selected = ff.coreSettings.apiRelayEnabled,
                         enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, !ff.coreSettings.apiRelayEnabled, ff.coreSettings.sharedRelayEnabled) },
+                        onClick = {
+                            holder.updateFirefoxRelaySettings(
+                                apiRelay = relayUrlInput,
+                                apiRelayEnabled = !ff.coreSettings.apiRelayEnabled,
+                                sharedRelayEnabled = ff.coreSettings.sharedRelayEnabled,
+                                apiRelayEch = ff.coreSettings.apiRelayEch,
+                                edge = edgeIpInput,
+                            )
+                        },
                         label = { Text(dtr("Personal Relay: ${if (ff.coreSettings.apiRelayEnabled) "ON" else "OFF"}", "رله شخصی: ${if (ff.coreSettings.apiRelayEnabled) "روشن" else "خاموش"}")) },
                     )
                     FilterChip(

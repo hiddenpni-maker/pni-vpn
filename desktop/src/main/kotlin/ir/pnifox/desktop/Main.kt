@@ -7,17 +7,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import ir.pnifox.desktop.ui.DesktopSpatialTokens
+import ir.pnifox.desktop.ui.LocalDesktopDarkMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -176,28 +181,35 @@ fun main() = application {
                 color = MaterialTheme.colorScheme.background,
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Navigation Rail
+                    // Futuristic Spatial Left Navigation Rail
                     Surface(
-                        modifier = Modifier.width(230.dp).fillMaxHeight(),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        modifier = Modifier.width(236.dp).fillMaxHeight(),
+                        color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.RailBg else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     ) {
                         Column(
                             modifier = Modifier.fillMaxSize().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
                                 if (logoPainter != null) {
-                                    Image(
-                                        painter = logoPainter,
-                                        contentDescription = "pnifox",
-                                        modifier = Modifier.size(38.dp).clip(CircleShape),
-                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Image(
+                                            painter = logoPainter,
+                                            contentDescription = "pnifox",
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                        )
+                                    }
                                     Spacer(Modifier.width(10.dp))
                                 }
                                 Column {
                                     Text("pnifox", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                    Text("v${state.appVersion} Windows", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text("v${state.appVersion} Spatial OS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                                 }
                             }
 
@@ -214,16 +226,35 @@ fun main() = application {
                                 val isFa = app.language == AppLanguage.PERSIAN
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
+                                    border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable { holder.selectTab(tab) },
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier.height(IntrinsicSize.Min).padding(horizontal = 10.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        if (selected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(3.dp)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            listOf(
+                                                                MaterialTheme.colorScheme.primary,
+                                                                DesktopSpatialTokens.AccentCyan,
+                                                            ),
+                                                        ),
+                                                    ),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
                                         Icon(
                                             icon,
                                             contentDescription = null,
@@ -248,6 +279,7 @@ fun main() = application {
                             OutlinedButton(
                                 onClick = { holder.openTelegramChannel() },
                                 shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.Send, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -262,17 +294,18 @@ fun main() = application {
                             }
 
                             val statusColor = when (state.tunnelState) {
-                                is TunnelState.Connected -> Color(0xFF10B981)
-                                is TunnelState.Connecting -> Color(0xFFF97316)
-                                is TunnelState.Error -> MaterialTheme.colorScheme.error
-                                TunnelState.Disconnected -> Color(0xFF94A3B8)
+                                is TunnelState.Connected -> DesktopSpatialTokens.Success
+                                is TunnelState.Connecting -> DesktopSpatialTokens.AccentCyan
+                                is TunnelState.Error -> DesktopSpatialTokens.Error
+                                TunnelState.Disconnected -> DesktopSpatialTokens.TextDisabled
                             }
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
                                         Spacer(Modifier.width(6.dp))
@@ -284,6 +317,7 @@ fun main() = application {
                                                 TunnelState.Disconnected -> dtr("Disconnected", "قطع")
                                             },
                                             style = MaterialTheme.typography.labelMedium,
+                                            color = statusColor,
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
@@ -306,7 +340,7 @@ fun main() = application {
                                     }
                                     Text(
                                         text = portLabel,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
@@ -314,29 +348,51 @@ fun main() = application {
                         }
                     }
 
-                    // Main Content + Top Quick Bar + Telemetry + Live Log Panel
+                    // Main Content + Spatial Header Strip + Telemetry + Live Log Panel
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Clean Top Bar (Proxy/TUN mode moved to Settings) + Unified Hub Switcher
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN) {
-                                listOf(
-                                    DesktopTab.AETHER to dtr("Unblock", "رفع فیلتر"),
-                                    DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
-                                    DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
-                                    DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
-                                ).forEach { (t, lbl) ->
-                                    FilterChip(
-                                        selected = state.selectedTab == t,
-                                        onClick = { holder.selectTab(t) },
-                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        listOf(
+                                            DesktopTab.AETHER to dtr("Unblock", "رفع فیلتر"),
+                                            DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
+                                            DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
+                                            DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
+                                        ).forEach { (t, lbl) ->
+                                            val sel = state.selectedTab == t
+                                            Surface(
+                                                onClick = { holder.selectTab(t) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+                                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
+                                            ) {
+                                                Text(
+                                                    text = lbl,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             } else {
                                 Text(
@@ -348,13 +404,45 @@ fun main() = application {
                                 )
                             }
                             Spacer(Modifier.weight(1f))
-                            OutlinedButton(
-                                onClick = { holder.openTelegramChannel() },
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Send, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(5.dp))
-                                Text(dtr("Telegram @otaqe_pni", "تلگرام ما"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                            val headerConnected = state.tunnelState as? TunnelState.Connected
+                            val headerConnecting = state.tunnelState is TunnelState.Connecting
+                            if (headerConnected != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = ir.pnifox.desktop.ui.DesktopSpatialTokens.Success.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, ir.pnifox.desktop.ui.DesktopSpatialTokens.Success.copy(alpha = 0.45f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        ir.pnifox.desktop.ui.DesktopCountryFlag(
+                                            locationOrCode = headerConnected.exitLocation,
+                                            width = 20.dp,
+                                            height = 14.dp,
+                                        )
+                                        Text(
+                                            text = headerConnected.exitIp ?: dtr("Protected", "متصل و امن"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ir.pnifox.desktop.ui.DesktopSpatialTokens.Success,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            } else if (headerConnecting) {
+                                ir.pnifox.desktop.ui.DesktopBadgePill(
+                                    text = dtr("Connecting...", "در حال اتصال..."),
+                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                ir.pnifox.desktop.ui.DesktopBadgePill(
+                                    text = dtr("Ready", "آماده اتصال"),
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
 
@@ -369,19 +457,24 @@ fun main() = application {
                         }
 
                         val connected = state.tunnelState as? TunnelState.Connected
-                        DesktopTelemetryBar(
-                            rxSpeedBps = state.rxSpeedBps,
-                            txSpeedBps = state.txSpeedBps,
-                            sessionRxBytes = state.sessionRxBytes,
-                            sessionTxBytes = state.sessionTxBytes,
-                            pingMs = connected?.pingMs,
-                            isConnected = connected != null,
-                            isTestingPing = state.isTestingPing,
-                            onRetestPing = { holder.testActiveRealPing() },
-                            exitIp = connected?.exitIp.orEmpty(),
-                            exitLocation = connected?.exitLocation.orEmpty(),
-                            networkChangeSummary = connected?.networkChangeSummary.orEmpty(),
-                        )
+                        val showTelemetryBar = (connected != null || state.tunnelState is TunnelState.Connecting) &&
+                            state.selectedTab != DesktopTab.SETTINGS &&
+                            state.selectedTab != DesktopTab.STATS
+                        if (showTelemetryBar) {
+                            DesktopTelemetryBar(
+                                rxSpeedBps = state.rxSpeedBps,
+                                txSpeedBps = state.txSpeedBps,
+                                sessionRxBytes = state.sessionRxBytes,
+                                sessionTxBytes = state.sessionTxBytes,
+                                pingMs = connected?.pingMs,
+                                isConnected = connected != null,
+                                isTestingPing = state.isTestingPing,
+                                onRetestPing = { holder.testActiveRealPing() },
+                                exitIp = connected?.exitIp.orEmpty(),
+                                exitLocation = connected?.exitLocation.orEmpty(),
+                                networkChangeSummary = connected?.networkChangeSummary.orEmpty(),
+                            )
+                        }
 
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             when (state.selectedTab) {

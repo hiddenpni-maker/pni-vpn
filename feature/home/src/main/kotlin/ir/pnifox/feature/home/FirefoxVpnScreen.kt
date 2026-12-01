@@ -266,6 +266,21 @@ class FirefoxVpnViewModel @Inject constructor(
         }
     }
 
+    fun refreshStatusAndQuota() {
+        viewModelScope.launch {
+            val st = panelClient.getStatus().getOrNull()
+            val accs = panelClient.getAccounts().getOrNull()
+            if (st != null || accs != null) {
+                panelStateFlow.update { cur ->
+                    cur.copy(
+                        status = st ?: cur.status,
+                        accounts = accs ?: cur.accounts,
+                    )
+                }
+            }
+        }
+    }
+
     fun startSignIn(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
             panelStateFlow.update {
@@ -692,6 +707,13 @@ fun FirefoxVpnRoute(
     val isConnecting = state.tunnelState is TunnelState.Connecting &&
         (state.tunnelState as TunnelState.Connecting).section == ActiveSectionEngine.FIREFOX_VPN
 
+    LaunchedEffect(isConnected) {
+        while (isConnected) {
+            kotlinx.coroutines.delay(25_000L)
+            viewModel.refreshStatusAndQuota()
+        }
+    }
+
     val onConnect = {
         if (!isConnected && !isConnecting && state.appSettings.connectionMode == ConnectionMode.VPN) {
             val perm = viewModel.prepareVpnIntent()
@@ -1100,7 +1122,7 @@ fun FirefoxVpnRoute(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr("Signed up with Google? Set Password in Browser", "حساب گوگل دارید؟ تنظیم رمز عبور در مرورگر"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Signed up with Google? Set Password in Browser", "حساب گوگل دارید؟ تنظیم رمز عبور در مرورگر"), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
 
                         // Fallback browser login ONLY when Fastly bot check rejects direct login
@@ -1246,7 +1268,7 @@ fun FirefoxVpnRoute(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(text = loc.flagEmoji, style = MaterialTheme.typography.titleMedium)
+                                        ir.pnifox.core.ui.PnifoxCountryFlag(locationOrCode = loc.code, width = 28.dp, height = 20.dp)
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -1500,6 +1522,8 @@ fun FirefoxVpnRoute(
                                     apiRelay = relayUrlInput,
                                     apiRelayEnabled = !state.coreSettings.apiRelayEnabled,
                                     sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
+                                    apiRelayEch = state.coreSettings.apiRelayEch,
+                                    edge = edgeIpInput,
                                 )
                             },
                             label = { Text(tr("Personal Relay: ${if (state.coreSettings.apiRelayEnabled) "ON" else "OFF"}", "رله شخصی: ${if (state.coreSettings.apiRelayEnabled) "روشن" else "خاموش"}")) },

@@ -4,11 +4,15 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,14 +27,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.core.ui.PnifoxPrimaryButton
+import ir.pnifox.core.ui.PnifoxSecondaryButton
+import ir.pnifox.core.ui.PnifoxSpatialTokens
+import ir.pnifox.core.ui.QrCodeMatrixCanvas
+import ir.pnifox.core.ui.SpatialEmptyState
+import ir.pnifox.core.ui.SpatialSettingDivider
+import ir.pnifox.core.ui.SpatialTechnicalValueRow
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,6 +120,11 @@ fun ServersRoute(
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var backupQrToken by remember { mutableStateOf("") }
+    var backupJsonText by remember { mutableStateOf("") }
+    var backupPasteInput by remember { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
 
     val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { viewModel.importShareLinks(it) }
@@ -175,7 +202,7 @@ fun ServersRoute(
 
             // Dedicated Server Connection Card
             item {
-                PnifoxCard(contentPadding = metrics.cardPadding) {
+                PnifoxCard(highlighted = srvConnected || srvConnecting, contentPadding = metrics.cardPadding) {
                     FoxConnectionMascot(
                         tunnelState = state.tunnelState,
                         section = ActiveSectionEngine.SERVER,
@@ -249,22 +276,19 @@ fun ServersRoute(
                 )
             }
 
-            // Action Buttons
+            // Action Dock: Import / QR Scan / Subscriptions / Cross-Device Backup QR
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
+                    PnifoxPrimaryButton(
+                        text = tr("Import", "افزودن"),
+                        icon = Icons.Rounded.Add,
                         onClick = { showImportDialog = true },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(tr("Import", "افزودن"), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    val qrPrompt = tr("Scan Config QR", "اسکن QR کانفیگ")
+                    )
+                    val qrPrompt = tr("Scan Config or Backup QR", "اسکن QR کانفیگ یا بکاپ")
                     OutlinedButton(
                         onClick = {
                             qrLauncher.launch(ScanOptions().apply {
@@ -274,46 +298,81 @@ fun ServersRoute(
                         },
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Icon(Icons.Rounded.QrCodeScanner, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan QR", modifier = Modifier.size(18.dp))
                     }
                     OutlinedButton(
                         onClick = { showSubDialog = true },
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Icon(Icons.Rounded.Link, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Link, contentDescription = "Add Subscription", modifier = Modifier.size(18.dp))
                     }
                     OutlinedButton(
                         onClick = viewModel::refreshAllSubscriptions,
                         enabled = !state.isRefreshingSubs,
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Subscriptions", modifier = Modifier.size(18.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                backupQrToken = viewModel.exportBackupQrToken()
+                                backupJsonText = viewModel.exportBackupJson()
+                                backupPasteInput = ""
+                                showBackupDialog = true
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Rounded.QrCode2, contentDescription = "Backup JSON / QR", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                // Batch Latency Probing (TCP vs Real Delay 204) + Maintenance (Sort / Prune Dead)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = viewModel::pingAllProfiles,
+                    PnifoxSecondaryButton(
+                        text = tr("TCP Ping", "پینگ TCP"),
+                        icon = Icons.Rounded.NetworkCheck,
                         enabled = !state.isTestingAllPings && state.profiles.isNotEmpty(),
+                        onClick = { viewModel.pingAllProfiles(useRealDelay = false) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PnifoxSecondaryButton(
+                        text = if (state.isTestingAllPings) tr("Stop Test", "توقف تست") else tr("Real Delay 204", "پینگ واقعی ۲۰۴"),
+                        icon = Icons.Rounded.Speed,
+                        enabled = state.profiles.isNotEmpty(),
+                        accentTint = if (state.isTestingAllPings) PnifoxSpatialTokens.Warning else MaterialTheme.colorScheme.secondary,
+                        onClick = { viewModel.pingAllProfiles(useRealDelay = true) },
+                        modifier = Modifier.weight(1.15f),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::sortServersByFastest,
+                        enabled = state.profiles.size > 1,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        if (state.isTestingAllPings) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(4.dp))
-                        } else {
-                            Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        Text(
-                            text = if (state.isTestingAllPings) tr("Pinging...", "در حال پینگ...") else tr("Ping All", "پینگ همه"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+                        Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Sort Fast", "مرتب‌سازی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::removeDeadProfiles,
+                        enabled = state.profiles.any { (it.lastPingMs ?: 0) < 0 },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Prune Dead", "حذف خراب‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(
                         onClick = viewModel::importPublicFreeConfigs,
@@ -322,7 +381,7 @@ fun ServersRoute(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            text = if (state.isRefreshingSubs) tr("Testing...", "در حال تست...") else tr("4 Working Servers", "۴ سرور سالم"),
+                            text = if (state.isRefreshingSubs) tr("Testing...", "تست...") else tr("Free 4", "۴ سرور"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
@@ -334,8 +393,6 @@ fun ServersRoute(
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text(tr("Clear", "حذف همه"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
             }
@@ -383,15 +440,16 @@ fun ServersRoute(
 
             if (state.profiles.isEmpty()) {
                 item {
-                    PnifoxCard(contentPadding = metrics.cardPadding) {
-                        Text(tr("No server profiles added yet.", "هنوز سروری اضافه نشده است."), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            tr("Tap 'Import' or scan QR to add VLESS, Reality, VMess, Trojan, Hy2, WireGuard, or full Xray/MASQUE JSON configs.", "از دکمه افزودن یا اسکن QR برای وارد کردن لینک یا فایل متنی JSON کانفیگ (VLESS / MASQUE / VMess) استفاده کنید."),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    SpatialEmptyState(
+                        icon = Icons.Rounded.Dns,
+                        title = tr("No server profiles added yet", "هنوز سروری اضافه نشده است"),
+                        subtitle = tr(
+                            "Tap Import, Scan QR, or restore a pnifox cross-device JSON/QR backup to add VLESS, Reality, VMess, Trojan, Hy2, or WireGuard configs.",
+                            "از دکمه افزودن، اسکن QR یا بازیابی بکاپ JSON/QR برای وارد کردن کانفیگ‌ها (VLESS / MASQUE / Hy2 / WG) استفاده کنید.",
+                        ),
+                        actionLabel = tr("Import Configs", "افزودن کانفیگ"),
+                        onAction = { showImportDialog = true },
+                    )
                 }
             } else {
                 items(state.profiles, key = { it.id }) { profile ->
@@ -527,6 +585,70 @@ fun ServersRoute(
                 }
             },
             onDismiss = { editingProfile = null },
+        )
+    }
+
+    if (showBackupDialog) {
+        val qrMatrix = remember(backupQrToken) {
+            runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+        }
+        AlertDialog(
+            onDismissRequest = { showBackupDialog = false },
+            title = { Text(tr("Cross-Device Backup (QR / JSON)", "بکاپ و انتقال سرورها (QR / JSON)"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (qrMatrix != null && backupQrToken.length <= 2900) {
+                        QrCodeMatrixCanvas(matrix = qrMatrix, size = 196.dp)
+                        Text(
+                            text = tr("Scan with another pnifox phone/PC, or copy token/JSON below.", "با گوشی یا ویندوز pnifox اسکن کنید یا توکن/JSON زیر را کپی کنید."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = tr("Too large for a single QR code; copy full JSON or compact token below.", "به دلیل تعداد زیاد سرورها، از توکن یا فایل متنی JSON زیر استفاده کنید."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PnifoxSpatialTokens.Warning,
+                        )
+                    }
+                    SpatialTechnicalValueRow(
+                        label = tr("Share Token (pnifox://backup/...)", "توکن فشرده بکاپ"),
+                        value = backupQrToken,
+                    )
+                    PnifoxSecondaryButton(
+                        text = tr("Copy Full JSON", "کپی کامل JSON"),
+                        icon = Icons.Rounded.ContentCopy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { clipboard.setText(AnnotatedString(backupJsonText)) },
+                    )
+                    SpatialSettingDivider()
+                    OutlinedTextField(
+                        value = backupPasteInput,
+                        onValueChange = { backupPasteInput = it },
+                        label = { Text(tr("Paste JSON or pnifox://backup token", "جای‌گذاری بکاپ JSON یا توکن")) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                PnifoxPrimaryButton(
+                    text = tr("Restore Backup", "بازیابی بکاپ"),
+                    enabled = backupPasteInput.isNotBlank(),
+                    onClick = {
+                        viewModel.importBackup(backupPasteInput)
+                        showBackupDialog = false
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupDialog = false }) { Text(tr("Close", "بستن")) }
+            },
         )
     }
 }
@@ -711,69 +833,119 @@ private fun ServerProfileCard(
     onDelete: () -> Unit,
 ) {
     PnifoxCard(
-        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        highlighted = selected,
+        containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.11f) else PnifoxSpatialTokens.GlassSurface,
         contentPadding = cardPadding,
-        modifier = Modifier.clickable(onClick = onSelect),
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onSelect),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PnifoxBadgePill(text = profile.protocol.displayName)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = profile.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onPing, enabled = !isTestingPing, modifier = Modifier.size(34.dp)) {
-                if (isTestingPing) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Rounded.Speed, contentDescription = "Real Delay Test", modifier = Modifier.size(18.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Video-inspired active electric blue gradient stripe on selected item
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .width(3.5.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    PnifoxSpatialTokens.AccentCyan,
+                                ),
+                            ),
+                        ),
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val detectedCountry = remember(profile.name) {
+                        ir.pnifox.core.model.CountryFlagHelper.extractCountryCode(profile.name)
+                    }
+                    if (detectedCountry != null) {
+                        ir.pnifox.core.ui.PnifoxCountryFlag(
+                            locationOrCode = detectedCountry,
+                            width = 24.dp,
+                            height = 17.dp,
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    PnifoxBadgePill(
+                        text = profile.protocol.displayName,
+                        containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onPing, enabled = !isTestingPing, modifier = Modifier.size(38.dp)) {
+                        if (isTestingPing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Speed, contentDescription = "Real Delay Test", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Config", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onTogglePin, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = if (profile.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (profile.spoofLocalhost40443) {
+                        "127.0.0.1:40443 (SNI Spoof) <- ${profile.address}:${profile.port}"
+                    } else {
+                        "${profile.address}:${profile.port} • ${profile.transport.uppercase()}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = profile.spoofLocalhost40443,
+                        onClick = onToggleSpoof,
+                        label = { Text("SNI Spoof 40443", style = MaterialTheme.typography.labelSmall) },
+                    )
+                    val pingLabel = when {
+                        isTestingPing -> tr("Testing...", "در حال تست...")
+                        profile.lastPingMs == null -> if (selected) tr("Selected", "انتخاب‌شده") else tr("Tap to select", "لمس برای انتخاب")
+                        profile.lastPingMs!! < 0 -> tr("Timeout", "تایم‌اوت")
+                        else -> "${profile.lastPingMs} ms"
+                    }
+                    val pingColor = when {
+                        profile.lastPingMs != null && profile.lastPingMs!! in 1..250 -> PnifoxSpatialTokens.Success
+                        profile.lastPingMs != null && profile.lastPingMs!! > 250 -> PnifoxSpatialTokens.Warning
+                        profile.lastPingMs != null && profile.lastPingMs!! < 0 -> PnifoxSpatialTokens.Error
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    PnifoxBadgePill(
+                        text = pingLabel,
+                        containerColor = pingColor.copy(alpha = 0.16f),
+                        contentColor = pingColor,
+                    )
                 }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.Edit, contentDescription = "Edit Config", modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onTogglePin, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = if (profile.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp)) }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (profile.spoofLocalhost40443) {
-                "127.0.0.1:40443 (SNI Spoof) ← ${profile.address}:${profile.port}"
-            } else {
-                "${profile.address}:${profile.port} • ${profile.transport.uppercase()}"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(
-                selected = profile.spoofLocalhost40443,
-                onClick = onToggleSpoof,
-                label = { Text("SNI Spoof 40443", style = MaterialTheme.typography.labelSmall) },
-            )
-            val pingLabel = when {
-                isTestingPing -> tr("Testing...", "در حال تست...")
-                profile.lastPingMs == null -> if (selected) tr("Selected", "انتخاب‌شده") else tr("Tap to select", "لمس برای انتخاب")
-                profile.lastPingMs!! < 0 -> tr("Timeout", "تایم‌اوت")
-                else -> "${profile.lastPingMs} ms"
-            }
-            val pingColor = when {
-                profile.lastPingMs != null && profile.lastPingMs!! in 1..250 -> Color(0xFF10B981)
-                profile.lastPingMs != null && profile.lastPingMs!! > 250 -> Color(0xFFF59E0B)
-                profile.lastPingMs != null && profile.lastPingMs!! < 0 -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.primary
-            }
-            Text(text = pingLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = pingColor)
         }
     }
 }

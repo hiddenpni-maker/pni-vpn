@@ -227,16 +227,16 @@ fun MhrRoute(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isFa) state.settings.mode.labelFa else state.settings.mode.labelEn,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${state.settings.googleIp} • ${state.settings.frontDomain}",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(

@@ -266,6 +266,7 @@ object WindowsTunConfigBuilder {
             "dnstt-client.exe",
             "tor.exe",
             "psiphon-tunnel-core.exe",
+            "firefox-vpn-core.exe",
             "lyrebird.exe",
             "pnifox.exe",
             "java.exe",

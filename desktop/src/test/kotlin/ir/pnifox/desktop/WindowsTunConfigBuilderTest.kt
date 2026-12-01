@@ -33,6 +33,7 @@ class WindowsTunConfigBuilderTest {
         assertTrue(json.contains("\"aether.exe\""))
         assertTrue(json.contains("\"pnifox.exe\""))
         assertTrue(json.contains("\"mhrv-rs.exe\""))
+        assertTrue(json.contains("\"firefox-vpn-core.exe\""))
         assertTrue(json.indexOf("\"process_name\"") < json.indexOf("\"hijack-dns\""))
         assertTrue(json.contains("\"external_controller\":\"127.0.0.1:19090\""))
         assertTrue(json.contains("\"secret\":\"tok123\""))

@@ -1574,13 +1574,35 @@ class WindowsVpnController(
         return proc.isAlive
     }
 
+    private fun killOrphanedFirefoxWindows() {
+        killProcessTree(firefoxPanelProcess)
+        firefoxPanelProcess = null
+        runCatching {
+            ProcessHandle.allProcesses().forEach { ph ->
+                val cmd = ph.info().command().orElse("").lowercase()
+                if (cmd.endsWith("firefox-vpn-core.exe")) {
+                    runCatching { ph.destroyForcibly() }
+                }
+            }
+        }
+        // Wait briefly for Windows to release 127.0.0.1:10820 and 127.0.0.1:10810
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < deadline) {
+            val busy = runCatching {
+                java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress("127.0.0.1", 10820), 120) }
+                true
+            }.getOrDefault(false)
+            if (!busy) break
+            runCatching { Thread.sleep(100L) }
+        }
+    }
+
     private suspend fun startFirefoxVpnCore(socksPort: Int): ConnectionError? {
         val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
         if (!bin.exists()) {
             return ConnectionError.MissingBinary("firefox-vpn-core.exe", bin.absolutePath, "Run scripts/fetch-windows-cores.ps1")
         }
-        killProcessTree(firefoxPanelProcess)
-        firefoxPanelProcess = null
+        killOrphanedFirefoxWindows()
         val dataDir = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
         val proc = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
             .directory(dataDir)

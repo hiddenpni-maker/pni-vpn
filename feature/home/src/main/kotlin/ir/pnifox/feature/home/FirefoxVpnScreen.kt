@@ -505,6 +505,67 @@ class FirefoxVpnViewModel @Inject constructor(
         }
     }
 
+    fun updateRelaySettings(apiRelay: String, apiRelayEnabled: Boolean, sharedRelayEnabled: Boolean) {
+        val cur = panelStateFlow.value.coreSettings
+        viewModelScope.launch {
+            panelStateFlow.update { it.copy(isSavingSettings = true) }
+            panelClient.updateSettings(
+                transport = cur.transport,
+                ipVersion = cur.ipVersion,
+                helloSplit = cur.helloSplit,
+                apiRelay = apiRelay,
+                apiRelayEnabled = apiRelayEnabled,
+                sharedRelayEnabled = sharedRelayEnabled,
+            ).onSuccess {
+                panelStateFlow.update {
+                    it.copy(
+                        isSavingSettings = false,
+                        coreSettings = cur.copy(
+                            apiRelay = apiRelay.trim(),
+                            apiRelayEnabled = apiRelayEnabled,
+                            sharedRelayEnabled = sharedRelayEnabled,
+                        ),
+                        bannerMessage = "تنظیمات رله شخصی موزیلا ذخیره شد.",
+                        bannerIsError = false,
+                    )
+                }
+                delay(300L)
+                refreshAllInternal()
+            }.onFailure { err ->
+                panelStateFlow.update {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = err.message ?: "خطا در ذخیره رله شخصی",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun testPersonalRelay(url: String) {
+        viewModelScope.launch {
+            panelStateFlow.update { it.copy(isSavingSettings = true, bannerMessage = "در حال تست رله شخصی...", bannerIsError = false) }
+            panelClient.testRelay(url.ifBlank { null }).onSuccess { msg ->
+                panelStateFlow.update {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = msg,
+                        bannerIsError = msg.contains("ناموفق"),
+                    )
+                }
+            }.onFailure { err ->
+                panelStateFlow.update {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = err.message ?: "خطا در تست رله",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
     fun openFallbackBrowserPanel(onOpenUrl: (String) -> Unit) {
         viewModelScope.launch {
             val ok = processManager.ensureFirefoxPanelDaemon()
@@ -1274,6 +1335,82 @@ fun FirefoxVpnRoute(
                                 },
                                 label = { Text(label) },
                             )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                    Spacer(Modifier.height(10.dp))
+                    var relayUrlInput by remember(state.coreSettings.apiRelay) { mutableStateOf(state.coreSettings.apiRelay) }
+                    Text(
+                        text = tr("Personal Relay (When vpn.mozilla.org is Blocked)", "رله شخصی موزیلا (برای ایرانسل و خطوط مسدود)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = tr(
+                            "Routes only the small Mozilla login/token request through your Cloudflare Worker or PHP relay; actual VPN traffic still goes directly via Fastly.",
+                            "فقط درخواست کوتاه تایید حساب به vpn.mozilla.org را از طریق Cloudflare Worker یا رله شخصی شما رد می‌کند؛ ترافیک اصلی مستقیم از Fastly می‌رود.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = relayUrlInput,
+                        onValueChange = { relayUrlInput = it },
+                        label = { Text(tr("Relay URL (https://.../?secret=...)", "آدرس رله شخصی (Cloudflare Worker / PHP)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = state.coreSettings.apiRelayEnabled,
+                            enabled = !state.isSavingSettings,
+                            onClick = {
+                                viewModel.updateRelaySettings(
+                                    apiRelay = relayUrlInput,
+                                    apiRelayEnabled = !state.coreSettings.apiRelayEnabled,
+                                    sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
+                                )
+                            },
+                            label = { Text(tr("Personal Relay: ${if (state.coreSettings.apiRelayEnabled) "ON" else "OFF"}", "رله شخصی: ${if (state.coreSettings.apiRelayEnabled) "روشن" else "خاموش"}")) },
+                        )
+                        FilterChip(
+                            selected = state.coreSettings.sharedRelayEnabled,
+                            enabled = !state.isSavingSettings,
+                            onClick = {
+                                viewModel.updateRelaySettings(
+                                    apiRelay = relayUrlInput,
+                                    apiRelayEnabled = state.coreSettings.apiRelayEnabled,
+                                    sharedRelayEnabled = !state.coreSettings.sharedRelayEnabled,
+                                )
+                            },
+                            label = { Text(tr("Shared Relay: ${if (state.coreSettings.sharedRelayEnabled) "ON" else "OFF"}", "رله مشترک: ${if (state.coreSettings.sharedRelayEnabled) "روشن" else "خاموش"}")) },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            enabled = !state.isSavingSettings,
+                            onClick = {
+                                viewModel.updateRelaySettings(
+                                    apiRelay = relayUrlInput,
+                                    apiRelayEnabled = relayUrlInput.isNotBlank(),
+                                    sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(tr("Save Relay", "ذخیره رله"))
+                        }
+                        OutlinedButton(
+                            enabled = !state.isSavingSettings && relayUrlInput.isNotBlank(),
+                            onClick = { viewModel.testPersonalRelay(relayUrlInput) },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(tr("Test Relay", "تست رله"))
                         }
                     }
                 }

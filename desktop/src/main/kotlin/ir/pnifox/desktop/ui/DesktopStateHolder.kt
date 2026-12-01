@@ -131,7 +131,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.4",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.5",
 )
 
 private data class RuntimeUiFlags(
@@ -1562,6 +1562,67 @@ class DesktopStateHolder {
                     it.copy(
                         isSavingSettings = false,
                         bannerMessage = err.message ?: "خطا در ذخیره تنظیمات",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateFirefoxRelaySettings(apiRelay: String, apiRelayEnabled: Boolean, sharedRelayEnabled: Boolean) {
+        val cur = flags.value.firefox.coreSettings
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isSavingSettings = true) }
+            firefoxClient.updateSettings(
+                transport = cur.transport,
+                ipVersion = cur.ipVersion,
+                helloSplit = cur.helloSplit,
+                apiRelay = apiRelay,
+                apiRelayEnabled = apiRelayEnabled,
+                sharedRelayEnabled = sharedRelayEnabled,
+            ).onSuccess {
+                updateFirefox {
+                    it.copy(
+                        isSavingSettings = false,
+                        coreSettings = cur.copy(
+                            apiRelay = apiRelay.trim(),
+                            apiRelayEnabled = apiRelayEnabled,
+                            sharedRelayEnabled = sharedRelayEnabled,
+                        ),
+                        bannerMessage = "تنظیمات رله شخصی موزیلا ذخیره شد.",
+                        bannerIsError = false,
+                    )
+                }
+                kotlinx.coroutines.delay(300L)
+                refreshFirefoxInternal()
+            }.onFailure { err ->
+                updateFirefox {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = err.message ?: "خطا در ذخیره رله شخصی",
+                        bannerIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun testFirefoxRelay(url: String) {
+        scope.launch(Dispatchers.IO) {
+            updateFirefox { it.copy(isSavingSettings = true, bannerMessage = "در حال تست رله شخصی...", bannerIsError = false) }
+            firefoxClient.testRelay(url.ifBlank { null }).onSuccess { msg ->
+                updateFirefox {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = msg,
+                        bannerIsError = msg.contains("ناموفق"),
+                    )
+                }
+            }.onFailure { err ->
+                updateFirefox {
+                    it.copy(
+                        isSavingSettings = false,
+                        bannerMessage = err.message ?: "خطا در تست رله",
                         bannerIsError = true,
                     )
                 }

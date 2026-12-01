@@ -1764,6 +1764,57 @@ fun FirefoxVpnDesktopTab(
                         )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                Spacer(Modifier.height(10.dp))
+                var relayUrlInput by remember(ff.coreSettings.apiRelay) { mutableStateOf(ff.coreSettings.apiRelay) }
+                Text(
+                    text = dtr("Personal Relay (When vpn.mozilla.org is Blocked)", "رله شخصی موزیلا (برای ایرانسل و خطوط مسدود)"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = dtr(
+                        "Routes only the small Mozilla login/token request through your Cloudflare Worker or PHP relay; actual VPN traffic goes directly via Fastly.",
+                        "فقط درخواست کوتاه تایید حساب به vpn.mozilla.org را از طریق Cloudflare Worker یا رله شخصی شما رد می‌کند؛ ترافیک اصلی مستقیم از Fastly می‌رود.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = relayUrlInput,
+                    onValueChange = { relayUrlInput = it },
+                    label = { Text(dtr("Relay URL (https://.../?secret=...)", "آدرس رله شخصی (Cloudflare Worker / PHP)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = ff.coreSettings.apiRelayEnabled,
+                        enabled = !ff.isSavingSettings,
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, !ff.coreSettings.apiRelayEnabled, ff.coreSettings.sharedRelayEnabled) },
+                        label = { Text(dtr("Personal Relay: ${if (ff.coreSettings.apiRelayEnabled) "ON" else "OFF"}", "رله شخصی: ${if (ff.coreSettings.apiRelayEnabled) "روشن" else "خاموش"}")) },
+                    )
+                    FilterChip(
+                        selected = ff.coreSettings.sharedRelayEnabled,
+                        enabled = !ff.isSavingSettings,
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, !ff.coreSettings.sharedRelayEnabled) },
+                        label = { Text(dtr("Shared Relay: ${if (ff.coreSettings.sharedRelayEnabled) "ON" else "OFF"}", "رله مشترک: ${if (ff.coreSettings.sharedRelayEnabled) "روشن" else "خاموش"}")) },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !ff.isSavingSettings,
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, relayUrlInput.isNotBlank(), ff.coreSettings.sharedRelayEnabled) },
+                    ) { Text(dtr("Save Relay", "ذخیره رله")) }
+                    OutlinedButton(
+                        enabled = !ff.isSavingSettings && relayUrlInput.isNotBlank(),
+                        onClick = { holder.testFirefoxRelay(relayUrlInput) },
+                    ) { Text(dtr("Test Relay", "تست رله")) }
+                }
             }
         }
 

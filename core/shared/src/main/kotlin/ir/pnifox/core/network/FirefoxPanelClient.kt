@@ -96,6 +96,9 @@ data class FirefoxCoreSettings(
     val transport: String = "h2",
     val ipVersion: String = "auto",
     val helloSplit: String = "off",
+    val apiRelay: String = "",
+    val apiRelayEnabled: Boolean = false,
+    val sharedRelayEnabled: Boolean = true,
 )
 
 /**
@@ -149,8 +152,9 @@ class FirefoxPanelClient(
                 "POST" -> reqBuilder.post((body ?: "{}").toRequestBody(jsonMedia))
                 "PUT" -> reqBuilder.put((body ?: "{}").toRequestBody(jsonMedia))
                 "DELETE" -> {
+                    reqBuilder.header("Content-Type", "application/json")
                     if (body != null) reqBuilder.delete(body.toRequestBody(jsonMedia))
-                    else reqBuilder.delete()
+                    else reqBuilder.delete("{}".toRequestBody(jsonMedia))
                 }
             }
             val client = if (longTimeout) pingClient else fastClient
@@ -287,6 +291,9 @@ class FirefoxPanelClient(
             transport = proxy?.str("transport").orEmpty().ifBlank { "h2" },
             ipVersion = proxy?.str("ip_version").orEmpty().ifBlank { "auto" },
             helloSplit = net?.str("hello_split").orEmpty().ifBlank { "off" },
+            apiRelay = net?.str("api_relay").orEmpty(),
+            apiRelayEnabled = net?.bool("api_relay_enabled", false) ?: false,
+            sharedRelayEnabled = net?.bool("shared_relay_enabled", true) ?: true,
         )
     }
 
@@ -294,6 +301,9 @@ class FirefoxPanelClient(
         transport: String,
         ipVersion: String,
         helloSplit: String,
+        apiRelay: String? = null,
+        apiRelayEnabled: Boolean? = null,
+        sharedRelayEnabled: Boolean? = null,
     ): Result<Unit> {
         val current = executeJson("GET", "/settings").getOrElse { return Result.failure(it) }
         val cfg = current.obj("config") ?: return Result.failure(IllegalStateException("Missing config in /api/settings"))
@@ -309,6 +319,9 @@ class FirefoxPanelClient(
         val newNet = JsonObject(
             oldNet.toMutableMap().apply {
                 put("hello_split", JsonPrimitive(helloSplit))
+                if (apiRelay != null) put("api_relay", JsonPrimitive(apiRelay.trim()))
+                if (apiRelayEnabled != null) put("api_relay_enabled", JsonPrimitive(apiRelayEnabled))
+                if (sharedRelayEnabled != null) put("shared_relay_enabled", JsonPrimitive(sharedRelayEnabled))
             },
         )
         val newCfg = JsonObject(
@@ -319,6 +332,26 @@ class FirefoxPanelClient(
         )
         val payload = buildJsonObject { put("config", newCfg) }.toString()
         return executeJson("PUT", "/settings", payload).map { }
+    }
+
+
+    suspend fun testRelay(url: String? = null): Result<String> {
+        val payload = buildJsonObject {
+            if (!url.isNullOrBlank()) put("url", url.trim())
+            put("stream", false)
+        }.toString()
+        return executeJson("POST", "/relay/test", payload, longTimeout = true).map { root ->
+            val ok = root.bool("ok", false)
+            val ms = root.lng("total_ms", 0L)
+            val host = root.str("host")
+            if (ok) {
+                "رله سالم و آماده است ($host • ${ms}ms)"
+            } else {
+                val steps = root.arr("steps")
+                val errDetail = steps?.lastOrNull()?.let { (it as? JsonObject)?.str("detail") }.orEmpty()
+                "تست رله ناموفق بود: ${errDetail.ifBlank { "عدم پاسخ از رله" }}"
+            }
+        }
     }
 
     private fun parseSignIn(obj: JsonObject): FirefoxSignInState = FirefoxSignInState(

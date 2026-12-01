@@ -486,7 +486,11 @@ class FirefoxVpnViewModel @Inject constructor(
                 panelStateFlow.update {
                     it.copy(
                         isSavingSettings = false,
-                        coreSettings = FirefoxCoreSettings(transport, ipVersion, helloSplit),
+                        coreSettings = it.coreSettings.copy(
+                            transport = transport,
+                            ipVersion = ipVersion,
+                            helloSplit = helloSplit,
+                        ),
                         bannerMessage = "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد.",
                         bannerIsError = false,
                     )
@@ -505,7 +509,13 @@ class FirefoxVpnViewModel @Inject constructor(
         }
     }
 
-    fun updateRelaySettings(apiRelay: String, apiRelayEnabled: Boolean, sharedRelayEnabled: Boolean) {
+    fun updateRelaySettings(
+        apiRelay: String,
+        apiRelayEnabled: Boolean,
+        sharedRelayEnabled: Boolean,
+        apiRelayEch: String = panelStateFlow.value.coreSettings.apiRelayEch,
+        edge: String = panelStateFlow.value.coreSettings.edge,
+    ) {
         val cur = panelStateFlow.value.coreSettings
         viewModelScope.launch {
             panelStateFlow.update { it.copy(isSavingSettings = true) }
@@ -516,6 +526,8 @@ class FirefoxVpnViewModel @Inject constructor(
                 apiRelay = apiRelay,
                 apiRelayEnabled = apiRelayEnabled,
                 sharedRelayEnabled = sharedRelayEnabled,
+                apiRelayEch = apiRelayEch,
+                edge = edge,
             ).onSuccess {
                 panelStateFlow.update {
                     it.copy(
@@ -524,8 +536,10 @@ class FirefoxVpnViewModel @Inject constructor(
                             apiRelay = apiRelay.trim(),
                             apiRelayEnabled = apiRelayEnabled,
                             sharedRelayEnabled = sharedRelayEnabled,
+                            apiRelayEch = apiRelayEch.trim().ifBlank { "on" },
+                            edge = edge.trim(),
                         ),
-                        bannerMessage = "تنظیمات رله شخصی موزیلا ذخیره شد.",
+                        bannerMessage = "تنظیمات رله و آی‌پی تمیز ذخیره شد.",
                         bannerIsError = false,
                     )
                 }
@@ -1337,12 +1351,105 @@ fun FirefoxVpnRoute(
                             )
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                    Spacer(Modifier.height(10.dp))
+
+                    // Irancell / Restricted ISP Automatic Aether Bridge Toggle
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                            },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tr("Irancell & Restricted ISP Mode (Auto Aether Bridge)", "حالت ایرانسل و خطوط محدود (پل خودکار Aether)"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = tr(
+                                            "No external site or relay needed! Automatically routes Firefox VPN through pnifox's built-in Aether/WARP tunnel so it connects on Irancell while keeping Mozilla's clean IP.",
+                                            "بدون نیاز به ساخت سایت یا رله خارجی! وقتی روی ایرانسل مستقیم وصل نمی‌شود، این گزینه را روشن کنید تا pnifox خودکار فایرفاکس را از تونل داخلی Aether/WARP رد کند و آی‌پی تمیز موزیلا بگیرید.",
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Switch(
+                                    checked = state.appSettings.firefoxIrancellBridgeEnabled,
+                                    onCheckedChange = { enabled ->
+                                        viewModel.updateApp { it.copy(firefoxIrancellBridgeEnabled = enabled) }
+                                        if (isConnected) viewModel.reconnect()
+                                    },
+                                )
+                            }
+                            if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                                Text(
+                                    text = tr(
+                                        "Active: On Connect, pnifox starts Aether on 127.0.0.1:10815 first, then chains Firefox VPN through it. Turn OFF on home Wi-Fi for maximum direct speed.",
+                                        "فعال است: موقع اتصال، ابتدا هسته داخلی Aether بالا می‌آید و فایرفاکس از طریق آن به موزیلا وصل می‌شود. روی وای‌فای خانگی برای حداکثر سرعت می‌توانید خاموشش کنید.",
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                    Spacer(Modifier.height(10.dp))
+
+                    // Optional Clean Fastly Edge IP
+                    var edgeIpInput by remember(state.coreSettings.edge) { mutableStateOf(state.coreSettings.edge) }
+                    Text(
+                        text = tr("Clean Fastly Edge IP (Optional)", "آی‌پی تمیز Fastly (اختیاری - Edge IP)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = tr(
+                            "Optional: Enter a clean Fastly IP or CIDR to override default server IPs. Leave empty for normal use.",
+                            "اختیاری: اگر آی‌پی تمیز Fastly دارید اینجا وارد کنید تا جایگزین آی‌پی پیش‌فرض شود. در حالت عادی خالی بگذارید.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = edgeIpInput,
+                        onValueChange = { edgeIpInput = it },
+                        label = { Text(tr("e.g. 151.101.1.91 (leave blank for Auto)", "مثلاً 151.101.1.91 (برای خودکار خالی بگذارید)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
                     Spacer(Modifier.height(10.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     Spacer(Modifier.height(10.dp))
                     var relayUrlInput by remember(state.coreSettings.apiRelay) { mutableStateOf(state.coreSettings.apiRelay) }
                     Text(
-                        text = tr("Personal Relay (When vpn.mozilla.org is Blocked)", "رله شخصی موزیلا (برای ایرانسل و خطوط مسدود)"),
+                        text = tr("Personal Relay (Optional • Advanced)", "رله شخصی موزیلا (اختیاری • پیشرفته)"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1384,9 +1491,26 @@ fun FirefoxVpnRoute(
                                     apiRelay = relayUrlInput,
                                     apiRelayEnabled = state.coreSettings.apiRelayEnabled,
                                     sharedRelayEnabled = !state.coreSettings.sharedRelayEnabled,
+                                    apiRelayEch = state.coreSettings.apiRelayEch,
+                                    edge = edgeIpInput,
                                 )
                             },
                             label = { Text(tr("Shared Relay: ${if (state.coreSettings.sharedRelayEnabled) "ON" else "OFF"}", "رله مشترک: ${if (state.coreSettings.sharedRelayEnabled) "روشن" else "خاموش"}")) },
+                        )
+                        val echIsOn = !state.coreSettings.apiRelayEch.equals("off", ignoreCase = true)
+                        FilterChip(
+                            selected = echIsOn,
+                            enabled = !state.isSavingSettings,
+                            onClick = {
+                                viewModel.updateRelaySettings(
+                                    apiRelay = relayUrlInput,
+                                    apiRelayEnabled = state.coreSettings.apiRelayEnabled,
+                                    sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
+                                    apiRelayEch = if (echIsOn) "off" else "on",
+                                    edge = edgeIpInput,
+                                )
+                            },
+                            label = { Text(tr("Relay ECH: ${if (echIsOn) "ON" else "OFF"}", "رمزنگاری ECH رله: ${if (echIsOn) "روشن" else "خاموش"}")) },
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -1398,12 +1522,14 @@ fun FirefoxVpnRoute(
                                     apiRelay = relayUrlInput,
                                     apiRelayEnabled = relayUrlInput.isNotBlank(),
                                     sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
+                                    apiRelayEch = state.coreSettings.apiRelayEch,
+                                    edge = edgeIpInput,
                                 )
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                         ) {
-                            Text(tr("Save Relay", "ذخیره رله"))
+                            Text(tr("Save Advanced", "ذخیره رله و آی‌پی"))
                         }
                         OutlinedButton(
                             enabled = !state.isSavingSettings && relayUrlInput.isNotBlank(),
@@ -1461,7 +1587,7 @@ fun FirefoxVpnRoute(
                                     "  ۱) اگر حساب ندارید روی «ساخت حساب» بزنید. اگر با جیمیل گوگل ثبت‌نام می‌کنید، در مرورگر وارد accounts.firefox.com/settings شوید، با گوگل لاگین کنید، در بخش Security -> Password یک رمز بسازید و بعد برگردید.\n" +
                                     "  ۲) ایمیل و رمز موزیلا را بالا وارد کنید (کد ایمیل، TOTP و کپچا همین‌جا داخل pnifox پرسیده می‌شود).\n" +
                                     "  ۳) کشور دلخواه یا «خودکار (سریع‌ترین)» را انتخاب کنید (تست پینگ بعد از اضافه کردن حساب فعال است).\n" +
-                                    "  ۴) دکمه اتصال را بزنید!\n" +
+                                    "  ۴) اگر روی ایرانسل یا نت محدود وصل نشد، کافیست کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید (بدون نیاز به ساخت سایت یا رله خارجی) و دکمه اتصال را بزنید!\n" +
                                     "• محدودیت پورت: مخصوص وب، اپ‌ها و تماس صوتی (پورت‌های 80/443/8080/8443)؛ برای SSH/22 یا بازی‌های با پورت خاص نیست.",
                             ),
                             style = MaterialTheme.typography.bodySmall,

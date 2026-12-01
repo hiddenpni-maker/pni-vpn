@@ -131,7 +131,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.6",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.7",
 )
 
 private data class RuntimeUiFlags(
@@ -1559,7 +1559,7 @@ class DesktopStateHolder {
                 updateFirefox {
                     it.copy(
                         isSavingSettings = false,
-                        coreSettings = FirefoxCoreSettings(transport, ipVersion, helloSplit),
+                        coreSettings = it.coreSettings.copy(transport = transport, ipVersion = ipVersion, helloSplit = helloSplit),
                         bannerMessage = "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد.",
                         bannerIsError = false,
                     )
@@ -1578,7 +1578,13 @@ class DesktopStateHolder {
         }
     }
 
-    fun updateFirefoxRelaySettings(apiRelay: String, apiRelayEnabled: Boolean, sharedRelayEnabled: Boolean) {
+    fun updateFirefoxRelaySettings(
+        apiRelay: String,
+        apiRelayEnabled: Boolean,
+        sharedRelayEnabled: Boolean,
+        apiRelayEch: String = flags.value.firefox.coreSettings.apiRelayEch,
+        edge: String = flags.value.firefox.coreSettings.edge,
+    ) {
         val cur = flags.value.firefox.coreSettings
         scope.launch(Dispatchers.IO) {
             updateFirefox { it.copy(isSavingSettings = true) }
@@ -1589,6 +1595,8 @@ class DesktopStateHolder {
                 apiRelay = apiRelay,
                 apiRelayEnabled = apiRelayEnabled,
                 sharedRelayEnabled = sharedRelayEnabled,
+                apiRelayEch = apiRelayEch,
+                edge = edge,
             ).onSuccess {
                 updateFirefox {
                     it.copy(
@@ -1597,8 +1605,10 @@ class DesktopStateHolder {
                             apiRelay = apiRelay.trim(),
                             apiRelayEnabled = apiRelayEnabled,
                             sharedRelayEnabled = sharedRelayEnabled,
+                            apiRelayEch = apiRelayEch.trim().ifBlank { "on" },
+                            edge = edge.trim(),
                         ),
-                        bannerMessage = "تنظیمات رله شخصی موزیلا ذخیره شد.",
+                        bannerMessage = "تنظیمات رله و آی‌پی تمیز ذخیره شد.",
                         bannerIsError = false,
                     )
                 }

@@ -311,7 +311,7 @@ class VpnController @Inject constructor(
                         }
                     }
                     ActiveSectionEngine.MHR -> processManager.startMhrDaemon(appSettings, aetherSettings, mhrSettings)
-                    ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(localSocksPort = 10810)
+                    ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(appSettings = appSettings, aetherSettings = aetherSettings, localSocksPort = 10810)
                 }
                 if (err != null) {
                     stateHolder.updateState(TunnelState.Error(section, err))
@@ -331,7 +331,7 @@ class VpnController @Inject constructor(
                             DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
                         }
                         ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
-                        ActiveSectionEngine.FIREFOX_VPN -> "Mozilla Fastly (HTTP/2-3)"
+                        ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
                     }
                     val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
                     val dnsLabel = if (section == ActiveSectionEngine.GAMING) gamingSettings.selectedDnsIp else appSettings.localDns.ifBlank { "1.1.1.1" }

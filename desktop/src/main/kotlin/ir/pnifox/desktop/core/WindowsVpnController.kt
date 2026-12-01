@@ -379,8 +379,8 @@ class WindowsVpnController(
                         startMhr(app, aether, mhr, internalSocksPort) { lastLogLine = it }
                     }
                     ActiveSectionEngine.FIREFOX_VPN -> {
-                        activeEndpointLabel = "Mozilla Fastly (HTTP/2-3)"
-                        startFirefoxVpnCore(internalSocksPort)
+                        activeEndpointLabel = if (app.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                        startFirefoxVpnCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
                         val cleanDnsHost = dns.resolverAddress.removePrefix("https://").removePrefix("quic://").removePrefix("tls://").substringBefore('/').substringBefore(':')
@@ -1520,6 +1520,8 @@ class WindowsVpnController(
         killOrphanedPsiphonWindows()
         killProcessTree(secondaryProcess)
         secondaryProcess = null
+        killProcessTree(firefoxBridgeProcess)
+        firefoxBridgeProcess = null
         dnsttLoadBalancer?.stop()
         dnsttLoadBalancer = null
         extraDnsttProcesses.forEach { killProcessTree(it) }
@@ -1538,6 +1540,9 @@ class WindowsVpnController(
 
     @Volatile
     private var firefoxPanelProcess: Process? = null
+
+    @Volatile
+    private var firefoxBridgeProcess: Process? = null
 
     fun firefoxDataDir(): File = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
 
@@ -1597,13 +1602,42 @@ class WindowsVpnController(
         }
     }
 
-    private suspend fun startFirefoxVpnCore(socksPort: Int): ConnectionError? {
+    private suspend fun startFirefoxVpnCore(app: AppSettings, aether: AetherSettings, socksPort: Int): ConnectionError? {
         val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
         if (!bin.exists()) {
             return ConnectionError.MissingBinary("firefox-vpn-core.exe", bin.absolutePath, "Run scripts/fetch-windows-cores.ps1")
         }
         killOrphanedFirefoxWindows()
+        killProcessTree(firefoxBridgeProcess)
+        firefoxBridgeProcess = null
         val dataDir = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
+        val bridgePort = 10815
+
+        if (app.firefoxIrancellBridgeEnabled) {
+            logs.append("FirefoxBridge", LogLevel.INFO, "Starting internal Aether bridge on 127.0.0.1:$bridgePort for Firefox VPN...")
+            val bridgeErr = startAether(
+                app = app.copy(allowLan = false),
+                aether = aether,
+                coreSocksPort = bridgePort,
+                onStage = { _, _ -> },
+                onDiscovered = { _, _ -> },
+                onLastLine = {},
+            )
+            if (bridgeErr != null) {
+                return bridgeErr
+            }
+            firefoxBridgeProcess = coreProcess
+            coreProcess = null
+            logs.append("FirefoxBridge", LogLevel.INFO, "Aether bridge ready on 127.0.0.1:$bridgePort; chaining Firefox VPN through it.")
+        }
+
+        ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
+            dataDir = dataDir,
+            enableBridge = app.firefoxIrancellBridgeEnabled,
+            bridgeSocksAddr = "127.0.0.1:$bridgePort",
+            ensureResilientDns = true,
+        )
+
         val proc = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
             .directory(dataDir)
             .redirectErrorStream(true)

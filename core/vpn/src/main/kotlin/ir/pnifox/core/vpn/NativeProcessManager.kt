@@ -1118,6 +1118,11 @@ class NativeProcessManager @Inject constructor(
         if (alreadyUp) return@withContext true
 
         runCatching { firefoxPanelProcess?.destroyForcibly() }
+        ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
+            dataDir = firefoxVpnDir,
+            enableBridge = false,
+            ensureResilientDns = true,
+        )
         val proc = runCatching {
             val pb = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath)
                 .directory(firefoxVpnDir)
@@ -1141,6 +1146,8 @@ class NativeProcessManager @Inject constructor(
     }
 
     suspend fun startFirefoxVpnDaemon(
+        appSettings: AppSettings = AppSettings(),
+        aetherSettings: AetherSettings = AetherSettings(),
         localSocksPort: Int = 10810,
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
@@ -1155,7 +1162,97 @@ class NativeProcessManager @Inject constructor(
                 buildHint = "Rebuild Android binaries with scripts/build-binaries.sh",
             )
         }
-        onStageUpdate("Starting Firefox VPN (Mozilla Fastly)...", "در حال اتصال به فایرفاکس VPN (موزیلا / Fastly)...")
+
+        val bridgePort = 10815
+        if (appSettings.firefoxIrancellBridgeEnabled) {
+            onStageUpdate(
+                "Starting Aether/WARP Irancell Bridge on 127.0.0.1:$bridgePort...",
+                "در حال راه‌اندازی پل داخلی Aether/WARP برای ایرانسل...",
+            )
+            val aetherExe = File(nativeDir, "libaether.so")
+            if (!aetherExe.exists()) {
+                return@withContext ConnectionError.MissingBinary(
+                    binaryName = "libaether.so",
+                    expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libaether.so",
+                    buildHint = "Add libaether.so to jniLibs.",
+                )
+            }
+            val bridgeApp = appSettings.copy(allowLan = false)
+            val bridgeAether = aetherSettings.copy(
+                localSocksPort = bridgePort,
+                innerAetherBindPort = if (aetherSettings.innerAetherBindPort == bridgePort) bridgePort - 1 else aetherSettings.innerAetherBindPort,
+            )
+            val serversDat = ensurePsiphonServersAsset()
+            val bridgeArgs = argBuilder.buildRunArgs(
+                appSettings = bridgeApp,
+                aether = bridgeAether,
+                nativeDir = nativeDir,
+                workDir = aetherWorkDir,
+                psiphonServersDatPath = serversDat,
+                routesFile = null,
+                forceFreshScan = false,
+            )
+            logs.append("FirefoxBridge", LogLevel.INFO, "Launching internal Aether bridge on 127.0.0.1:$bridgePort for Firefox VPN")
+            val bridgeProc = runCatching {
+                val pb = ProcessBuilder(listOf(aetherExe.absolutePath) + bridgeArgs)
+                    .directory(aetherWorkDir)
+                    .redirectErrorStream(true)
+                val ldPaths = listOfNotNull(nativeDir, pb.environment()["LD_LIBRARY_PATH"]?.takeIf { it.isNotBlank() }).joinToString(":")
+                pb.environment()["LD_LIBRARY_PATH"] = ldPaths
+                pb.start()
+            }.getOrNull() ?: return@withContext ConnectionError.HandshakeTimeout(
+                reasonEn = "Failed to launch Aether bridge process for Firefox VPN.",
+            )
+            secondaryProcess = bridgeProc
+            secondaryOutputPumpJob = ioScope.launch {
+                runCatching {
+                    bridgeProc.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            if (line.isNotBlank()) logs.append("FirefoxBridge", LogLevel.INFO, line.take(300))
+                        }
+                    }
+                }
+            }
+            val deadline = System.currentTimeMillis() + 35_000L
+            var bridgeReady = false
+            while (System.currentTimeMillis() < deadline && isProcessAlive(bridgeProc)) {
+                val ok = runCatching {
+                    Socket().use { s ->
+                        s.connect(InetSocketAddress("127.0.0.1", bridgePort), 350)
+                        s.soTimeout = 600
+                        s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                        s.getOutputStream().flush()
+                        val b0 = s.getInputStream().read()
+                        val b1 = s.getInputStream().read()
+                        b0 == 0x05 && b1 == 0x00
+                    }
+                }.getOrDefault(false)
+                if (ok) {
+                    bridgeReady = true
+                    break
+                }
+                delay(350L)
+            }
+            if (!bridgeReady) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout(
+                    reasonEn = "Aether Irancell Bridge did not become ready on 127.0.0.1:$bridgePort within 35s. First test Aether on this network.",
+                )
+            }
+            logs.append("FirefoxBridge", LogLevel.INFO, "Aether bridge confirmed ready on 127.0.0.1:$bridgePort; chaining Firefox VPN through it.")
+        }
+
+        ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
+            dataDir = firefoxVpnDir,
+            enableBridge = appSettings.firefoxIrancellBridgeEnabled,
+            bridgeSocksAddr = "127.0.0.1:$bridgePort",
+            ensureResilientDns = true,
+        )
+
+        onStageUpdate(
+            if (appSettings.firefoxIrancellBridgeEnabled) "Connecting Firefox VPN via Aether Bridge..." else "Starting Firefox VPN (Mozilla Fastly)...",
+            if (appSettings.firefoxIrancellBridgeEnabled) "در حال اتصال فایرفاکس VPN از طریق پل ایرانسل Aether..." else "در حال اتصال به فایرفاکس VPN (موزیلا / Fastly)...",
+        )
         launchAndAwaitCoreReady(
             tag = "FirefoxVPN",
             command = listOf(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath),

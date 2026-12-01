@@ -99,6 +99,10 @@ data class FirefoxCoreSettings(
     val apiRelay: String = "",
     val apiRelayEnabled: Boolean = false,
     val sharedRelayEnabled: Boolean = true,
+    val apiRelayEch: String = "on",
+    val edge: String = "",
+    val upstreamProxyEnabled: Boolean = false,
+    val upstreamProxy: String = "",
 )
 
 /**
@@ -294,6 +298,10 @@ class FirefoxPanelClient(
             apiRelay = net?.str("api_relay").orEmpty(),
             apiRelayEnabled = net?.bool("api_relay_enabled", false) ?: false,
             sharedRelayEnabled = net?.bool("shared_relay_enabled", true) ?: true,
+            apiRelayEch = net?.str("api_relay_ech").orEmpty().ifBlank { "on" },
+            edge = net?.str("edge").orEmpty(),
+            upstreamProxyEnabled = net?.bool("upstream_proxy_enabled", false) ?: false,
+            upstreamProxy = net?.str("upstream_proxy").orEmpty(),
         )
     }
 
@@ -304,6 +312,8 @@ class FirefoxPanelClient(
         apiRelay: String? = null,
         apiRelayEnabled: Boolean? = null,
         sharedRelayEnabled: Boolean? = null,
+        apiRelayEch: String? = null,
+        edge: String? = null,
     ): Result<Unit> {
         val current = executeJson("GET", "/settings").getOrElse { return Result.failure(it) }
         val cfg = current.obj("config") ?: return Result.failure(IllegalStateException("Missing config in /api/settings"))
@@ -322,6 +332,8 @@ class FirefoxPanelClient(
                 if (apiRelay != null) put("api_relay", JsonPrimitive(apiRelay.trim()))
                 if (apiRelayEnabled != null) put("api_relay_enabled", JsonPrimitive(apiRelayEnabled))
                 if (sharedRelayEnabled != null) put("shared_relay_enabled", JsonPrimitive(sharedRelayEnabled))
+                if (apiRelayEch != null) put("api_relay_ech", JsonPrimitive(apiRelayEch.trim().ifBlank { "on" }))
+                if (edge != null) put("edge", JsonPrimitive(edge.trim()))
             },
         )
         val newCfg = JsonObject(
@@ -366,6 +378,69 @@ class FirefoxPanelClient(
     )
 
     companion object {
+        private val configJson = Json { ignoreUnknownKeys = true; isLenient = true; prettyPrint = true }
+
+        /**
+         * Safely patches `config.json` inside the Firefox VPN data directory BEFORE daemon launch
+         * to wire the built-in Aether/WARP upstream SOCKS5 bridge (`network.upstream_proxy*`) and
+         * resilient DNS servers (eliminating Android `[::1]:53` fallback failures on Irancell).
+         */
+        fun patchConfigJson(
+            dataDir: File,
+            enableBridge: Boolean,
+            bridgeSocksAddr: String = "127.0.0.1:10815",
+            ensureResilientDns: Boolean = true,
+        ) {
+            runCatching {
+                dataDir.mkdirs()
+                val cfgFile = File(dataDir, "config.json")
+                val existing: JsonObject = if (cfgFile.exists() && cfgFile.length() > 2L) {
+                    runCatching { configJson.parseToJsonElement(cfgFile.readText(Charsets.UTF_8)).jsonObject }
+                        .getOrDefault(JsonObject(emptyMap()))
+                } else {
+                    JsonObject(emptyMap())
+                }
+                val oldNet = existing.obj("network") ?: JsonObject(emptyMap())
+                val newNet = JsonObject(
+                    oldNet.toMutableMap().apply {
+                        put("upstream_proxy_enabled", JsonPrimitive(enableBridge))
+                        put("upstream_proxy", JsonPrimitive(if (enableBridge) bridgeSocksAddr else ""))
+                    },
+                )
+                val mergedMap = existing.toMutableMap().apply {
+                    put("network", newNet)
+                }
+                if (ensureResilientDns) {
+                    val oldDns = existing.obj("dns") ?: JsonObject(emptyMap())
+                    val curServers = oldDns.arr("servers")
+                        ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                        ?.filter { it.isNotBlank() }
+                        .orEmpty()
+                    val desired = listOf(
+                        "https://1.1.1.1/dns-query",
+                        "https://8.8.8.8/dns-query",
+                        "https://9.9.9.9/dns-query",
+                        "https://dns.adguard-dns.com/dns-query",
+                        "178.22.122.100:53",
+                        "185.51.200.2:53",
+                        "1.1.1.1:53",
+                        "8.8.8.8:53",
+                    )
+                    if (curServers.isEmpty() || curServers.size <= 3) {
+                        val combined = (curServers + desired).distinct()
+                        val newDns = JsonObject(
+                            oldDns.toMutableMap().apply {
+                                put("servers", JsonArray(combined.map { JsonPrimitive(it) }))
+                                put("fallback_to_system", JsonPrimitive(true))
+                            },
+                        )
+                        mergedMap["dns"] = newDns
+                    }
+                }
+                cfgFile.writeText(configJson.encodeToString(JsonObject.serializer(), JsonObject(mergedMap)), Charsets.UTF_8)
+            }
+        }
+
         fun countryFlagEmoji(countryCode: String): String {
             val code = countryCode.trim().uppercase()
             if (code.length != 2 || !code[0].isLetter() || !code[1].isLetter()) return "🌐"

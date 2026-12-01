@@ -1767,9 +1767,63 @@ fun FirefoxVpnDesktopTab(
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                 Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DesktopSwitchRow(
+                            title = dtr("Irancell & Restricted ISP Mode (Auto Aether Bridge)", "حالت ایرانسل و خطوط محدود (پل خودکار Aether)"),
+                            checked = state.appSettings.firefoxIrancellBridgeEnabled,
+                            onCheckedChange = { enabled ->
+                                holder.updateApp { it.copy(firefoxIrancellBridgeEnabled = enabled) }
+                                if (isConnected) holder.reconnectActive()
+                            },
+                        )
+                        Text(
+                            text = dtr(
+                                "No external site or relay needed! Automatically chains Firefox VPN through pnifox's built-in Aether/WARP tunnel on restricted networks while keeping Mozilla's clean IP.",
+                                "بدون نیاز به ساخت سایت یا رله خارجی! وقتی روی ایرانسل یا خطوط محدود مستقیم وصل نمی‌شود، این گزینه را روشن کنید تا pnifox خودکار فایرفاکس را از تونل داخلی Aether/WARP رد کند.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                var edgeIpInput by remember(ff.coreSettings.edge) { mutableStateOf(ff.coreSettings.edge) }
+                Text(
+                    text = dtr("Clean Fastly Edge IP (Optional)", "آی‌پی تمیز Fastly (اختیاری - Edge IP)"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = dtr(
+                        "Optional: Enter a clean Fastly IP or CIDR to override default server IPs. Leave blank for normal use.",
+                        "اختیاری: اگر آی‌پی تمیز Fastly دارید اینجا وارد کنید تا جایگزین آی‌پی پیش‌فرض شود. در حالت عادی خالی بگذارید.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = edgeIpInput,
+                    onValueChange = { edgeIpInput = it },
+                    label = { Text(dtr("e.g. 151.101.1.91 (leave blank for Auto)", "مثلاً 151.101.1.91 (در حالت عادی خالی بگذارید)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                Spacer(Modifier.height(10.dp))
                 var relayUrlInput by remember(ff.coreSettings.apiRelay) { mutableStateOf(ff.coreSettings.apiRelay) }
                 Text(
-                    text = dtr("Personal Relay (When vpn.mozilla.org is Blocked)", "رله شخصی موزیلا (برای ایرانسل و خطوط مسدود)"),
+                    text = dtr("Personal Relay (Optional • Advanced)", "رله شخصی موزیلا (اختیاری • پیشرفته)"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1800,16 +1854,23 @@ fun FirefoxVpnDesktopTab(
                     FilterChip(
                         selected = ff.coreSettings.sharedRelayEnabled,
                         enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, !ff.coreSettings.sharedRelayEnabled) },
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, !ff.coreSettings.sharedRelayEnabled, ff.coreSettings.apiRelayEch, edgeIpInput) },
                         label = { Text(dtr("Shared Relay: ${if (ff.coreSettings.sharedRelayEnabled) "ON" else "OFF"}", "رله مشترک: ${if (ff.coreSettings.sharedRelayEnabled) "روشن" else "خاموش"}")) },
+                    )
+                    val echIsOn = !ff.coreSettings.apiRelayEch.equals("off", ignoreCase = true)
+                    FilterChip(
+                        selected = echIsOn,
+                        enabled = !ff.isSavingSettings,
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, ff.coreSettings.sharedRelayEnabled, if (echIsOn) "off" else "on", edgeIpInput) },
+                        label = { Text(dtr("Relay ECH: ${if (echIsOn) "ON" else "OFF"}", "رمزنگاری ECH رله: ${if (echIsOn) "روشن" else "خاموش"}")) },
                     )
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, relayUrlInput.isNotBlank(), ff.coreSettings.sharedRelayEnabled) },
-                    ) { Text(dtr("Save Relay", "ذخیره رله")) }
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, relayUrlInput.isNotBlank(), ff.coreSettings.sharedRelayEnabled, ff.coreSettings.apiRelayEch, edgeIpInput) },
+                    ) { Text(dtr("Save Advanced", "ذخیره رله و آی‌پی")) }
                     OutlinedButton(
                         enabled = !ff.isSavingSettings && relayUrlInput.isNotBlank(),
                         onClick = { holder.testFirefoxRelay(relayUrlInput) },

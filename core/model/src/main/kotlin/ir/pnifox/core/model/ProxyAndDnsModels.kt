@@ -259,4 +259,5 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     val lastDismissedUpdateTag: String = "",
     val geoAssetsLastUpdatedLabel: String = "Chocolate4U Geo Assets ready",
+    val firefoxIrancellBridgeEnabled: Boolean = false,
 )

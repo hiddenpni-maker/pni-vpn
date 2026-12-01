@@ -25,7 +25,7 @@ class WindowsTunConfigBuilderTest {
             bypassTargetIps = listOf("162.159.198.2", "216.239.38.120"),
         )
         assertTrue(json.contains("\"type\":\"tun\""))
-        assertTrue(json.contains("\"stack\":\"gvisor\""))
+        assertTrue(json.contains("\"stack\":\"mixed\""))
         assertTrue(json.contains("\"auto_route\":true"))
         assertTrue(json.contains("\"162.159.198.2/32\""))
         assertTrue(json.contains("\"216.239.38.120/32\""))

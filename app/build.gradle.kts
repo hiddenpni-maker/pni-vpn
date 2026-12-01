@@ -23,8 +23,8 @@ android {
         applicationId = "ir.pnifox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 287
-        versionName = "2.7.7"
+        versionCode = 288
+        versionName = "2.7.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

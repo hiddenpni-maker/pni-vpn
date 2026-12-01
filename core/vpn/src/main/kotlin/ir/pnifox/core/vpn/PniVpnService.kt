@@ -323,7 +323,12 @@ class PniVpnService : VpnService() {
                 )
                 ActiveSectionEngine.SERVER -> processManager.startCustomServerDaemon(profile!!, appSettings, aetherSettings.localSocksPort)
                 ActiveSectionEngine.MHR -> processManager.startMhrDaemon(appSettings, aetherSettings, mhrSettings)
-                ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(localSocksPort = 10810, onStageUpdate = onStageUpdate)
+                ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(
+                    appSettings = appSettings,
+                    aetherSettings = effectiveAether,
+                    localSocksPort = 10810,
+                    onStageUpdate = onStageUpdate,
+                )
             }
             if (coreErr != null) {
                 vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
@@ -431,7 +436,7 @@ class PniVpnService : VpnService() {
                     DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
-                ActiveSectionEngine.FIREFOX_VPN -> "Mozilla Fastly (HTTP/2-3)"
+                ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn

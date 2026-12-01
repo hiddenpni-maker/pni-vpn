@@ -59,7 +59,7 @@ object WindowsTunConfigBuilder {
                     put("mtu", appSettings.mtu.coerceIn(1280, 1500))
                     put("auto_route", true)
                     put("strict_route", false)
-                    put("stack", "gvisor")
+                    put("stack", "mixed")
                     if (excludeCidrs.isNotEmpty()) {
                         putJsonArray("route_exclude_address") {
                             excludeCidrs.forEach { add(JsonPrimitive(it)) }

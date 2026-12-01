@@ -447,6 +447,8 @@ class WindowsVpnController(
                         store.runtimeDir,
                         if (tunMode == WindowsTunnelMode.TUN_WINTUN) "win-tun-bridge.json" else "win-gateway.json",
                     )
+                    val isFirefoxVpn = section == ActiveSectionEngine.FIREFOX_VPN
+                    val effectiveResolver = if (isFirefoxVpn) "https://1.1.1.1/dns-query" else overrideResolver
                     val gatewayJson = if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         WindowsTunConfigBuilder.buildTunBridgeConfig(
                             appSettings = app,
@@ -455,8 +457,9 @@ class WindowsVpnController(
                             clashSecret = clashSecret,
                             bypassTargetIps = bypassIps,
                             dnsChangerOnly = isDnsChangerOnly,
-                            overrideResolver = overrideResolver,
+                            overrideResolver = effectiveResolver,
                             secondaryOverrideResolver = secondaryOverrideResolver,
+                            rejectQuic = isFirefoxVpn,
                         )
                     } else {
                         WindowsTunConfigBuilder.buildSystemGatewayConfig(

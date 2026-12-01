@@ -30,6 +30,7 @@ object WindowsTunConfigBuilder {
         dnsChangerOnly: Boolean = false,
         overrideResolver: String? = null,
         secondaryOverrideResolver: String? = null,
+        rejectQuic: Boolean = false,
     ): String {
         val excludeCidrs = linkedSetOf<String>()
         if (appSettings.bypassPrivateLanEnabled) {
@@ -45,7 +46,7 @@ object WindowsTunConfigBuilder {
             excludeCidrs += "$ip/32"
         }
 
-        val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = true)
+        val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = true, rejectQuic = rejectQuic)
         val inbounds = buildJsonArray {
             add(
                 buildJsonObject {
@@ -252,6 +253,7 @@ object WindowsTunConfigBuilder {
         appSettings: AppSettings,
         bypassTargetIps: List<String>,
         isTunMode: Boolean,
+        rejectQuic: Boolean = false,
     ): List<JsonObject> {
         val rules = mutableListOf<JsonObject>()
         rules += buildJsonObject { put("action", "sniff") }
@@ -279,6 +281,9 @@ object WindowsTunConfigBuilder {
 
         if (isTunMode) {
             rules += buildJsonObject { put("protocol", "dns"); put("action", "hijack-dns") }
+            if (rejectQuic) {
+                rules += buildJsonObject { put("protocol", "quic"); put("action", "reject") }
+            }
         }
 
         val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")

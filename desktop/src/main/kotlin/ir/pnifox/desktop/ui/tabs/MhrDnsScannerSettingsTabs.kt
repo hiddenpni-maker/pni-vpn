@@ -1769,7 +1769,7 @@ fun FirefoxVpnDesktopTab(
                 Spacer(Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                    color = if (state.persisted.appSettings.firefoxIrancellBridgeEnabled) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -1779,7 +1779,7 @@ fun FirefoxVpnDesktopTab(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DesktopSwitchRow(
                             title = dtr("Irancell & Restricted ISP Mode (Auto Aether Bridge)", "حالت ایرانسل و خطوط محدود (پل خودکار Aether)"),
-                            checked = state.appSettings.firefoxIrancellBridgeEnabled,
+                            checked = state.persisted.appSettings.firefoxIrancellBridgeEnabled,
                             onCheckedChange = { enabled ->
                                 holder.updateApp { it.copy(firefoxIrancellBridgeEnabled = enabled) }
                                 if (isConnected) holder.reconnectActive()

@@ -1204,15 +1204,7 @@ class NativeProcessManager @Inject constructor(
                 reasonEn = "Failed to launch Aether bridge process for Firefox VPN.",
             )
             secondaryProcess = bridgeProc
-            secondaryOutputPumpJob = ioScope.launch {
-                runCatching {
-                    bridgeProc.inputStream.bufferedReader().useLines { lines ->
-                        lines.forEach { line ->
-                            if (line.isNotBlank()) logs.append("FirefoxBridge", LogLevel.INFO, line.take(300))
-                        }
-                    }
-                }
-            }
+            secondaryOutputPumpJob = pumpProcessOutput("FirefoxBridge", bridgeProc, AtomicReference(""))
             val deadline = System.currentTimeMillis() + 35_000L
             var bridgeReady = false
             while (System.currentTimeMillis() < deadline && isProcessAlive(bridgeProc)) {

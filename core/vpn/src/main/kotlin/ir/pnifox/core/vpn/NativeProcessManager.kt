@@ -1177,10 +1177,19 @@ class NativeProcessManager @Inject constructor(
                     buildHint = "Add libaether.so to jniLibs.",
                 )
             }
-            val bridgeApp = appSettings.copy(allowLan = false)
+            val bridgeApp = appSettings.copy(
+                allowLan = false,
+                activePreset = OneTapPreset.WARP_TO_PSIPHON,
+                exitNode = ExitNode.PSIPHON,
+            )
             val bridgeAether = aetherSettings.copy(
                 localSocksPort = bridgePort,
                 innerAetherBindPort = if (aetherSettings.innerAetherBindPort == bridgePort) bridgePort - 1 else aetherSettings.innerAetherBindPort,
+                protocol = AetherProtocol.MASQUE,
+                masqueTransport = MasqueTransport.HTTP2,
+                psiphonEnabled = true,
+                psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+                torEnabled = false,
             )
             val serversDat = ensurePsiphonServersAsset()
             val bridgeArgs = argBuilder.buildRunArgs(
@@ -1205,7 +1214,7 @@ class NativeProcessManager @Inject constructor(
             )
             secondaryProcess = bridgeProc
             secondaryOutputPumpJob = pumpProcessOutput("FirefoxBridge", bridgeProc, AtomicReference(""))
-            val deadline = System.currentTimeMillis() + 35_000L
+            val deadline = System.currentTimeMillis() + 65_000L
             var bridgeReady = false
             while (System.currentTimeMillis() < deadline && isProcessAlive(bridgeProc)) {
                 val ok = runCatching {
@@ -1228,7 +1237,7 @@ class NativeProcessManager @Inject constructor(
             if (!bridgeReady) {
                 stopAll()
                 return@withContext ConnectionError.HandshakeTimeout(
-                    reasonEn = "Aether Irancell Bridge did not become ready on 127.0.0.1:$bridgePort within 35s. First test Aether on this network.",
+                    reasonEn = "Aether Irancell Bridge did not become ready on 127.0.0.1:$bridgePort within 65s. First verify Aether (WARP->Psiphon) connects on this SIM.",
                 )
             }
             logs.append("FirefoxBridge", LogLevel.INFO, "Aether bridge confirmed ready on 127.0.0.1:$bridgePort; chaining Firefox VPN through it.")

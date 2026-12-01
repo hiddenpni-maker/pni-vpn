@@ -1619,8 +1619,18 @@ class WindowsVpnController(
         if (app.firefoxIrancellBridgeEnabled) {
             logs.append("FirefoxBridge", LogLevel.INFO, "Starting internal Aether bridge on 127.0.0.1:$bridgePort for Firefox VPN...")
             val bridgeErr = startAether(
-                app = app.copy(allowLan = false),
-                aether = aether,
+                app = app.copy(
+                    allowLan = false,
+                    activePreset = OneTapPreset.WARP_TO_PSIPHON,
+                    exitNode = ExitNode.PSIPHON,
+                ),
+                aether = aether.copy(
+                    protocol = AetherProtocol.MASQUE,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    psiphonEnabled = true,
+                    psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+                    torEnabled = false,
+                ),
                 coreSocksPort = bridgePort,
                 onStage = { _, _ -> },
                 onDiscovered = { _, _ -> },

@@ -460,13 +460,33 @@ class FirefoxVpnViewModel @Inject constructor(
                 )
             }
             panelClient.pingAllLocations(fresh = true).onSuccess { locs ->
+                val sorted = locs.sortedWith(
+                    compareBy<FirefoxLocationInfo>(
+                        { if (it.pingMs > 0L && it.pingError.isBlank()) 0 else if (it.pingError.isBlank()) 1 else 2 },
+                        { if (it.pingMs > 0L) it.pingMs else Long.MAX_VALUE },
+                        { it.name },
+                    ),
+                )
+                val working = sorted.filter { it.pingMs > 0L && it.pingError.isBlank() }
+                val best = working.firstOrNull()
+                if (best != null) {
+                    panelClient.setLocation(best.code)
+                }
                 panelStateFlow.update {
                     it.copy(
                         isPingingLocations = false,
-                        locations = if (locs.isNotEmpty()) locs else it.locations,
-                        bannerMessage = "تست پینگ کشورها کامل شد.",
-                        bannerIsError = false,
+                        locations = if (sorted.isNotEmpty()) sorted else it.locations,
+                        bannerMessage = if (best != null) {
+                            "سالم‌ترین کشور برای نت شما خودکار انتخاب شد: ${best.flagEmoji} ${best.name} (${best.pingMs} ms) • ${working.size} کشور سالم پیدا شد."
+                        } else {
+                            "تست پینگ انجام شد اما کشوری مستقیم جواب نداد. کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید."
+                        },
+                        bannerIsError = best == null,
                     )
+                }
+                if (best != null) {
+                    delay(350L)
+                    refreshAllInternal()
                 }
             }.onFailure { err ->
                 panelStateFlow.update {

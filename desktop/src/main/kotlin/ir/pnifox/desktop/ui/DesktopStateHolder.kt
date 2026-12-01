@@ -131,7 +131,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.8",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.7.9",
 )
 
 private data class RuntimeUiFlags(
@@ -1532,13 +1532,33 @@ class DesktopStateHolder {
                 )
             }
             firefoxClient.pingAllLocations(fresh = true).onSuccess { locs ->
+                val sorted = locs.sortedWith(
+                    compareBy<FirefoxLocationInfo>(
+                        { if (it.pingMs > 0L && it.pingError.isBlank()) 0 else if (it.pingError.isBlank()) 1 else 2 },
+                        { if (it.pingMs > 0L) it.pingMs else Long.MAX_VALUE },
+                        { it.name },
+                    ),
+                )
+                val working = sorted.filter { it.pingMs > 0L && it.pingError.isBlank() }
+                val best = working.firstOrNull()
+                if (best != null) {
+                    firefoxClient.setLocation(best.code)
+                }
                 updateFirefox {
                     it.copy(
                         isPingingLocations = false,
-                        locations = if (locs.isNotEmpty()) locs else it.locations,
-                        bannerMessage = "تست پینگ کشورها کامل شد.",
-                        bannerIsError = false,
+                        locations = if (sorted.isNotEmpty()) sorted else it.locations,
+                        bannerMessage = if (best != null) {
+                            "سالم‌ترین کشور برای نت شما خودکار انتخاب شد: ${best.flagEmoji} ${best.name} (${best.pingMs} ms) • ${working.size} کشور سالم پیدا شد."
+                        } else {
+                            "تست پینگ انجام شد اما کشوری مستقیم جواب نداد. کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید."
+                        },
+                        bannerIsError = best == null,
                     )
+                }
+                if (best != null) {
+                    kotlinx.coroutines.delay(350L)
+                    refreshFirefoxInternal()
                 }
             }.onFailure { err ->
                 updateFirefox {

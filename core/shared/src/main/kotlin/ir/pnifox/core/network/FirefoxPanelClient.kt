@@ -407,7 +407,15 @@ class FirefoxPanelClient(
                         put("upstream_proxy", JsonPrimitive(if (enableBridge) bridgeSocksAddr else ""))
                     },
                 )
+                val oldProxy = existing.obj("proxy") ?: JsonObject(emptyMap())
+                val curCountry = oldProxy.str("country")
+                val newProxy = if (curCountry.isBlank()) {
+                    JsonObject(oldProxy.toMutableMap().apply { put("country", JsonPrimitive("fastest")) })
+                } else {
+                    oldProxy
+                }
                 val mergedMap = existing.toMutableMap().apply {
+                    put("proxy", newProxy)
                     put("network", newNet)
                 }
                 if (ensureResilientDns) {

@@ -1,5 +1,16 @@
 package ir.pnifox.desktop
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +32,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SystemUpdate
 import ir.pnifox.desktop.ui.DesktopSpatialTokens
 import ir.pnifox.desktop.ui.LocalDesktopDarkMode
 import androidx.compose.material.icons.Icons
@@ -360,9 +376,9 @@ fun main() = application {
                         ) {
                             if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(4.dp),
@@ -377,9 +393,9 @@ fun main() = application {
                                             val sel = state.selectedTab == t
                                             Surface(
                                                 onClick = { holder.selectTab(t) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent,
-                                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
+                                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
                                             ) {
                                                 Text(
                                                     text = lbl,
@@ -388,7 +404,7 @@ fun main() = application {
                                                     color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                                 )
                                             }
                                         }
@@ -477,48 +493,101 @@ fun main() = application {
                         }
 
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            when (state.selectedTab) {
-                                DesktopTab.AETHER -> AetherDesktopTab(state, holder)
-                                DesktopTab.GAMING -> GamingDesktopTab(state, holder)
-                                DesktopTab.SERVERS -> ServersDesktopTab(state, holder)
-                                DesktopTab.MHR -> MhrDesktopTab(state, holder)
-                                DesktopTab.FIREFOX_VPN -> FirefoxVpnDesktopTab(state, holder)
-                                DesktopTab.DNS -> DnsDesktopTab(state, holder)
-                                DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
-                                DesktopTab.STATS -> androidx.compose.foundation.lazy.LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    item {
-                                        val speedReportCopiedMsg = dtr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
-                                        ir.pnifox.desktop.ui.DesktopSpeedTestCard(
-                                            snap = state.speedTest,
-                                            history = state.speedTestHistory,
-                                            onSelectMode = holder::selectSpeedTestMode,
-                                            onSelectServer = holder::selectSpeedTestServer,
-                                            onSelectHistory = holder::viewSpeedTestHistorySnapshot,
-                                            onClearHistory = holder::clearSpeedTestHistory,
-                                            onCopyReport = { report ->
-                                                clipboard.setText(AnnotatedString(report))
-                                                holder.setBanner(speedReportCopiedMsg)
-                                            },
-                                            onToggleRun = holder::startOrStopSpeedTest,
-                                        )
-                                    }
-                                    item {
-                                        DesktopCard {
-                                    Text(dtr("Session & Lifetime Traffic", "نمودار و آمار مصرف"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(dtr("Session Download: ", "دانلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionRxBytes))
-                                    Text(dtr("Session Upload: ", "آپلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionTxBytes))
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
-                                    Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                            AnimatedContent(
+                                targetState = state.selectedTab,
+                                transitionSpec = {
+                                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { w -> dir * (w / 4) } +
+                                        fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { w -> -dir * (w / 4) } +
+                                            fadeOut(tween(150)))
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            ) { activeTab ->
+                                when (activeTab) {
+                                    DesktopTab.AETHER -> AetherDesktopTab(state, holder)
+                                    DesktopTab.GAMING -> GamingDesktopTab(state, holder)
+                                    DesktopTab.SERVERS -> ServersDesktopTab(state, holder)
+                                    DesktopTab.MHR -> MhrDesktopTab(state, holder)
+                                    DesktopTab.FIREFOX_VPN -> FirefoxVpnDesktopTab(state, holder)
+                                    DesktopTab.DNS -> DnsDesktopTab(state, holder)
+                                    DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
+                                    DesktopTab.STATS -> androidx.compose.foundation.lazy.LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        item {
+                                            val speedReportCopiedMsg = dtr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
+                                            ir.pnifox.desktop.ui.DesktopSpeedTestCard(
+                                                snap = state.speedTest,
+                                                history = state.speedTestHistory,
+                                                onSelectMode = holder::selectSpeedTestMode,
+                                                onSelectServer = holder::selectSpeedTestServer,
+                                                onSelectHistory = holder::viewSpeedTestHistorySnapshot,
+                                                onClearHistory = holder::clearSpeedTestHistory,
+                                                onCopyReport = { report ->
+                                                    clipboard.setText(AnnotatedString(report))
+                                                    holder.setBanner(speedReportCopiedMsg)
+                                                },
+                                                onToggleRun = holder::startOrStopSpeedTest,
+                                            )
+                                        }
+                                        item {
+                                            DesktopCard {
+                                                Text(dtr("Session & Lifetime Traffic", "نمودار و آمار مصرف"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                Spacer(Modifier.height(10.dp))
+                                                Text(dtr("Session Download: ", "دانلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionRxBytes))
+                                                Text(dtr("Session Upload: ", "آپلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionTxBytes))
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
+                                                Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                                            }
                                         }
                                     }
+                                    DesktopTab.SETTINGS -> SettingsDesktopTab(state, holder)
                                 }
-                                DesktopTab.SETTINGS -> SettingsDesktopTab(state, holder)
                             }
+                        }
+
+                        var showUpdateChangelog by remember { mutableStateOf(false) }
+                        val activeUpd = state.startupUpdateModal ?: (state.updateState as? ir.pnifox.core.model.UpdateCheckState.UpdateAvailable)?.info?.takeIf {
+                            it.latestTag != app.lastDismissedUpdateTag
+                        }
+                        val dlState = state.updateDownloadState
+                        val showMiniUpdate = activeUpd != null || dlState !is ir.pnifox.core.model.UpdateDownloadState.Idle
+                        AnimatedVisibility(
+                            visible = showMiniUpdate,
+                            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+                            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180)),
+                        ) {
+                            DesktopCompactUpdateDock(
+                                info = activeUpd,
+                                dlState = dlState,
+                                onPrimaryClick = { activeUpd?.let { holder.downloadAndInstallUpdate(it) } },
+                                onInfoClick = { showUpdateChangelog = true },
+                                onCancelOrDismiss = {
+                                    if (dlState is ir.pnifox.core.model.UpdateDownloadState.Downloading) {
+                                        holder.cancelUpdateDownload()
+                                    } else {
+                                        holder.dismissStartupUpdate(activeUpd?.latestTag)
+                                    }
+                                },
+                            )
+                        }
+                        if (showUpdateChangelog && activeUpd != null) {
+                            AlertDialog(
+                                onDismissRequest = { showUpdateChangelog = false },
+                                title = { Text(dtr("Update Available (${activeUpd.latestTag})", "نسخه جدید منتشر شد (${activeUpd.latestTag})")) },
+                                text = { Text("${activeUpd.releaseName}\n${activeUpd.changelog.take(400)}") },
+                                confirmButton = {
+                                    Button(onClick = { showUpdateChangelog = false; holder.downloadAndInstallUpdate(activeUpd) }) {
+                                        Text(dtr("Download & Install", "دانلود و نصب"))
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showUpdateChangelog = false }) { Text(dtr("Close", "بستن")) }
+                                },
+                            )
                         }
 
                         val logsCopiedMsg = dtr("Logs copied to clipboard.", "لاگ‌ها کپی شدند.")
@@ -577,45 +646,116 @@ fun main() = application {
                         }
                     },
                 )
-            } else if (state.startupUpdateModal != null) {
-                val upd = state.startupUpdateModal!!
-                val dl = state.updateDownloadState
-                val isDownloading = dl is ir.pnifox.core.model.UpdateDownloadState.Downloading
-                AlertDialog(
-                    onDismissRequest = { if (!isDownloading) holder.dismissStartupUpdate(null) },
-                    title = { Text(dtr("Update Available (${upd.latestTag})", "نسخه جدید منتشر شد (${upd.latestTag})")) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${upd.releaseName}\n${upd.changelog.take(350)}")
-                            when (dl) {
-                                is ir.pnifox.core.model.UpdateDownloadState.Downloading -> {
-                                    val pct = (dl.progress * 100f).toInt()
-                                    val doneMb = String.format(java.util.Locale.US, "%.1f", dl.downloadedBytes / 1048576.0)
-                                    val totMb = if (dl.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", dl.totalBytes / 1048576.0) else "..."
-                                    LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
-                                    Text(dtr("Downloading: $pct% ($doneMb / $totMb MB)", "در حال دانلود مستقیم: $pct% ($doneMb از $totMb مگابایت)"), style = MaterialTheme.typography.labelSmall)
-                                }
-                                is ir.pnifox.core.model.UpdateDownloadState.Error -> {
-                                    Text(dl.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                                }
-                                else -> Unit
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            enabled = !isDownloading,
-                            onClick = { holder.downloadAndInstallUpdate(upd) },
-                        ) {
-                            Text(if (isDownloading) dtr("Downloading...", "در حال دانلود...") else dtr("Download & Install", "دانلود و نصب مستقیم"))
-                        }
-                    },
-                    dismissButton = {
-                        if (!isDownloading) {
-                            TextButton(onClick = { holder.dismissStartupUpdate(upd.latestTag) }) { Text(dtr("Later", "بعداً")) }
-                        }
-                    },
+            } else if (false) {
+                Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopCompactUpdateDock(
+    info: ir.pnifox.core.model.AppUpdateInfo?,
+    dlState: ir.pnifox.core.model.UpdateDownloadState,
+    onPrimaryClick: () -> Unit,
+    onInfoClick: () -> Unit,
+    onCancelOrDismiss: () -> Unit,
+) {
+    val bgBrush = when (dlState) {
+        is ir.pnifox.core.model.UpdateDownloadState.ReadyToInstall -> Brush.horizontalGradient(listOf(Color(0xFF15803D), Color(0xFF16A34A)))
+        is ir.pnifox.core.model.UpdateDownloadState.Error -> Brush.horizontalGradient(listOf(Color(0xFFB91C1C), Color(0xFFDC2626)))
+        else -> Brush.horizontalGradient(listOf(Color(0xFF1E7ED0), Color(0xFF229ED9)))
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgBrush)
+            .clickable(enabled = dlState !is ir.pnifox.core.model.UpdateDownloadState.Downloading) { onPrimaryClick() },
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (dlState is ir.pnifox.core.model.UpdateDownloadState.Downloading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(dlState.progress.coerceIn(0.02f, 1f))
+                        .background(Color.White.copy(alpha = 0.16f)),
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                when (dlState) {
+                    is ir.pnifox.core.model.UpdateDownloadState.Downloading -> {
+                        val pct = (dlState.progress * 100f).toInt().coerceIn(0, 100)
+                        val doneMb = String.format(java.util.Locale.US, "%.1f", dlState.downloadedBytes / 1048576.0)
+                        val totMb = if (dlState.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", dlState.totalBytes / 1048576.0) else "..."
+                        Box(
+                            modifier = Modifier.size(26.dp).clip(CircleShape).clickable { onCancelOrDismiss() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                progress = { dlState.progress.coerceIn(0.03f, 1f) },
+                                color = Color.White,
+                                trackColor = Color.White.copy(alpha = 0.28f),
+                                strokeWidth = 2.4.dp,
+                                strokeCap = StrokeCap.Round,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                        Text(
+                            text = dtr("Downloading... $pct% ($doneMb / $totMb MB)", "در حال دانلود... $pct٪ ($doneMb از $totMb MB)"),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.size(26.dp))
+                    }
+                    is ir.pnifox.core.model.UpdateDownloadState.ReadyToInstall -> {
+                        Icon(Icons.Rounded.SystemUpdate, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Text(
+                            text = dtr("Download complete • Click to install ${info?.latestTag.orEmpty()}", "دانلود کامل شد • کلیک برای نصب ${info?.latestTag.orEmpty()}"),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(17.dp).clickable { onCancelOrDismiss() })
+                    }
+                    is ir.pnifox.core.model.UpdateDownloadState.Error -> {
+                        Text(
+                            text = dtr("Update download error: ${dlState.message}", "خطا در دانلود آپدیت: ${dlState.message}"),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(17.dp).clickable { onCancelOrDismiss() })
+                    }
+                    ir.pnifox.core.model.UpdateDownloadState.Idle -> {
+                        Icon(Icons.Rounded.Info, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(17.dp).clickable { onInfoClick() })
+                        Text(
+                            text = dtr(
+                                "New update ${info?.latestTag.orEmpty()} available • Click to download & install",
+                                "نسخه جدید ${info?.latestTag.orEmpty()} منتشر شد • کلیک برای دانلود مستقیم",
+                            ),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(Icons.Rounded.Close, null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(17.dp).clickable { onCancelOrDismiss() })
+                    }
+                }
             }
         }
     }

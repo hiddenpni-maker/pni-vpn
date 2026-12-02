@@ -828,20 +828,47 @@ fun HomeRoute(
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
-                                    onClick = viewModel::testAndSortPsiphonCdnEdges,
-                                    enabled = !state.isFetchingEch && state.aetherSettings.psiphonCdnFrontingIps.isNotBlank(),
-                                    modifier = Modifier.weight(1f),
+                                    onClick = viewModel::deepScanAkamaiForModem,
+                                    enabled = !state.isFetchingEch,
+                                    modifier = Modifier.weight(1.25f),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text(tr("Test Edge IPs", "تست سرعت آی‌پی‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = if (state.isFetchingEch) tr("Scanning TLS...", "در حال اسکن TLS...") else tr("Deep Modem Scan", "اسکن عمیق مودم/نت ملی"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = onNavigateScanner,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Text(tr("Scan Akamai", "اسکنر Akamai"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                if (state.aetherSettings.psiphonCdnFrontingIps.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = viewModel::testAndSortPsiphonCdnEdges,
+                                        enabled = !state.isFetchingEch,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(tr("Verify TLS", "تست TLS من"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onNavigateScanner,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(tr("Full Scanner", "اسکنر کامل"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
+                            }
+                            if (state.aetherSettings.lastWorkingCdnIps.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = tr(
+                                        "Saved fast edge (${state.aetherSettings.lastWorkingCdnSet.ifBlank { "auto" }}): ${state.aetherSettings.lastWorkingCdnIps.substringBefore(',')}",
+                                        "کش سالم مودم (${state.aetherSettings.lastWorkingCdnSet.ifBlank { "auto" }}): ${state.aetherSettings.lastWorkingCdnIps.substringBefore(',')}",
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
                             }
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(

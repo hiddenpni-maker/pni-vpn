@@ -148,7 +148,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.0",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.1",
 )
 
 private data class RuntimeUiFlags(
@@ -208,6 +208,7 @@ class DesktopStateHolder {
     private val flags = MutableStateFlow(RuntimeUiFlags(lanIps = LanNetworkHelper.detectLocalIpv4Addresses()))
     private var scanJob: Job? = null
     private var speedTestJob: Job? = null
+    private var updateDownloadJob: Job? = null
 
     private val trafficFlow = combine(
         controller.rxSpeedBps,
@@ -624,12 +625,28 @@ class DesktopStateHolder {
     }
 
     fun clearAppliedCdnIps() {
-        store.updateAetherSettings { it.copy(psiphonCdnFrontingIps = "") }
+        store.updateAetherSettings {
+            it.copy(
+                psiphonCdnFrontingIps = "",
+                lastWorkingCdnIps = "",
+                lastWorkingCdnSni = "",
+                lastWorkingCdnSet = "",
+            )
+        }
         setBanner("Cleared applied Akamai / CDN IPs.")
     }
 
     fun clearAllAppliedIps() {
-        store.updateAetherSettings { it.copy(endpointIp = "", scanForEndpoint = true, psiphonCdnFrontingIps = "") }
+        store.updateAetherSettings {
+            it.copy(
+                endpointIp = "",
+                scanForEndpoint = true,
+                psiphonCdnFrontingIps = "",
+                lastWorkingCdnIps = "",
+                lastWorkingCdnSni = "",
+                lastWorkingCdnSet = "",
+            )
+        }
         setBanner("Cleared all applied IPs.")
     }
 
@@ -1453,29 +1470,79 @@ class DesktopStateHolder {
         val aether = store.stateFlow.value.aetherSettings
         val rawIps = aether.psiphonCdnFrontingIps
         if (rawIps.isBlank()) {
-            setBanner("Enter Akamai / CDN edge IPs or CIDRs first (or enable 'psiphon-akamai' CDN set).")
+            deepScanAkamaiForModem()
             return
         }
         scope.launch {
-            flags.value = flags.value.copy(isScanning = true, statusBanner = "Testing CDN edge IPs on TCP/TLS :443...")
-            val sni = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').firstOrNull { it.isNotBlank() }.orEmpty()
+            flags.value = flags.value.copy(isScanning = true, statusBanner = "Testing CDN edge IPs with real TLS + SNI...")
+            val snis = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').map { it.trim() }.filter { it.isNotBlank() }
+            val sniCandidates = ir.pnifox.core.vpn.CdnEdgeAutoResolver.buildSniCandidatesForSet(aether.psiphonCdnSets, snis)
             val expanded = ir.pnifox.core.vpn.JvmCdnScanner.expandCidrs(rawIps.split(',', ';', '\n', ' '), 60)
-            val results = ir.pnifox.core.vpn.JvmCdnScanner.scanIps(
+            val results = ir.pnifox.core.vpn.CdnEdgeAutoResolver.verifyEdgeListWithTls(
                 ips = expanded,
-                port = 443,
-                provider = "psiphon-cdn",
-                sni = sni,
-                attempts = 2,
-                timeoutMs = 2200,
-                concurrency = 20,
+                sniCandidates = sniCandidates,
+                timeoutMs = 1900,
             )
             flags.value = flags.value.copy(isScanning = false)
             if (results.isEmpty()) {
-                setBanner("None of ${expanded.size} CDN edge IPs responded on :443. Built-in psiphon-akamai set will be used.")
+                setBanner("None of ${expanded.size} CDN edge IPs passed TLS+SNI (Modem DPI?). Try Deep Modem Scan.")
             } else {
-                val sortedList = results.sortedBy { it.latencyMs }.map { it.ip }.distinct()
-                store.updateAetherSettings { it.copy(psiphonCdnFrontingIps = sortedList.joinToString(", ")) }
-                setBanner("${results.size}/${expanded.size} CDN IPs reachable (fastest: ${sortedList.first()} @ ${results.minOf { it.latencyMs }}ms) ✓")
+                val sortedList = results.map { it.ip }.distinct()
+                val winSni = results.firstOrNull { it.workingSni.isNotBlank() }?.workingSni.orEmpty()
+                store.updateAetherSettings { cur ->
+                    cur.copy(
+                        psiphonCdnFrontingIps = sortedList.joinToString(", "),
+                        psiphonCdnSniHostnames = if (snis.isEmpty() && winSni.isNotBlank()) winSni else cur.psiphonCdnSniHostnames,
+                    )
+                }
+                setBanner("${results.size}/${expanded.size} CDN IPs TLS-verified (fastest: ${sortedList.first()} @ ${results.first().tlsMs ?: results.first().tcpMs}ms) ✓")
+            }
+        }
+    }
+
+    fun deepScanAkamaiForModem() {
+        if (flags.value.isScanning) return
+        val aether = store.stateFlow.value.aetherSettings
+        scope.launch {
+            flags.value = flags.value.copy(
+                isScanning = true,
+                statusBanner = "Deep scanning 2,200+ Akamai CIDRs with real TLS+SNI (Modem mode)...",
+            )
+            val akamaiCidrs = withContext(Dispatchers.IO) {
+                runCatching {
+                    DesktopStateHolder::class.java.getResourceAsStream("/scanner/akamai_v4.txt")?.bufferedReader(Charsets.UTF_8)?.use { r ->
+                        r.lineSequence().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toList()
+                    } ?: emptyList()
+                }.getOrDefault(emptyList())
+            }
+            val snis = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').map { it.trim() }.filter { it.isNotBlank() }
+            val plans = ir.pnifox.core.vpn.CdnEdgeAutoResolver.resolveCascadePlans(
+                cdnSets = aether.psiphonCdnSets,
+                akamaiCidrs = akamaiCidrs,
+                preferredSnis = snis,
+                maxIpsPerBatch = 10,
+                onLog = { msg -> logs.append("Akamai-Scan", LogLevel.INFO, msg) },
+            )
+            flags.value = flags.value.copy(isScanning = false)
+            val best = plans.firstOrNull { it.ips.isNotEmpty() }
+            if (best == null) {
+                setBanner("No TLS-clean CDN edge found on this modem. Try All Sets (Auto) or DNS Tunnel.")
+            } else {
+                val ipsCsv = best.ips.joinToString(", ")
+                val sniCsv = best.sniHostnames.take(2).joinToString(", ")
+                store.updateAetherSettings { cur ->
+                    cur.copy(
+                        psiphonEnabled = true,
+                        psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN,
+                        psiphonCdnSets = best.cdnSet.ifBlank { cur.psiphonCdnSets },
+                        psiphonCdnFrontingIps = ipsCsv,
+                        psiphonCdnSniHostnames = if (snis.isEmpty()) sniCsv else cur.psiphonCdnSniHostnames,
+                        lastWorkingCdnSet = best.cdnSet,
+                        lastWorkingCdnIps = ipsCsv,
+                        lastWorkingCdnSni = best.sniHostnames.firstOrNull().orEmpty(),
+                    )
+                }
+                setBanner("Found ${best.ips.size} TLS-verified ${best.cdnSet} edge IPs (${best.ips.first()}) ✓")
             }
         }
     }
@@ -1532,6 +1599,12 @@ class DesktopStateHolder {
         )
     }
 
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        flags.value = flags.value.copy(updateDownloadState = UpdateDownloadState.Idle)
+    }
+
     fun downloadAndInstallUpdate(info: AppUpdateInfo) {
         if (flags.value.updateDownloadState is UpdateDownloadState.Downloading) return
         val exeUrl = info.windowsExeDownloadUrl
@@ -1546,7 +1619,8 @@ class DesktopStateHolder {
         val expectedBytes = if (isExe) info.windowsExeSizeBytes else info.windowsZipSizeBytes
         val connected = controller.tunnelState.value as? TunnelState.Connected
         val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
-        scope.launch {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = scope.launch {
             flags.value = flags.value.copy(
                 updateDownloadState = UpdateDownloadState.Downloading(0f, 0L, expectedBytes),
                 statusBanner = "در حال دانلود نسخه ${info.latestTag}...",

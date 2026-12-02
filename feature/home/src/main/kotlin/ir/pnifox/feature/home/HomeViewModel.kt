@@ -27,7 +27,9 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.network.WarpKeyClient
 import ir.pnifox.core.vpn.AetherArgBuilder
 import ir.pnifox.core.vpn.AetherIdentityFilesState
+import ir.pnifox.core.vpn.CdnEdgeAutoResolver
 import ir.pnifox.core.vpn.EchBootstrapResolver
+import ir.pnifox.core.vpn.JvmCdnScanner
 import ir.pnifox.core.vpn.LogEntry
 import ir.pnifox.core.vpn.LogLevel
 import ir.pnifox.core.vpn.LogRingBuffer
@@ -259,12 +261,28 @@ class HomeViewModel @Inject constructor(
     }
 
     fun clearAppliedCdnIps() {
-        updateAether { it.copy(psiphonCdnFrontingIps = "") }
+        updateAether {
+            it.copy(
+                psiphonCdnFrontingIps = "",
+                lastWorkingCdnIps = "",
+                lastWorkingCdnSni = "",
+                lastWorkingCdnSet = "",
+            )
+        }
         aetherRuntime.value = aetherRuntime.value.copy(keyActionMessage = "Cleared saved Akamai / CDN IPs.")
     }
 
     fun clearAllAppliedIps() {
-        updateAether { it.copy(endpointIp = "", scanForEndpoint = true, psiphonCdnFrontingIps = "") }
+        updateAether {
+            it.copy(
+                endpointIp = "",
+                scanForEndpoint = true,
+                psiphonCdnFrontingIps = "",
+                lastWorkingCdnIps = "",
+                lastWorkingCdnSni = "",
+                lastWorkingCdnSet = "",
+            )
+        }
         aetherRuntime.value = aetherRuntime.value.copy(keyActionMessage = "Cleared all applied IPs.")
     }
 
@@ -288,40 +306,97 @@ class HomeViewModel @Inject constructor(
             .map { it.trim() }
             .filter { it.isNotBlank() }
         if (tokens.isEmpty()) {
-            aetherRuntime.value = aetherRuntime.value.copy(keyActionMessage = "Enter Akamai/CDN IPs first or pick psiphon-akamai set.")
+            deepScanAkamaiForModem()
             return
         }
         viewModelScope.launch {
-            aetherRuntime.value = aetherRuntime.value.copy(isFetchingEch = true, keyActionMessage = "Testing ${tokens.size} CDN edge IP(s) on :443...")
-            val sni = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').firstOrNull { it.isNotBlank() }.orEmpty()
-            val expanded = tokens.flatMap { entry ->
-                if (!entry.contains('/')) listOf(entry)
-                else {
-                    val base = entry.substringBefore('/').split('.')
-                    if (base.size == 4) listOf("${base[0]}.${base[1]}.${base[2]}.1", "${base[0]}.${base[1]}.${base[2]}.10") else emptyList()
-                }
-            }.distinct().take(48)
-            val ranked = withContext(Dispatchers.IO) {
-                expanded.mapNotNull { ip ->
-                    val start = System.nanoTime()
-                    val ok = runCatching {
-                        java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress(ip, 443), 2200) }
-                        if (sni.isNotBlank()) true else true
-                    }.isSuccess
-                    if (ok) ip to ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L).toInt() else null
-                }.sortedBy { it.second }
-            }
+            aetherRuntime.value = aetherRuntime.value.copy(
+                isFetchingEch = true,
+                keyActionMessage = "تست واقعی TCP + TLS + SNI روی ${tokens.size} آی‌پی/رنج...",
+            )
+            val snis = aether.psiphonCdnSniHostnames
+                .split(',', ';', '\n', ' ')
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val sniCandidates = CdnEdgeAutoResolver.buildSniCandidatesForSet(aether.psiphonCdnSets, snis)
+            val expanded = JvmCdnScanner.expandCidrs(tokens, maxSamples = 48)
+            val ranked = CdnEdgeAutoResolver.verifyEdgeListWithTls(
+                ips = expanded,
+                sniCandidates = sniCandidates,
+                timeoutMs = 1900,
+            )
             if (ranked.isEmpty()) {
                 aetherRuntime.value = aetherRuntime.value.copy(
                     isFetchingEch = false,
-                    keyActionMessage = "No entered edge IPs answered :443. Built-in psiphon-akamai list will be tried.",
+                    keyActionMessage = "هیچ‌کدام TLS+SNI را پاس نکردند (احتمال فیلتر SNI مودم). دکمه «اسکن عمیق اکامای» را بزنید.",
                 )
             } else {
-                val sortedIps = ranked.map { it.first }.joinToString(", ")
-                preferencesRepo.updateAetherSettings { it.copy(psiphonCdnFrontingIps = sortedIps) }
+                val sortedIps = ranked.map { it.ip }.distinct().joinToString(", ")
+                val winSni = ranked.firstOrNull { it.workingSni.isNotBlank() }?.workingSni.orEmpty()
+                preferencesRepo.updateAetherSettings { cur ->
+                    cur.copy(
+                        psiphonCdnFrontingIps = sortedIps,
+                        psiphonCdnSniHostnames = if (snis.isEmpty() && winSni.isNotBlank()) winSni else cur.psiphonCdnSniHostnames,
+                    )
+                }
                 aetherRuntime.value = aetherRuntime.value.copy(
                     isFetchingEch = false,
-                    keyActionMessage = "${ranked.size}/${expanded.size} CDN IPs reachable (fastest: ${ranked.first().first} @ ${ranked.first().second}ms)",
+                    keyActionMessage = "${ranked.size}/${expanded.size} آی‌پی با TLS تایید شد (بهترین: ${ranked.first().ip} @ ${ranked.first().tlsMs ?: ranked.first().tcpMs}ms ✓)",
+                )
+            }
+        }
+    }
+
+    fun deepScanAkamaiForModem() {
+        if (aetherRuntime.value.isFetchingEch) return
+        val aether = uiState.value.aetherSettings
+        viewModelScope.launch {
+            aetherRuntime.value = aetherRuntime.value.copy(
+                isFetchingEch = true,
+                keyActionMessage = "در حال اسکن ۲۲۰۰+ رنج Akamai و تست TLS/SNI برای مودم و نت ملی...",
+            )
+            val akamaiCidrs = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.assets.open("scanner/akamai_v4.txt").bufferedReader(Charsets.UTF_8).use { r ->
+                        r.lineSequence().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toList()
+                    }
+                }.getOrDefault(emptyList())
+            }
+            val preferredSnis = aether.psiphonCdnSniHostnames
+                .split(',', ';', '\n', ' ')
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val plans = CdnEdgeAutoResolver.resolveCascadePlans(
+                cdnSets = aether.psiphonCdnSets,
+                akamaiCidrs = akamaiCidrs,
+                preferredSnis = preferredSnis,
+                maxIpsPerBatch = 10,
+                onLog = { msg -> logRingBuffer.append("Akamai-Scan", LogLevel.INFO, msg) },
+            )
+            val best = plans.firstOrNull { it.ips.isNotEmpty() }
+            if (best == null) {
+                aetherRuntime.value = aetherRuntime.value.copy(
+                    isFetchingEch = false,
+                    keyActionMessage = "آی‌پی سالمی با TLS روی این شبکه پیدا نشد؛ حالت Auto یا تانل DNS را امتحان کنید.",
+                )
+            } else {
+                val ipsCsv = best.ips.joinToString(", ")
+                val sniCsv = best.sniHostnames.take(2).joinToString(", ")
+                preferencesRepo.updateAetherSettings { cur ->
+                    cur.copy(
+                        psiphonEnabled = true,
+                        psiphonMode = PsiphonChainMode.STANDALONE_CDN,
+                        psiphonCdnSets = best.cdnSet.ifBlank { cur.psiphonCdnSets },
+                        psiphonCdnFrontingIps = ipsCsv,
+                        psiphonCdnSniHostnames = if (preferredSnis.isEmpty()) sniCsv else cur.psiphonCdnSniHostnames,
+                        lastWorkingCdnSet = best.cdnSet,
+                        lastWorkingCdnIps = ipsCsv,
+                        lastWorkingCdnSni = best.sniHostnames.firstOrNull().orEmpty(),
+                    )
+                }
+                aetherRuntime.value = aetherRuntime.value.copy(
+                    isFetchingEch = false,
+                    keyActionMessage = "یافت شد! ${best.ips.size} آی‌پی سالم (${best.cdnSet}) با TLS+SNI اعمال شد (${best.ips.first()}) ✓",
                 )
             }
         }

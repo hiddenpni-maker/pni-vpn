@@ -305,6 +305,18 @@ class PniVpnService : VpnService() {
                         discoveredExitLoc = exLoc
                         vpnStateHolder.updateConnectedExitInfo(exIp, exLoc)
                     },
+                    onCdnPlanSucceeded = { cdnSet, ips, sni ->
+                        serviceScope.launch {
+                            preferencesRepo.updateAetherSettings { cur ->
+                                cur.copy(
+                                    lastWorkingCdnSet = cdnSet,
+                                    lastWorkingCdnIps = ips,
+                                    lastWorkingCdnSni = sni,
+                                )
+                            }
+                            logs.append("CDN-Cache", LogLevel.INFO, "Saved verified working CDN batch ($cdnSet, sni=$sni)")
+                        }
+                    },
                     forceFreshScan = isAutoRetry,
                 )
                 ActiveSectionEngine.GAMING -> processManager.startGamingDaemon(

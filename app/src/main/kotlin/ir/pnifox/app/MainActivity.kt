@@ -7,111 +7,136 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import ir.pnifox.core.network.ConfigBackupCodec
-import ir.pnifox.core.ui.LocalPnifoxDarkMode
-import ir.pnifox.core.ui.PnifoxRadius
-import ir.pnifox.core.ui.PnifoxSpatialTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.sp
-import ir.pnifox.core.model.TunnelState
-import ir.pnifox.core.model.UpdateCheckState
-import ir.pnifox.core.model.UpdateDownloadState
-import ir.pnifox.core.vpn.AndroidInAppUpdater
-import ir.pnifox.core.vpn.VpnController
-import ir.pnifox.core.network.AppUpdateChecker
-import ir.pnifox.feature.mhr.MhrRoute
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import ir.pnifox.core.database.PnifoxDataRepository
 import ir.pnifox.core.database.PreferencesRepository
+import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.AppSettings
+import ir.pnifox.core.model.AppUpdateInfo
+import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.model.UpdateCheckState
+import ir.pnifox.core.model.UpdateDownloadState
+import ir.pnifox.core.network.AppUpdateChecker
+import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.network.ShareLinkParser
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Storage
-import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.ui.LocalPnifoxDarkMode
+import ir.pnifox.core.ui.PnifoxRadius
 import ir.pnifox.core.ui.PnifoxTheme
 import ir.pnifox.core.ui.R as UiR
 import ir.pnifox.core.ui.tr
+import ir.pnifox.core.vpn.AndroidInAppUpdater
+import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.feature.dns.DnsRoute
-import ir.pnifox.feature.home.GamingRoute
 import ir.pnifox.feature.home.FirefoxVpnRoute
+import ir.pnifox.feature.home.GamingRoute
 import ir.pnifox.feature.home.HomeRoute
+import ir.pnifox.feature.mhr.MhrRoute
 import ir.pnifox.feature.scanner.ScannerRoute
 import ir.pnifox.feature.servers.ServersRoute
 import ir.pnifox.feature.settings.SettingsRoute
 import ir.pnifox.feature.stats.StatsRoute
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 private enum class BottomTab(
     val route: String,
@@ -123,7 +148,7 @@ private enum class BottomTab(
     SERVERS("servers", "Servers", "سرورها", Icons.Rounded.Storage),
     DNS("dns", "DNS", "DNS", Icons.Rounded.Dns),
     SCANNER("scanner", "Scan", "اسکنر", Icons.Rounded.Radar),
-    STATS("stats", "Stats", "مصرف", Icons.Rounded.BarChart),
+    STATS("stats", "Stats", "آمار", Icons.Rounded.BarChart),
 }
 
 private enum class HubSubSection(
@@ -137,14 +162,14 @@ private enum class HubSubSection(
     FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
 }
 
-private const val ROUTE_SETTINGS = "settings"
-
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var preferencesRepo: PreferencesRepository
     @Inject lateinit var dataRepo: PnifoxDataRepository
     @Inject lateinit var vpnController: VpnController
+
+    private var updateDownloadJob: Job? = null
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -163,10 +188,12 @@ class MainActivity : ComponentActivity() {
             val showTelegramJoinDialog = loadedSettings != null &&
                 loadedSettings?.hasSelectedLanguage == true &&
                 loadedSettings?.hasPromptedTelegramJoin == false
-            var availableUpdate by remember { mutableStateOf<ir.pnifox.core.model.AppUpdateInfo?>(null) }
+            var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+            var dlState by remember { mutableStateOf<UpdateDownloadState>(UpdateDownloadState.Idle) }
+            var showChangelogDialog by remember { mutableStateOf(false) }
 
             val installedVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.0" }.getOrDefault("2.0.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.8.0" }.getOrDefault("2.8.0")
             }
 
             LaunchedEffect(loadedSettings?.autoCheckUpdates) {
@@ -183,6 +210,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val startInAppUpdate: (AppUpdateInfo) -> Unit = { upd ->
+                val ready = dlState as? UpdateDownloadState.ReadyToInstall
+                if (ready != null) {
+                    AndroidInAppUpdater.launchApkInstaller(this@MainActivity, File(ready.filePath))
+                } else if (dlState !is UpdateDownloadState.Downloading) {
+                    updateDownloadJob?.cancel()
+                    updateDownloadJob = lifecycleScope.launch {
+                        val activeSocks = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
+                        AndroidInAppUpdater.downloadAndInstall(
+                            context = this@MainActivity,
+                            info = upd,
+                            activeSocksPort = activeSocks,
+                            onState = { dlState = it },
+                        )
+                    }
+                }
+            }
+
             PnifoxTheme(
                 language = appSettings.language,
                 themeMode = appSettings.themeMode,
@@ -190,7 +235,27 @@ class MainActivity : ComponentActivity() {
             ) {
                 PnifoxRootScreen(
                     language = appSettings.language,
+                    availableUpdate = availableUpdate,
+                    dlState = dlState,
                     onOpenTelegram = { openTelegramAndMarkJoined(appSettings.telegramUrl) },
+                    onStartOrInstallUpdate = { upd -> startInAppUpdate(upd) },
+                    onOpenUpdateDetails = { showChangelogDialog = true },
+                    onCancelOrDismissUpdate = {
+                        if (dlState is UpdateDownloadState.Downloading) {
+                            updateDownloadJob?.cancel()
+                            updateDownloadJob = null
+                            dlState = UpdateDownloadState.Idle
+                        } else {
+                            val tag = availableUpdate?.latestTag
+                            availableUpdate = null
+                            dlState = UpdateDownloadState.Idle
+                            if (!tag.isNullOrBlank()) {
+                                lifecycleScope.launch {
+                                    preferencesRepo.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
+                                }
+                            }
+                        }
+                    },
                 )
 
                 if (showLanguageDialog) {
@@ -209,15 +274,15 @@ class MainActivity : ComponentActivity() {
                         onOpenAndComplete = { openTelegramAndMarkJoined(appSettings.telegramUrl) },
                         onDismissOnly = { markTelegramPromptSeen() },
                     )
-                } else if (availableUpdate != null) {
+                }
+
+                if (showChangelogDialog && availableUpdate != null) {
                     val upd = availableUpdate!!
-                    var dlState by remember(upd.latestTag) { mutableStateOf<UpdateDownloadState>(UpdateDownloadState.Idle) }
-                    val isDownloading = dlState is UpdateDownloadState.Downloading
                     AlertDialog(
-                        onDismissRequest = { if (!isDownloading) availableUpdate = null },
+                        onDismissRequest = { showChangelogDialog = false },
                         title = {
                             Text(
-                                text = tr("Update Available (${upd.latestTag})", "نسخه جدید منتشر شد (${upd.latestTag})"),
+                                text = tr("Update Available (${upd.latestTag})", "نسخه جدید (${upd.latestTag})"),
                                 fontWeight = FontWeight.Bold,
                             )
                         },
@@ -226,87 +291,23 @@ class MainActivity : ComponentActivity() {
                                 Text(
                                     text = tr(
                                         "Current: $installedVersion -> New: ${upd.versionName}",
-                                        "نسخه فعلی: $installedVersion  •  نسخه جدید: ${upd.versionName}",
+                                        "نسخه فعلی: $installedVersion • نسخه جدید: ${upd.versionName}",
                                     ),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (upd.changelog.isNotBlank()) {
-                                    Text(text = upd.changelog.take(360))
-                                }
-                                when (val st = dlState) {
-                                    is UpdateDownloadState.Downloading -> {
-                                        val pct = (st.progress * 100f).toInt()
-                                        val doneMb = String.format(java.util.Locale.US, "%.1f", st.downloadedBytes / 1048576.0)
-                                        val totMb = if (st.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", st.totalBytes / 1048576.0) else "..."
-                                        androidx.compose.material3.LinearProgressIndicator(
-                                            progress = { st.progress },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        Text(
-                                            text = tr("Downloading in-app: $pct% ($doneMb / $totMb MB)", "در حال دانلود درون‌برنامه‌ای: $pct% ($doneMb از $totMb مگابایت)"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    }
-                                    is UpdateDownloadState.ReadyToInstall -> {
-                                        Text(
-                                            text = tr("Download complete! Tap Install below.", "دانلود کامل شد! اگر صفحه نصب باز نشد دکمه «نصب» را بزنید."),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    is UpdateDownloadState.Error -> {
-                                        Text(
-                                            text = st.message,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                    UpdateDownloadState.Idle -> Unit
+                                    Text(text = upd.changelog.take(450), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         },
                         confirmButton = {
-                            val ready = dlState as? UpdateDownloadState.ReadyToInstall
-                            Button(
-                                enabled = !isDownloading,
-                                onClick = {
-                                    if (ready != null) {
-                                        AndroidInAppUpdater.launchApkInstaller(this@MainActivity, java.io.File(ready.filePath))
-                                    } else {
-                                        lifecycleScope.launch {
-                                            val activeSocks = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
-                                            AndroidInAppUpdater.downloadAndInstall(
-                                                context = this@MainActivity,
-                                                info = upd,
-                                                activeSocksPort = activeSocks,
-                                                onState = { dlState = it },
-                                            )
-                                        }
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    when {
-                                        isDownloading -> tr("Downloading...", "در حال دانلود...")
-                                        ready != null -> tr("Install Now", "نصب نسخه جدید")
-                                        else -> tr("Download & Install", "دانلود و نصب مستقیم")
-                                    },
-                                )
+                            Button(onClick = { showChangelogDialog = false; startInAppUpdate(upd) }) {
+                                Text(tr("Update Now", "دانلود و نصب"))
                             }
                         },
                         dismissButton = {
-                            if (!isDownloading) {
-                                TextButton(
-                                    onClick = {
-                                        val tag = upd.latestTag
-                                        availableUpdate = null
-                                        lifecycleScope.launch {
-                                            preferencesRepo.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
-                                        }
-                                    },
-                                ) {
-                                    Text(tr("Later", "بعداً"))
-                                }
+                            TextButton(onClick = { showChangelogDialog = false }) {
+                                Text(tr("Close", "بستن"))
                             }
                         },
                     )
@@ -365,25 +366,33 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PnifoxRootScreen(
     language: AppLanguage,
+    availableUpdate: AppUpdateInfo?,
+    dlState: UpdateDownloadState,
     onOpenTelegram: () -> Unit,
+    onStartOrInstallUpdate: (AppUpdateInfo) -> Unit,
+    onOpenUpdateDetails: () -> Unit,
+    onCancelOrDismissUpdate: () -> Unit,
 ) {
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = currentRoute != ROUTE_SETTINGS
+    val tabs = BottomTab.entries
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val uiScope = rememberCoroutineScope()
     var activeHubSection by remember { mutableStateOf(HubSubSection.UNBLOCK) }
+    var showSettings by remember { mutableStateOf(false) }
 
-    val navigateToTab: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
+    BackHandler(enabled = showSettings) {
+        showSettings = false
+    }
+
+    val navigateToTab: (BottomTab) -> Unit = { tab ->
+        showSettings = false
+        uiScope.launch {
+            pagerState.animateScrollToPage(
+                page = tab.ordinal,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+            )
         }
     }
 
@@ -391,170 +400,424 @@ private fun PnifoxRootScreen(
         when (sec) {
             ActiveSectionEngine.AETHER -> {
                 activeHubSection = HubSubSection.UNBLOCK
-                navigateToTab(BottomTab.HUB.route)
+                navigateToTab(BottomTab.HUB)
             }
             ActiveSectionEngine.GAMING -> {
                 activeHubSection = HubSubSection.GAMING
-                navigateToTab(BottomTab.HUB.route)
+                navigateToTab(BottomTab.HUB)
             }
             ActiveSectionEngine.MHR -> {
                 activeHubSection = HubSubSection.MHR
-                navigateToTab(BottomTab.HUB.route)
+                navigateToTab(BottomTab.HUB)
             }
             ActiveSectionEngine.FIREFOX_VPN -> {
                 activeHubSection = HubSubSection.FIREFOX_VPN
-                navigateToTab(BottomTab.HUB.route)
+                navigateToTab(BottomTab.HUB)
             }
-            ActiveSectionEngine.SERVER -> navigateToTab(BottomTab.SERVERS.route)
-            ActiveSectionEngine.DNS -> navigateToTab(BottomTab.DNS.route)
+            ActiveSectionEngine.SERVER -> navigateToTab(BottomTab.SERVERS)
+            ActiveSectionEngine.DNS -> navigateToTab(BottomTab.DNS)
         }
     }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding(),
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-            if (showBottomBar) {
-                val isDark = LocalPnifoxDarkMode.current
-                val dockColor = if (isDark) PnifoxSpatialTokens.GlassDock else MaterialTheme.colorScheme.surface
-                Surface(
-                    color = dockColor,
-                    tonalElevation = 0.dp,
-                ) {
-                    Column {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.25f else 0.14f),
+    val hasBottomUpdate = availableUpdate != null || dlState !is UpdateDownloadState.Idle
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                if (!showSettings) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        TelegramGlassBottomBar(
+                            tabs = tabs,
+                            pagerState = pagerState,
+                            language = language,
+                            onSelectTab = navigateToTab,
                         )
-                        NavigationBar(
-                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                            tonalElevation = 0.dp,
+                        AnimatedVisibility(
+                            visible = hasBottomUpdate,
+                            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+                            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180)),
                         ) {
-                            val hierarchy = backStackEntry?.destination?.hierarchy
-                            BottomTab.entries.forEach { tab ->
-                                val selected = hierarchy?.any { it.route == tab.route } == true
-                                val label = if (language == AppLanguage.PERSIAN) tab.labelFa else tab.labelEn
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateToTab(tab.route) },
-                                    icon = { Icon(tab.icon, contentDescription = label, modifier = Modifier.size(22.dp)) },
-                                    label = { Text(text = label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                )
-                            }
+                            TelegramCompactUpdateDock(
+                                info = availableUpdate,
+                                dlState = dlState,
+                                onPrimaryClick = { availableUpdate?.let(onStartOrInstallUpdate) },
+                                onInfoClick = onOpenUpdateDetails,
+                                onCancelOrDismiss = onCancelOrDismissUpdate,
+                            )
                         }
                     }
                 }
-            }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = BottomTab.HUB.route,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            composable(BottomTab.HUB.route) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Spatial frosted glass Hub section selector pills
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                        shape = RoundedCornerShape(PnifoxRadius.lg),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Row(
+            },
+        ) { innerPadding ->
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) { pageIndex ->
+                when (tabs[pageIndex]) {
+                    BottomTab.HUB -> Column(modifier = Modifier.fillMaxSize()) {
+                        // Telegram-style frosted capsule Hub section switcher
+                        val isDark = LocalPnifoxDarkMode.current
+                        Surface(
+                            color = if (isDark) Color(0xCC161F2C) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(PnifoxRadius.pill),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            HubSubSection.entries.forEach { sub ->
-                                val isSelected = activeHubSection == sub
-                                val lbl = if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn
-                                Surface(
-                                    onClick = { activeHubSection = sub },
-                                    shape = RoundedCornerShape(PnifoxRadius.md),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent,
-                                    border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)) else null,
-                                    modifier = Modifier.heightIn(min = 34.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                HubSubSection.entries.forEach { sub ->
+                                    val isSelected = activeHubSection == sub
+                                    val lbl = if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn
+                                    val scale by animateFloatAsState(
+                                        targetValue = if (isSelected) 1.03f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                                        label = "hub_chip_scale",
+                                    )
+                                    Surface(
+                                        onClick = { activeHubSection = sub },
+                                        shape = RoundedCornerShape(PnifoxRadius.pill),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
+                                        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
+                                        modifier = Modifier.heightIn(min = 34.dp).scale(scale),
                                     ) {
-                                        Icon(
-                                            sub.icon,
-                                            null,
-                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                        Text(
-                                            lbl,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(
+                                                sub.icon,
+                                                null,
+                                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                            Text(
+                                                lbl,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        when (activeHubSection) {
-                            HubSubSection.UNBLOCK -> HomeRoute(
-                                onNavigateServers = { navigateToTab(BottomTab.SERVERS.route) },
-                                onNavigateScanner = { navigateToTab(BottomTab.SCANNER.route) },
-                                onNavigateDns = { navigateToTab(BottomTab.DNS.route) },
-                                onNavigateSettings = { navController.navigate(ROUTE_SETTINGS) },
-                                onNavigateStats = { navigateToTab(BottomTab.STATS.route) },
-                                onNavigateSection = navigateBySection,
-                                onOpenTelegram = onOpenTelegram,
-                            )
-                            HubSubSection.GAMING -> GamingRoute(
-                                onNavigateSection = navigateBySection,
-                                onNavigateServers = { navigateToTab(BottomTab.SERVERS.route) },
-                                onNavigateSettings = { navController.navigate(ROUTE_SETTINGS) },
-                                onOpenTelegram = onOpenTelegram,
-                            )
-                            HubSubSection.MHR -> MhrRoute()
-                            HubSubSection.FIREFOX_VPN -> FirefoxVpnRoute()
+
+                        AnimatedContent(
+                            targetState = activeHubSection,
+                            transitionSpec = {
+                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { w -> dir * (w / 3) } +
+                                    fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { w -> -dir * (w / 3) } +
+                                        fadeOut(tween(150)))
+                            },
+                            label = "hub_subsection_slide",
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        ) { targetSub ->
+                            when (targetSub) {
+                                HubSubSection.UNBLOCK -> HomeRoute(
+                                    onNavigateServers = { navigateToTab(BottomTab.SERVERS) },
+                                    onNavigateScanner = { navigateToTab(BottomTab.SCANNER) },
+                                    onNavigateDns = { navigateToTab(BottomTab.DNS) },
+                                    onNavigateSettings = { showSettings = true },
+                                    onNavigateStats = { navigateToTab(BottomTab.STATS) },
+                                    onNavigateSection = navigateBySection,
+                                    onOpenTelegram = onOpenTelegram,
+                                )
+                                HubSubSection.GAMING -> GamingRoute(
+                                    onNavigateSection = navigateBySection,
+                                    onNavigateServers = { navigateToTab(BottomTab.SERVERS) },
+                                    onNavigateSettings = { showSettings = true },
+                                    onOpenTelegram = onOpenTelegram,
+                                )
+                                HubSubSection.MHR -> MhrRoute()
+                                HubSubSection.FIREFOX_VPN -> FirefoxVpnRoute()
+                            }
                         }
+                    }
+                    BottomTab.SERVERS -> ServersRoute(
+                        onNavigateScanner = { navigateToTab(BottomTab.SCANNER) },
+                        onNavigateDns = { navigateToTab(BottomTab.DNS) },
+                    )
+                    BottomTab.DNS -> DnsRoute(onNavigateScanner = { navigateToTab(BottomTab.SCANNER) })
+                    BottomTab.SCANNER -> ScannerRoute()
+                    BottomTab.STATS -> StatsRoute()
+                }
+            }
+        }
+
+        // Smooth Telegram-style slide-in Settings overlay
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(230, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(160)),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            ) {
+                SettingsRoute(onBack = { showSettings = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelegramGlassBottomBar(
+    tabs: List<BottomTab>,
+    pagerState: PagerState,
+    language: AppLanguage,
+    onSelectTab: (BottomTab) -> Unit,
+) {
+    val isDark = LocalPnifoxDarkMode.current
+    val glassBg = if (isDark) Color(0xEB131B27) else Color(0xF2FFFFFF)
+    val glassBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFFCBD5E1)
+    val primary = MaterialTheme.colorScheme.primary
+    val accentBlue = Color(0xFF38BDF8)
+
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = glassBg,
+        border = BorderStroke(1.dp, glassBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .height(62.dp)
+            .shadow(
+                elevation = 16.dp,
+                shape = RoundedCornerShape(32.dp),
+                ambientColor = Color.Black.copy(alpha = 0.45f),
+                spotColor = primary.copy(alpha = 0.25f),
+            ),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp),
+        ) {
+            val slotWidth = maxWidth / tabs.size.toFloat()
+            val continuousPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .coerceIn(0f, (tabs.size - 1).toFloat())
+
+            // Smooth gliding translucent capsule behind the active tab
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((slotWidth.toPx() * continuousPage).roundToInt(), 0) }
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = if (isDark) {
+                                listOf(primary.copy(alpha = 0.28f), accentBlue.copy(alpha = 0.14f))
+                            } else {
+                                listOf(primary.copy(alpha = 0.18f), accentBlue.copy(alpha = 0.10f))
+                            },
+                        ),
+                    ),
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                tabs.forEachIndexed { idx, tab ->
+                    val selected = pagerState.currentPage == idx
+                    val label = if (language == AppLanguage.PERSIAN) tab.labelFa else tab.labelEn
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1.0f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+                        label = "tab_icon_scale_$idx",
+                    )
+                    val contentColor = when {
+                        selected && isDark -> accentBlue
+                        selected -> primary
+                        isDark -> Color(0xFFB8C4D4)
+                        else -> Color(0xFF475569)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(28.dp))
+                            .clickable { onSelectTab(tab) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = label,
+                            tint = contentColor,
+                            modifier = Modifier.size(21.dp).scale(iconScale),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = contentColor,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-            composable(BottomTab.SERVERS.route) {
-                ServersRoute(
-                    onNavigateScanner = { navigateToTab(BottomTab.SCANNER.route) },
-                    onNavigateDns = { navigateToTab(BottomTab.DNS.route) },
-                )
-            }
-            composable(BottomTab.SCANNER.route) {
-                ScannerRoute()
-            }
-            composable(BottomTab.DNS.route) {
-                DnsRoute(onNavigateScanner = { navigateToTab(BottomTab.SCANNER.route) })
-            }
-            composable(BottomTab.STATS.route) {
-                StatsRoute()
-            }
-            composable(ROUTE_SETTINGS) {
-                SettingsRoute(onBack = { navController.popBackStack() })
+        }
+    }
+}
+
+@Composable
+private fun TelegramCompactUpdateDock(
+    info: AppUpdateInfo?,
+    dlState: UpdateDownloadState,
+    onPrimaryClick: () -> Unit,
+    onInfoClick: () -> Unit,
+    onCancelOrDismiss: () -> Unit,
+) {
+    val tgBlueStart = Color(0xFF1E7ED0)
+    val tgBlueEnd = Color(0xFF229ED9)
+    val bgBrush = when (dlState) {
+        is UpdateDownloadState.ReadyToInstall -> Brush.horizontalGradient(listOf(Color(0xFF15803D), Color(0xFF16A34A)))
+        is UpdateDownloadState.Error -> Brush.horizontalGradient(listOf(Color(0xFFB91C1C), Color(0xFFDC2626)))
+        else -> Brush.horizontalGradient(listOf(tgBlueStart, tgBlueEnd))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .background(bgBrush)
+            .clickable(enabled = dlState !is UpdateDownloadState.Downloading) { onPrimaryClick() },
+    ) {
+        if (dlState is UpdateDownloadState.Downloading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(dlState.progress.coerceIn(0.02f, 1f))
+                    .background(Color.White.copy(alpha = 0.16f)),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            when (dlState) {
+                is UpdateDownloadState.Downloading -> {
+                    val pct = (dlState.progress * 100f).toInt().coerceIn(0, 100)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { onCancelOrDismiss() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { dlState.progress.coerceIn(0.03f, 1f) },
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.28f),
+                            strokeWidth = 2.4.dp,
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(
+                        text = tr("Downloading... $pct%", "در حال دانلود... $pct٪"),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.size(28.dp))
+                }
+                is UpdateDownloadState.ReadyToInstall -> {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = tr("Download complete • Tap to install ${info?.latestTag.orEmpty()}", "دانلود کامل شد • لمس برای نصب ${info?.latestTag.orEmpty()}"),
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp).clickable { onCancelOrDismiss() },
+                    )
+                }
+                is UpdateDownloadState.Error -> {
+                    Text(
+                        text = tr("Update error — Tap to retry", "خطای آپدیت — لمس برای تلاش مجدد"),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp).clickable { onCancelOrDismiss() },
+                    )
+                }
+                UpdateDownloadState.Idle -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Changelog",
+                        tint = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.size(19.dp).clickable { onInfoClick() },
+                    )
+                    Text(
+                        text = tr(
+                            "New update ${info?.latestTag.orEmpty()} • Tap to download",
+                            "آپدیت جدید ${info?.latestTag.orEmpty()} منتشر شد • لمس برای دانلود",
+                        ),
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(18.dp).clickable { onCancelOrDismiss() },
+                    )
+                }
             }
         }
     }

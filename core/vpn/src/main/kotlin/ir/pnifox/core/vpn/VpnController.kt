@@ -287,6 +287,18 @@ class VpnController @Inject constructor(
                             discoveredExitLoc = exLoc
                             stateHolder.updateConnectedExitInfo(exIp, exLoc)
                         },
+                        onCdnPlanSucceeded = { cdnSet, ips, sni ->
+                            scope.launch {
+                                preferencesRepo.updateAetherSettings { cur ->
+                                    cur.copy(
+                                        lastWorkingCdnSet = cdnSet,
+                                        lastWorkingCdnIps = ips,
+                                        lastWorkingCdnSni = sni,
+                                    )
+                                }
+                                logs.append("CDN-Cache", LogLevel.INFO, "Saved verified working CDN batch ($cdnSet, sni=$sni)")
+                            }
+                        },
                     )
                     ActiveSectionEngine.GAMING -> processManager.startGamingDaemon(
                         gaming = gamingSettings,

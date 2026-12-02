@@ -611,18 +611,39 @@ fun AetherDesktopTab(
                                     icon = Icons.Rounded.Cloud,
                                 )
                                 OutlinedButton(
+                                    onClick = { holder.deepScanAkamaiForModem() },
+                                    enabled = !state.isScanning,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(
+                                        text = if (state.isScanning) dtr("Scanning TLS...", "اسکن TLS...") else dtr("Deep Modem Scan", "اسکن عمیق مودم / نت ملی"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                                OutlinedButton(
                                     onClick = { holder.testAndSortPsiphonCdnEdges() },
                                     enabled = !state.isScanning && aether.psiphonCdnFrontingIps.isNotBlank(),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text(if (state.isScanning) dtr("Testing...", "تست...") else dtr("Test Edge IPs", "تست IPها"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    Text(dtr("Verify TLS IPs", "تست TLS من"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { holder.selectTab(DesktopTab.SCANNER) },
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text(dtr("Open Scanner", "اسکنر Akamai"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    Text(dtr("Full Scanner", "اسکنر کامل"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
+                            }
+                            if (aether.lastWorkingCdnIps.isNotBlank()) {
+                                Text(
+                                    text = dtr(
+                                        "Saved fast edge (${aether.lastWorkingCdnSet.ifBlank { "auto" }}): ${aether.lastWorkingCdnIps.substringBefore(',')}",
+                                        "کش سالم مودم (${aether.lastWorkingCdnSet.ifBlank { "auto" }}): ${aether.lastWorkingCdnIps.substringBefore(',')}",
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(

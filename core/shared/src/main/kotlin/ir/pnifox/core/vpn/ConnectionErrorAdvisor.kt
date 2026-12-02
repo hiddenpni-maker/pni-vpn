@@ -64,12 +64,12 @@ object ConnectionErrorAdvisor {
 
             isAkamaiCdn || combined.contains("akamai") || combined.contains("cdn-front") -> {
                 ConnectionError.HandshakeTimeout(
-                    reasonEn = "Current Akamai CDN IP or SNI did not respond on this ISP. Scan fresh Akamai IPs in the Scanner or switch to WARP → Psiphon.",
-                    reasonFa = "آی‌پی یا SNI فعلی Akamai CDN روی شبکه شما پاسخ نداد. از بخش اسکنر آی‌پی سالم اکامای بگیرید یا به WARP → Psiphon سوییچ کنید.",
+                    reasonEn = "All Akamai / CDN cascade batches timed out on this modem or blackout route. Run 'Deep Modem Scan', switch CDN Set to 'All Sets (Auto)', or use Emergency DNS Tunnel (DoH/DNSTT).",
+                    reasonFa = "تلاش‌های پی‌درپی اکامای و CDN روی این مودم یا شبکه نت‌ملی متصل نشد. «اسکن عمیق مودم» را بزنید، پکیج را روی حالت خودکار (همه پکیج‌ها) بگذارید یا از تانل اضطراری DNS / DNSTT استفاده کنید.",
                     suggestions = listOf(
                         RecoveryAction.OPEN_CLOUDFLARE_SCANNER,
-                        RecoveryAction.SWITCH_WARP_PSIPHON,
                         RecoveryAction.TRY_DNS_TUNNEL,
+                        RecoveryAction.SWITCH_WARP_PSIPHON,
                         RecoveryAction.OPEN_LOGS,
                     ),
                 )

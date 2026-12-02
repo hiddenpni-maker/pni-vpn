@@ -72,6 +72,7 @@ class WindowsPrivilegeHelperTest {
         assertTrue(iss.contains("WizardImageFile=wizard-fox-large.bmp"))
         assertTrue(iss.contains("WizardSmallImageFile=wizard-fox-small.bmp"))
         assertTrue(iss.contains("LaunchNowButton.Caption := 'ورود / Launch'"))
+        assertTrue(iss.contains("shellexec"))
         assertTrue(File(root, "packaging/windows/wizard-fox-large.bmp").exists())
         assertTrue(File(root, "packaging/windows/wizard-fox-small.bmp").exists())
     }

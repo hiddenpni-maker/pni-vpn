@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
             var showChangelogDialog by remember { mutableStateOf(false) }
 
             val installedVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.8.4" }.getOrDefault("2.8.4")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.8.5" }.getOrDefault("2.8.5")
             }
 
             LaunchedEffect(loadedSettings?.autoCheckUpdates) {

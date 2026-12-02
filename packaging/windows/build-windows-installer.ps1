@@ -34,6 +34,13 @@ if (-not $mtExe) {
 $resolvedManifest = Join-Path $env:TEMP "pnifox-resolved-admin.manifest"
 if (Test-Path $resolvedManifest) { Remove-Item $resolvedManifest -Force }
 
+$writeFallbackManifest = {
+    $manifestTemplate = Get-Content (Join-Path $PSScriptRoot "pnifox-admin.manifest") -Raw
+    $asmVer = ($appVersion -replace '[^0-9.]', '') + ".0"
+    $manifestContent = [Regex]::Replace($manifestTemplate, 'version="\d+\.\d+\.\d+\.\d+"', "version=`"$asmVer`"", 1)
+    [System.IO.File]::WriteAllText($resolvedManifest, $manifestContent, [System.Text.UTF8Encoding]::new($false))
+}
+
 Write-Host "Extracting existing manifest from $appExe using $mtExe ..."
 & $mtExe -nologo -inputresource:"$appExe;#1" -out:"$resolvedManifest" 2>$null
 if ($LASTEXITCODE -eq 0 -and (Test-Path $resolvedManifest)) {
@@ -42,16 +49,10 @@ if ($LASTEXITCODE -eq 0 -and (Test-Path $resolvedManifest)) {
         $xmlText = [Regex]::Replace($xmlText, 'level\s*=\s*"[^"]+"', 'level="requireAdministrator"')
         [System.IO.File]::WriteAllText($resolvedManifest, $xmlText, [System.Text.UTF8Encoding]::new($false))
     } else {
-        $manifestTemplate = Get-Content (Join-Path $PSScriptRoot "pnifox-admin.manifest") -Raw
-        $asmVer = ($appVersion -replace '[^0-9.]', '') + ".0"
-        $manifestContent = $manifestTemplate -replace 'version="2\.8\.4\.0"', "version=`"$asmVer`""
-        [System.IO.File]::WriteAllText($resolvedManifest, $manifestContent, [System.Text.UTF8Encoding]::new($false))
+        & $writeFallbackManifest
     }
 } else {
-    $manifestTemplate = Get-Content (Join-Path $PSScriptRoot "pnifox-admin.manifest") -Raw
-    $asmVer = ($appVersion -replace '[^0-9.]', '') + ".0"
-    $manifestContent = $manifestTemplate -replace 'version="2\.8\.4\.0"', "version=`"$asmVer`""
-    [System.IO.File]::WriteAllText($resolvedManifest, $manifestContent, [System.Text.UTF8Encoding]::new($false))
+    & $writeFallbackManifest
 }
 
 & $mtExe -nologo -manifest "$resolvedManifest" -outputresource:"$appExe;#1"

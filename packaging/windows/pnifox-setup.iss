@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "2.8.4"
+  #define MyAppVersion "2.8.5"
 #endif
 #ifndef MySourceDir
   #define MySourceDir "..\..\desktop\build\compose\binaries\main-release\app\pnifox"
@@ -54,7 +54,7 @@ Name: "{group}\{cm:UninstallProgram,pnifox}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\pnifox"; Filename: "{app}\pnifox.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\pnifox.exe"; Description: "Launch pnifox / ورود مستقیم به برنامه"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\pnifox.exe"; Description: "Launch pnifox / ورود مستقیم به برنامه"; Flags: nowait postinstall shellexec skipifsilent unchecked
 
 [Code]
 const

@@ -260,9 +260,13 @@ jobs:
             echo "::error::Version mismatch against tag $GITHUB_REF_NAME (Android=$APP_VER Desktop=$DESK_VER)"
             exit 1
           fi
-          FA_VER=$(printf '%s' "$TAG_VER" | tr '0123456789' '۰۱۲۳۴۵۶۷۸۹')
+          FA_VER="$TAG_VER"
+          FA_DIGITS=(۰ ۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹)
+          for i in {0..9}; do
+            FA_VER="${FA_VER//$i/${FA_DIGITS[$i]}}"
+          done
           TOP_NOTES=$(head -n 8 .github/release-notes.md)
-          if ! printf '%s' "$TOP_NOTES" | grep -qE "$TAG_VER|$FA_VER"; then
+          if ! printf '%s' "$TOP_NOTES" | grep -qF "$TAG_VER" && ! printf '%s' "$TOP_NOTES" | grep -qF "$FA_VER"; then
             echo "::error::.github/release-notes.md top header does not match $TAG_VER / $FA_VER"
             exit 1
           fi

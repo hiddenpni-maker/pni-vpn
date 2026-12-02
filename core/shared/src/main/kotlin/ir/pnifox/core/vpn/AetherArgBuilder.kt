@@ -88,6 +88,39 @@ class AetherArgBuilder @Inject constructor() {
             appSettings.activePreset == OneTapPreset.WARP_TO_PSIPHON ||
             appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN
 
+    fun effectivePsiphonMode(appSettings: AppSettings, aether: AetherSettings): PsiphonChainMode =
+        if (appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN &&
+            !aether.psiphonMode.isStandalone && !aether.psiphonMode.isReverse &&
+            aether.psiphonMode != PsiphonChainMode.CDN_FRONTING
+        ) {
+            PsiphonChainMode.STANDALONE_CDN
+        } else {
+            aether.psiphonMode
+        }
+
+    fun isStandaloneCdnActive(appSettings: AppSettings, aether: AetherSettings): Boolean =
+        isPsiphonActive(appSettings, aether) && effectivePsiphonMode(appSettings, aether).isStandalone
+
+    /**
+     * Strips any Psiphon, Tor, or CDN-fronting state carried over from the Unblock tab
+     * so pure WARP Gaming / DNS Auto-Tunnel launches never mix into Psiphon/CDN.
+     */
+    fun isolatedWarpAetherSettings(
+        base: AetherSettings,
+        masqueTransport: MasqueTransport = base.masqueTransport,
+        quicV2Enabled: Boolean = base.quicV2Enabled,
+    ): AetherSettings = base.copy(
+        protocol = AetherProtocol.MASQUE,
+        masqueTransport = masqueTransport,
+        quicV2Enabled = quicV2Enabled,
+        psiphonEnabled = false,
+        psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+        psiphonCdnFrontingIps = "",
+        psiphonCdnSniHostnames = "",
+        psiphonCdnSets = "",
+        torEnabled = false,
+    )
+
     fun isTorActive(appSettings: AppSettings, aether: AetherSettings): Boolean =
         !isPsiphonActive(appSettings, aether) && (
             aether.torEnabled ||
@@ -120,14 +153,7 @@ class AetherArgBuilder @Inject constructor() {
         // When psiphonMode.isStandalone, Psiphon exposes localSocksPort directly without WARP outer hop.
         // When psiphonMode.isReverse, Psiphon listens on innerAetherBindPort and WARP dials through it to serve localSocksPort.
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
-        val effectivePsiphonMode = if (appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN &&
-            !aether.psiphonMode.isStandalone && !aether.psiphonMode.isReverse &&
-            aether.psiphonMode != PsiphonChainMode.CDN_FRONTING
-        ) {
-            PsiphonChainMode.STANDALONE_CDN
-        } else {
-            aether.psiphonMode
-        }
+        val effectivePsiphonMode = effectivePsiphonMode(appSettings, aether)
         val psiphonStandalone = usePsiphon && effectivePsiphonMode.isStandalone
         val psiphonReverse = usePsiphon && effectivePsiphonMode.isReverse
         if (usePsiphon) {

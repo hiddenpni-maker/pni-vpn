@@ -340,4 +340,51 @@ class AetherArgBuilderTest {
         )
         assertEquals("both", dualArgs[dualArgs.indexOf("--ip") + 1])
     }
+
+    @Test
+    fun `gaming and dns warp modes stay isolated from leftover psiphon standalone cdn state`() {
+        val dirtyUnblockAether = AetherSettings(
+            protocol = AetherProtocol.MASQUE,
+            psiphonEnabled = false,
+            psiphonMode = ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN,
+            psiphonCdnFrontingIps = "23.1.2.3,104.64.5.6",
+            psiphonCdnSniHostnames = "edge.example.com",
+            psiphonCdnSets = "psiphon-akamai",
+            torEnabled = true,
+        )
+        val cleanApp = AppSettings(
+            activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+            exitNode = ExitNode.DEFAULT,
+            localDns = "78.157.42.100",
+        )
+
+        // Regression guard: leftover STANDALONE_CDN in DataStore must never trigger standalone Psiphon CDN when psiphonEnabled=false
+        assertTrue(!builder.isStandaloneCdnActive(cleanApp, dirtyUnblockAether))
+
+        val isolated = builder.isolatedWarpAetherSettings(
+            base = dirtyUnblockAether,
+            masqueTransport = MasqueTransport.HTTP3,
+            quicV2Enabled = true,
+        )
+        assertEquals(ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON, isolated.psiphonMode)
+        assertTrue(!isolated.psiphonEnabled)
+        assertTrue(!isolated.torEnabled)
+        assertEquals("", isolated.psiphonCdnFrontingIps)
+        assertEquals("", isolated.psiphonCdnSniHostnames)
+        assertEquals("", isolated.psiphonCdnSets)
+
+        val gamingArgs = builder.buildRunArgs(
+            appSettings = cleanApp,
+            aether = isolated,
+            nativeDir = "/data/app/lib/arm64",
+            workDir = File("/data/local/aether"),
+        )
+        assertTrue(gamingArgs.contains("--masque"))
+        assertTrue(gamingArgs.contains("--h3"))
+        assertTrue(!gamingArgs.contains("--psiphon-only"))
+        assertTrue(!gamingArgs.contains("--psiphon-mode"))
+        assertTrue(!gamingArgs.contains("--psiphon"))
+        assertTrue(!gamingArgs.contains("--psiphon-cdn-sets"))
+        assertTrue(!gamingArgs.contains("--tor"))
+    }
 }

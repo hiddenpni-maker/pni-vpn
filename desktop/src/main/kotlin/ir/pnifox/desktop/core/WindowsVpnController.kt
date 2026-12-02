@@ -359,16 +359,18 @@ class WindowsVpnController(
                             }
                             GamingMode.AETHER_UDP_QUIC -> {
                                 activeEndpointLabel = "Gaming QUIC v2 • WARP"
-                                val tuned = aether.copy(
-                                    protocol = AetherProtocol.MASQUE,
+                                val gamingDnsIp = gaming.selectedDnsIp.substringBefore(':').trim()
+                                    .takeIf { it.count { c -> c == '.' } == 3 }
+                                    ?: app.localDns.ifBlank { "1.1.1.1" }
+                                val tuned = argBuilder.isolatedWarpAetherSettings(
+                                    base = aether,
                                     masqueTransport = if (gaming.preferQuicV2H3) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
                                     quicV2Enabled = gaming.preferQuicV2H3,
-                                    psiphonEnabled = false,
-                                    torEnabled = false,
                                 )
                                 val tunedApp = app.copy(
                                     activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
                                     exitNode = ExitNode.DEFAULT,
+                                    localDns = gamingDnsIp,
                                     mtu = gaming.udpMtu,
                                     bypassIranEnabled = gaming.bypassIranGameTraffic,
                                 )
@@ -612,9 +614,7 @@ class WindowsVpnController(
         val innerApp = app.copy(allowLan = false)
 
         val usesPsiphon = argBuilder.isPsiphonActive(innerApp, innerAether)
-        val psiphonStandalone = usesPsiphon && (
-            innerAether.psiphonMode.isStandalone || innerApp.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN
-        )
+        val psiphonStandalone = argBuilder.isStandaloneCdnActive(innerApp, innerAether)
         val usesTor = argBuilder.isTorActive(innerApp, innerAether)
 
         val routesFile = argBuilder.writeRoutesFileIfNeeded(innerApp, dir)
@@ -1097,8 +1097,16 @@ class WindowsVpnController(
         return when (dns.engineType) {
             DnsEngineType.AUTO_TUNNEL -> {
                 val dnsIp = argBuilder.extractAetherDnsServer(dns)
-                val tunedAether = aether.copy(masqueTransport = MasqueTransport.HTTP2)
-                val tunedApp = innerApp.copy(localDns = dnsIp, activePreset = OneTapPreset.WARP_FAST_MASQUE_H2)
+                val tunedAether = argBuilder.isolatedWarpAetherSettings(
+                    base = aether,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    quicV2Enabled = false,
+                )
+                val tunedApp = innerApp.copy(
+                    localDns = dnsIp,
+                    activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+                    exitNode = ExitNode.DEFAULT,
+                )
                 startAether(tunedApp, tunedAether, coreSocksPort, onStage = { _, _ -> }, onDiscovered = { _, _ -> }, onLastLine = onLastLine)
             }
             DnsEngineType.DNS_CHANGER -> {

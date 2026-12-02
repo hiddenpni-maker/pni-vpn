@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,11 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.GamingGuideCatalog
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.PnifoxScenarioCatalog
@@ -117,7 +121,7 @@ fun GamingDesktopTab(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -156,6 +160,83 @@ fun GamingDesktopTab(
                                 shape = RoundedCornerShape(8.dp),
                             ) {
                                 Text(dtr("Enable TUN Mode", "روشن کردن TUN Mode"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1b. Step-by-Step Gaming User Guide
+        item {
+            var showStepGuide by remember { mutableStateOf(true) }
+            DesktopCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showStepGuide = !showStepGuide },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dtr("How to Connect & Tune Gaming (4 Steps)", "راهنمای قدم‌به‌قدم گیمینگ (از کجا شروع کنم؟)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = dtr("1. Scan DNS -> 2. Pick Method -> 3. Connect & Verify", "۱. اسکن DNS -> ۲. انتخاب روش -> ۳. اتصال و تست پینگ"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(onClick = { showStepGuide = !showStepGuide }) {
+                        Text(if (showStepGuide) dtr("Hide", "بستن") else dtr("Show Steps", "نمایش مراحل"))
+                    }
+                }
+                if (showStepGuide) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GamingGuideCatalog.steps.forEach { step ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    ) {
+                                        Text(
+                                            text = step.stepNumber.toString(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = if (isFa) step.titleFa else step.titleEn,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = if (isFa) step.bodyFa else step.bodyEn,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -418,20 +499,48 @@ fun GamingDesktopTab(
                                 r.unlockedAuth || !r.resolver.dohUrl.isNullOrBlank() -> Color(0xFF10B981)
                                 else -> Color(0xFFF59E0B)
                             }
+                            val latencyPill = when {
+                                r.hijacked -> dtr("Hijacked", "جعل DNS")
+                                r.latencyMs != null -> "${r.latencyMs}ms"
+                                else -> dtr("Timeout", "قطع")
+                            }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip}) • ${r.transportLabel}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip}) • ${r.transportLabel}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         Text(
                                             text = if (isFa) r.statusNoteFa else r.statusNoteEn,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = statusColor,
-                                            maxLines = 1,
+                                            maxLines = 3,
                                             overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = statusColor.copy(alpha = 0.14f),
+                                    ) {
+                                        Text(
+                                            text = latencyPill,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            fontWeight = FontWeight.Bold,
+                                            color = statusColor,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                         )
                                     }
                                     if (!r.hijacked && r.latencyMs != null && r.resolver.dohUrl.isNullOrBlank()) {
@@ -441,6 +550,7 @@ fun GamingDesktopTab(
                                                 holder.setBanner(if (isFa) "DNS ${r.resolver.ip} اعمال شد." else "Applied ${r.resolver.ip} to Gaming DNS.")
                                             },
                                             shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                         ) {
                                             Text(dtr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
@@ -680,16 +790,17 @@ private fun DesktopGamePingRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(g.game.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(g.game.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     text = "${g.game.genre} • ${g.routeLabel} • ${g.methodLabel}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val note = if (isFa) g.statusNoteFa else g.statusNoteEn
@@ -698,18 +809,18 @@ private fun DesktopGamePingRow(
                         text = note,
                         style = MaterialTheme.typography.labelSmall,
                         color = metricColor,
-                        maxLines = 1,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
             Text(
                 text = rightText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                 fontWeight = FontWeight.Bold,
                 color = metricColor,
-                maxLines = 1,
+                textAlign = TextAlign.End,
+                maxLines = 2,
             )
         }
     }

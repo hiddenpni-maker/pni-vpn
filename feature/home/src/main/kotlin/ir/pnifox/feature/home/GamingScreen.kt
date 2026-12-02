@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -55,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.ConnectionMode
+import ir.pnifox.core.model.GamingGuideCatalog
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.TunnelState
@@ -189,7 +193,7 @@ fun GamingRoute(
                                 text = if (isFa) state.gaming.mode.titleFa else state.gaming.mode.titleEn,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (state.gaming.mode == GamingMode.CUSTOM_SERVER) {
@@ -198,7 +202,7 @@ fun GamingRoute(
                                         ?: tr("Pick a server in Servers tab", "یک سرور در تب سرورها انتخاب کنید"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -242,6 +246,82 @@ fun GamingRoute(
                     onExpandAll = { showLogsSheet = true },
                     cardPadding = metrics.cardPadding,
                 )
+            }
+
+            // Step-by-Step Gaming User Guide
+            item {
+                var showStepGuide by remember { mutableStateOf(true) }
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showStepGuide = !showStepGuide },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("How to Connect & Tune Gaming (4 Steps)", "راهنمای قدم‌به‌قدم گیمینگ (از کجا شروع کنم؟)"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = tr("1. Scan DNS -> 2. Pick Method -> 3. Connect & Verify", "۱. اسکن DNS -> ۲. انتخاب روش -> ۳. اتصال و تست پینگ"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(onClick = { showStepGuide = !showStepGuide }) {
+                            Text(if (showStepGuide) tr("Hide", "بستن") else tr("Show Steps", "نمایش مراحل"))
+                        }
+                    }
+                    if (showStepGuide) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GamingGuideCatalog.steps.forEach { step ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                        ) {
+                                            Text(
+                                                text = step.stepNumber.toString(),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = if (isFa) step.titleFa else step.titleEn,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = if (isFa) step.bodyFa else step.bodyEn,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Compact Gaming Method & DNS Selectors
@@ -396,7 +476,8 @@ fun GamingRoute(
                         ) {
                             Text(
                                 text = if (state.isRunningDnsSpy) tr("Scanning...", "در حال اسکن...") else tr("DNS Spy", "اسکن DNS Spy"),
-                                maxLines = 1,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -413,7 +494,8 @@ fun GamingRoute(
                             }
                             Text(
                                 text = if (state.isAutoOptimizingDns) tr("Picking...", "در حال انتخاب...") else tr("Auto Best DNS", "بهترین DNS خودکار"),
-                                maxLines = 1,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -433,7 +515,8 @@ fun GamingRoute(
                         ) {
                             Text(
                                 text = if (state.isProbingGames) tr("Testing...", "در حال تست...") else tr("Test Games & Regions", "تست بازی‌ها و سرورها"),
-                                maxLines = 1,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -446,7 +529,8 @@ fun GamingRoute(
                         ) {
                             Text(
                                 text = if (state.isVerifyingActiveDns) tr("Checking...", "در حال بررسی...") else tr("Verify Active DNS", "تست DNS فعلی"),
-                                maxLines = 1,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -499,11 +583,15 @@ fun GamingRoute(
                                     Text(routeLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 rep.items.forEach { itx ->
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Text(
                                             text = "${itx.serviceName} (${itx.resolvedIp.ifBlank { "—" }})",
                                             style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -515,6 +603,8 @@ fun GamingRoute(
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            textAlign = TextAlign.End,
                                             color = when {
                                                 itx.isHijacked -> MaterialTheme.colorScheme.error
                                                 itx.isReachable -> Color(0xFF10B981)
@@ -541,7 +631,8 @@ fun GamingRoute(
                     ) {
                         Text(
                             text = tr("Ignore Battery Restrictions (Android Booster)", "نادیده گرفتن محدودیت باتری (پایداری حین بازی)"),
-                            maxLines = 1,
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                         )
@@ -555,34 +646,62 @@ fun GamingRoute(
                                     r.unlockedAuth || !r.resolver.dohUrl.isNullOrBlank() -> Color(0xFF10B981)
                                     else -> Color(0xFFF59E0B)
                                 }
+                                val latencyPill = when {
+                                    r.hijacked -> tr("Hijacked", "جعل DNS")
+                                    r.latencyMs != null -> "${r.latencyMs}ms"
+                                    else -> tr("Timeout", "قطع")
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
                                                 text = "${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip}) • ${r.transportLabel}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = if (isFa) r.statusNoteFa else r.statusNoteEn,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = statusColor,
-                                                maxLines = 1,
+                                                maxLines = 3,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        if (!r.hijacked && r.latencyMs != null && r.resolver.dohUrl.isNullOrBlank()) {
-                                            OutlinedButton(
-                                                onClick = { viewModel.updateGaming { it.copy(selectedDnsIp = r.resolver.ip) } },
-                                                shape = RoundedCornerShape(8.dp),
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = statusColor.copy(alpha = 0.14f),
                                             ) {
-                                                Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                Text(
+                                                    text = latencyPill,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = statusColor,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                            if (!r.hijacked && r.latencyMs != null && r.resolver.dohUrl.isNullOrBlank()) {
+                                                OutlinedButton(
+                                                    onClick = { viewModel.updateGaming { it.copy(selectedDnsIp = r.resolver.ip) } },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                ) {
+                                                    Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                }
                                             }
                                         }
                                     }
@@ -696,16 +815,23 @@ private fun GamePingResultCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(res.game.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = res.game.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = "${res.game.genre} • ${res.routeLabel} • ${res.methodLabel}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val note = if (isFa) res.statusNoteFa else res.statusNoteEn
@@ -714,18 +840,18 @@ private fun GamePingResultCard(
                         text = note,
                         style = MaterialTheme.typography.labelSmall,
                         color = metricColor,
-                        maxLines = 1,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Spacer(Modifier.width(6.dp))
             Text(
                 text = rightText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                 fontWeight = FontWeight.Bold,
                 color = metricColor,
-                maxLines = 1,
+                textAlign = TextAlign.End,
+                maxLines = 2,
             )
         }
     }

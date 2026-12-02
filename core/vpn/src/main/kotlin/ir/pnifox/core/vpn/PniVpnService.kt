@@ -382,13 +382,21 @@ class PniVpnService : VpnService() {
                     section == ActiveSectionEngine.MHR ||
                     section == ActiveSectionEngine.FIREFOX_VPN
                 )
+            val gamingDnsIpv4 = gamingSettings.selectedDnsIp.substringBefore(':').trim()
+                .takeIf { it.count { c -> c == '.' } == 3 }
             val tunDns = when {
                 isDnsChangerOnly -> "10.233.233.2"
                 useMapDns -> "10.233.233.2"
+                section == ActiveSectionEngine.GAMING && gamingDnsIpv4 != null -> gamingDnsIpv4
                 else -> appSettings.localDns.ifBlank { "1.1.1.1" }
             }
+            val effectiveMtu = if (section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC) {
+                gamingSettings.udpMtu
+            } else {
+                appSettings.mtu
+            }
             val pfd = buildTunInterface(
-                mtu = appSettings.mtu,
+                mtu = effectiveMtu,
                 dnsServer = tunDns,
                 ipv6Enabled = appSettings.ipv6Enabled,
                 perAppEnabled = appSettings.perAppProxyEnabled,

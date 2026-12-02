@@ -196,3 +196,44 @@ data class GamingSettings(
     val enableDnsSpyOptimizer: Boolean = true,
     val usePrivateDnsNoReg: Boolean = true,
 )
+
+data class GamingSetupStep(
+    val stepNumber: Int,
+    val titleEn: String,
+    val titleFa: String,
+    val bodyEn: String,
+    val bodyFa: String,
+)
+
+object GamingGuideCatalog {
+    val steps: List<GamingSetupStep> = listOf(
+        GamingSetupStep(
+            stepNumber = 1,
+            titleEn = "1. Scan & Understand Your DNS",
+            titleFa = "۱. اسکن و فهمیدن وضعیت DNS",
+            bodyEn = "Run 'DNS Spy' or 'Auto Best DNS' first. Green ('Sanction Unlock ✓' such as Electro, Radar, Shecan, Begzar) unblocks sanctioned game logins. Amber ('Healthy Global DNS' like 1.1.1.1 / 8.8.8.8) gives raw ping only and does NOT bypass game sanctions.",
+            bodyFa = "ابتدا روی «اسکن DNS Spy» یا «بهترین DNS خودکار» بزنید. سبز (بازگشایی تحریم ✓ مثل Electro، Radar، Shecan، Begzar) آی‌پی تحریمی لاگین و سرور بازی را باز می‌کند. زرد (DNS سالم جهانی مثل 1.1.1.1 و 8.8.8.8) فقط پینگ خام را نشان می‌دهد و تحریم را دور نمی‌زند (مثل خطای Battle.net روی 1.1.1.1).",
+        ),
+        GamingSetupStep(
+            stepNumber = 2,
+            titleEn = "2. Pick the Right Gaming Method",
+            titleFa = "۲. انتخاب روش اتصال درست",
+            bodyEn = "In 'Method': choose 'Anti-Sanction DNS' for zero-overhead sanction unlock, 'Local DPI Desync' if your ISP drops TLS connections, or 'AETHER Gaming UDP' (WARP) / 'Low-Ping Gaming Server' (WireGuard/Hysteria2) when UDP matchmaking or voice chat is filtered.",
+            bodyFa = "در «روش اتصال گیم»: اگر فقط لاگین یا استور تحریم است «DNS ضدتحریم» را بگذارید (۰ میلی‌ثانیه اضافه پینگ). اگر اپراتور بسته‌های TLS را قطع می‌کند «دورزدن محلی DPI» را بزنید. اگر کل ترافیک UDP/مچ/ویس‌چت فیلتر است «تونل گیمینگ WARP» (یا سرور شخصی از تب سرورها) را انتخاب کنید.",
+        ),
+        GamingSetupStep(
+            stepNumber = 3,
+            titleEn = "3. Connect Above & Test Real Ping",
+            titleFa = "۳. اتصال بالا و تست واقعی بازی‌ها",
+            bodyEn = "Tap the red Connect button at the top until status turns green. Then tap 'Test Games & Regions' and 'Verify Active DNS' to measure real 1x RTT, jitter (±ms), and packet loss through your active route.",
+            bodyFa = "دکمه قرمز اتصال در بالای صفحه را بزنید تا وضعیت سبز شود. سپس «تست بازی‌ها و سرورها» و «تست DNS فعلی» را بزنید تا پینگ واقعی ۱x، جیتر (±ms) و Packet Loss دقیقاً از داخل تونل یا DNS فعال سنجیده شود.",
+        ),
+        GamingSetupStep(
+            stepNumber = 4,
+            titleEn = "4. Custom IP Ping & Console Share",
+            titleFa = "۴. تنظیم دلخواه، پینگ اختصاصی و کنسول",
+            bodyEn = "Keep 'Bypass Iranian Game Servers' enabled for domestic games. You can probe any custom game server IP:port below, or expand the 'PS5 / Xbox' guide at the bottom to share VPN/DNS to consoles.",
+            bodyFa = "تیک «عبور مستقیم سرورهای گیم داخلی» را برای بازی‌های داخلی روشن بگذارید. برای سرور خاص می‌توانید IP:پورت را در کادر پایین پینگ بگیرید، یا از کارت آموزش «PS5 و Xbox» پایین تنظیمات را روی کنسول اعمال کنید.",
+        ),
+    )
+}

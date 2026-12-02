@@ -224,11 +224,10 @@ class NativeProcessManager @Inject constructor(
                 activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
                 exitNode = ExitNode.DEFAULT,
             )
-            val effectiveAether = aetherSettings.copy(
-                protocol = AetherProtocol.MASQUE,
+            val effectiveAether = argBuilder.isolatedWarpAetherSettings(
+                base = aetherSettings,
                 masqueTransport = MasqueTransport.HTTP2,
-                psiphonEnabled = false,
-                torEnabled = false,
+                quicV2Enabled = false,
             )
             startAetherDaemon(effectiveApp, effectiveAether, onStageUpdate, onEndpointDiscovered)
         }
@@ -291,18 +290,20 @@ class NativeProcessManager @Inject constructor(
                 onStageUpdate("Preparing WARP gaming identity...", "در حال آماده‌سازی هویت گیمینگ WARP...")
                 ensureMasqueIdentityIfMissing(aetherSettings)
             }
+            val gamingDnsIp = gaming.selectedDnsIp.substringBefore(':').trim()
+                .takeIf { it.count { c -> c == '.' } == 3 }
+                ?: appSettings.localDns.ifBlank { "1.1.1.1" }
             val gamingApp = appSettings.copy(
                 mtu = gaming.udpMtu,
+                localDns = gamingDnsIp,
                 bypassIranEnabled = gaming.bypassIranGameTraffic,
                 activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
                 exitNode = ExitNode.DEFAULT,
             )
-            val gamingAether = aetherSettings.copy(
-                protocol = AetherProtocol.MASQUE,
+            val gamingAether = argBuilder.isolatedWarpAetherSettings(
+                base = aetherSettings,
                 masqueTransport = if (gaming.preferQuicV2H3) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
                 quicV2Enabled = gaming.preferQuicV2H3,
-                psiphonEnabled = false,
-                torEnabled = false,
             )
             startAetherDaemon(gamingApp, gamingAether, onStageUpdate, onEndpointDiscovered)
         }
@@ -351,7 +352,7 @@ class NativeProcessManager @Inject constructor(
                 "Rules active (BypassIran=${appSettings.bypassIranEnabled}, Private=${appSettings.bypassPrivateLanEnabled}, AdBlock=${appSettings.blockAdsEnabled})",
             )
         }
-        val isStandaloneCdn = appSettings.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN || aether.psiphonMode.isStandalone
+        val isStandaloneCdn = argBuilder.isStandaloneCdnActive(appSettings, aether)
         val psiphonCacheDir = File(aetherWorkDir, "psiphon-cache").apply { mkdirs() }
         if (isStandaloneCdn) {
             return@withContext launchStandaloneCdnCascade(

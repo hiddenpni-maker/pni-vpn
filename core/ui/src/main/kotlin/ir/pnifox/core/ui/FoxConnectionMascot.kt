@@ -217,7 +217,7 @@ fun FoxConnectionMascot(
                     style = MaterialTheme.typography.titleMedium,
                     color = accent,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -231,7 +231,7 @@ fun FoxConnectionMascot(
                             fontFeatureSettings = "tnum",
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -239,7 +239,7 @@ fun FoxConnectionMascot(
 
             Spacer(Modifier.width(8.dp))
 
-            Canvas(modifier = Modifier.size(width = 84.dp, height = 62.dp)) {
+            Canvas(modifier = Modifier.size(width = 76.dp, height = 58.dp)) {
                 when (effectiveState) {
                     is TunnelState.Connecting -> drawRunningOrangeFox(runPhase)
                     is TunnelState.Connected -> drawHappyOrangeFox(breathePulse, sparkleSpin)
@@ -287,7 +287,7 @@ fun FoxConnectionMascot(
                                         Text(
                                             text = if (isFa) action.labelFa else action.labelEn,
                                             style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }

@@ -218,7 +218,7 @@ private fun TelemetryMetricTile(
             text = sub,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -293,14 +293,14 @@ fun LiveActivityLogPanel(
                     text = tr("Live Core & Connection Monitor", "نمایش زنده مراحل اتصال و لاگ"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stageLine,
                     style = MaterialTheme.typography.labelSmall,
                     color = dotColor,
-                    maxLines = 1,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

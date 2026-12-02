@@ -86,6 +86,7 @@ class PniVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + serviceExceptionHandler)
     private var tunInterface: ParcelFileDescriptor? = null
     private var tProxyService: TProxyService? = null
+    private var tcpOnlySanitizer: TcpOnlySocks5Sanitizer? = null
     private var connectJob: Job? = null
     private var statsJob: Job? = null
     private var reconnectJob: Job? = null
@@ -242,6 +243,8 @@ class PniVpnService : VpnService() {
                 statsJob?.cancel()
                 runCatching { tProxyService?.stop() }
                 tProxyService = null
+                runCatching { tcpOnlySanitizer?.stop() }
+                tcpOnlySanitizer = null
                 runCatching { processManager.stopAll() }
                 runCatching { tunInterface?.close() }
                 tunInterface = null
@@ -360,7 +363,7 @@ class PniVpnService : VpnService() {
             // 2. Establish Android TUN and route through libhev-socks5-tunnel.so -> 127.0.0.1:10820
             val isDnsChangerOnly = (section == ActiveSectionEngine.DNS && dnsSettings.engineType == DnsEngineType.DNS_CHANGER) ||
                 (section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION)
-            val isTcpOnlyCore = section == ActiveSectionEngine.AETHER && (
+            val isTcpOnlyCore = (section == ActiveSectionEngine.AETHER && (
                 aetherSettings.psiphonEnabled ||
                     aetherSettings.torEnabled ||
                     appSettings.exitNode == ir.pnifox.core.model.ExitNode.PSIPHON ||
@@ -368,7 +371,10 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_PSIPHON ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.PSIPHON_AKAMAI_CDN ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
-                )
+                )) || section == ActiveSectionEngine.MHR ||
+                (section == ActiveSectionEngine.DNS &&
+                    dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
+                    dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
             val useMapDns = !isDnsChangerOnly && (
                 appSettings.fakeDnsEnabled ||
                     isTcpOnlyCore ||
@@ -403,12 +409,19 @@ class PniVpnService : VpnService() {
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS
                 )
             val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
+            runCatching { tcpOnlySanitizer?.stop() }
+            tcpOnlySanitizer = null
+            val tunTargetSocksPort = if (!enableUdp) {
+                TcpOnlySocks5Sanitizer(upstreamPort = effectiveSocksPort).also { tcpOnlySanitizer = it }.start()
+            } else {
+                effectiveSocksPort
+            }
             val proxy = TProxyService(this@PniVpnService)
             tProxyService = proxy
             val started = proxy.start(
                 vpnInterface = pfd,
                 mtu = appSettings.mtu,
-                socksPort = effectiveSocksPort,
+                socksPort = tunTargetSocksPort,
                 ipv6Enabled = appSettings.ipv6Enabled,
                 useMapDns = useMapDns,
                 mapDnsAddress = "10.233.233.2",
@@ -425,7 +438,11 @@ class PniVpnService : VpnService() {
                 teardownAndStop(keepErrorState = true)
                 return@launch
             }
-            logs.append("TProxy", LogLevel.INFO, "hev-socks5-tunnel started (fd=${pfd.fd}, dns=$tunDns, mapdns=$useMapDns, udp=$enableUdp)")
+            logs.append(
+                "TProxy",
+                LogLevel.INFO,
+                "hev-socks5-tunnel started (fd=${pfd.fd}, tunSocks=:$tunTargetSocksPort -> core=:$effectiveSocksPort, dns=$tunDns, mapdns=$useMapDns, udp=$enableUdp, 0x05-guard=${!enableUdp})",
+            )
 
             val engine = binaryRegistry.resolveEngineForSection(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
             val resolvedAetherIp = discoveredEndpointIp ?: aetherSettings.endpointIp
@@ -785,6 +802,8 @@ class PniVpnService : VpnService() {
         statsJob?.cancel()
         runCatching { tProxyService?.stop() }
         tProxyService = null
+        runCatching { tcpOnlySanitizer?.stop() }
+        tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
             runCatching { processManager.stopAll() }
         }
@@ -814,6 +833,8 @@ class PniVpnService : VpnService() {
         reconnectJob?.cancel()
         statsJob?.cancel()
         tProxyService?.stop()
+        runCatching { tcpOnlySanitizer?.stop() }
+        tcpOnlySanitizer = null
         processManager.stopAll()
         runCatching { tunInterface?.close() }
         serviceScope.cancel()

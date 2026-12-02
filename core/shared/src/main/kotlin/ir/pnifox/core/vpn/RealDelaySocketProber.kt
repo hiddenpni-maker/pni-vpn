@@ -4,13 +4,8 @@ import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.HttpURLConnection
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -18,6 +13,132 @@ import javax.net.ssl.SSLSocketFactory
 object RealDelaySocketProber {
 
     const val DEFAULT_PROBE_URL = "https://www.gstatic.com/generate_204"
+
+    data class TlsSniCheckResult(
+        val tlsOk: Boolean,
+        val httpStatus: Int? = null,
+        val errorDetail: String? = null,
+    ) {
+        val isGeoBlocked: Boolean get() = httpStatus == 403 || httpStatus == 451
+    }
+
+    data class SocksHttpsProbeOutcome(
+        val rttMs: Int?,
+        val httpStatus: Int? = null,
+        val errorDetail: String? = null,
+    ) {
+        val isGeoBlocked: Boolean get() = httpStatus == 403 || httpStatus == 451
+    }
+
+    /**
+     * Opens a TCP tunnel to [targetHost]:[targetPort] through a local SOCKS5 proxy (ATYP=0x03 remote DNS).
+     */
+    fun openSocks5TcpTunnel(
+        socksHost: String = "127.0.0.1",
+        socksPort: Int,
+        targetHost: String,
+        targetPort: Int,
+        timeoutMs: Int = 5500,
+        onSocketOpened: ((Socket) -> Unit)? = null,
+    ): Socket {
+        val rawSocket = Socket()
+        try {
+            onSocketOpened?.invoke(rawSocket)
+            rawSocket.soTimeout = timeoutMs
+            rawSocket.connect(InetSocketAddress(socksHost, socksPort), minOf(1500, timeoutMs))
+
+            val out = rawSocket.getOutputStream()
+            val ins = rawSocket.getInputStream()
+
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+            val greet = ByteArray(2)
+            readExact(ins, greet)
+            check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte()) { "SOCKS5 greeting rejected" }
+
+            val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
+            val req = ByteArrayOutputStream(7 + hostBytes.size)
+            req.write(byteArrayOf(0x05, 0x01, 0x00, 0x03, hostBytes.size.toByte()))
+            req.write(hostBytes)
+            req.write((targetPort ushr 8) and 0xFF)
+            req.write(targetPort and 0xFF)
+            out.write(req.toByteArray())
+            out.flush()
+
+            val repHead = ByteArray(4)
+            readExact(ins, repHead)
+            check(repHead[0] == 0x05.toByte() && repHead[1] == 0x00.toByte()) { "SOCKS5 CONNECT error ${repHead[1]}" }
+            when (repHead[3].toInt() and 0xFF) {
+                0x01 -> readExact(ins, ByteArray(4 + 2))
+                0x04 -> readExact(ins, ByteArray(16 + 2))
+                0x03 -> {
+                    val len = ins.read()
+                    check(len > 0) { "Invalid SOCKS5 domain addr len" }
+                    readExact(ins, ByteArray(len + 2))
+                }
+            }
+            return rawSocket
+        } catch (t: Throwable) {
+            runCatching { rawSocket.close() }
+            throw t
+        }
+    }
+
+    /**
+     * Measures pure 1x TCP SYN-ACK RTT to an already-resolved IP:port (matches ICMP/game ping without TLS inflation).
+     */
+    fun probeTcp1xRtt(
+        resolvedIp: String,
+        port: Int,
+        timeoutMs: Int = 2200,
+    ): Int? = runCatching {
+        Socket().use { sock ->
+            sock.soTimeout = timeoutMs
+            val t0 = System.nanoTime()
+            sock.connect(InetSocketAddress(resolvedIp, port), timeoutMs)
+            ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+        }
+    }.getOrNull()
+
+    /**
+     * Verifies TLS + SNI handshake (and optional HTTP HEAD status) against [resolvedIp]:[port]
+     * to detect DPI TLS resets or HTTP 403/451 geo-sanctions separately from TCP RTT.
+     */
+    fun probeTlsSniReachability(
+        resolvedIp: String,
+        sniHost: String,
+        port: Int = 443,
+        path: String = "/",
+        timeoutMs: Int = 3500,
+        checkHttpStatus: Boolean = true,
+    ): TlsSniCheckResult = runCatching {
+        val rawSocket = Socket()
+        rawSocket.soTimeout = timeoutMs
+        rawSocket.connect(InetSocketAddress(resolvedIp, port), minOf(2200, timeoutMs))
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        val ssl = factory.createSocket(rawSocket, sniHost, port, true) as SSLSocket
+        ssl.use { tls ->
+            tls.soTimeout = timeoutMs
+            val params = tls.sslParameters
+            params.serverNames = listOf(SNIHostName(sniHost))
+            tls.sslParameters = params
+            tls.startHandshake()
+
+            if (!checkHttpStatus) {
+                return@use TlsSniCheckResult(tlsOk = true)
+            }
+            val httpStatus = runCatching {
+                val httpReq = "HEAD $path HTTP/1.1\r\nHost: $sniHost\r\nUser-Agent: pnifox/2.8\r\nConnection: close\r\n\r\n"
+                tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
+                tls.outputStream.flush()
+                val line = tls.inputStream.bufferedReader().readLine() ?: return@runCatching null
+                line.split(' ').getOrNull(1)?.toIntOrNull()
+            }.getOrNull()
+            TlsSniCheckResult(tlsOk = true, httpStatus = httpStatus)
+        }
+    }.getOrElse { err ->
+        TlsSniCheckResult(tlsOk = false, httpStatus = null, errorDetail = err.message ?: "TLS/DPI error")
+    }
 
     fun probeHttp204ViaSocks5(
         socksHost: String = "127.0.0.1",
@@ -130,33 +251,7 @@ object RealDelaySocketProber {
         socksPort: Int,
         timeoutMs: Int = 4500,
     ): Pair<String, String>? = runCatching {
-        val rawSocket = Socket()
-        rawSocket.soTimeout = timeoutMs
-        rawSocket.connect(InetSocketAddress(socksHost, socksPort), 1500)
-        val out = rawSocket.getOutputStream()
-        val ins = rawSocket.getInputStream()
-        out.write(byteArrayOf(0x05, 0x01, 0x00))
-        out.flush()
-        val greet = ByteArray(2)
-        readExact(ins, greet)
-        check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte())
-        val targetHost = "1.1.1.1"
-        val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
-        val req = ByteArrayOutputStream(7 + hostBytes.size)
-        req.write(byteArrayOf(0x05, 0x01, 0x00, 0x03, hostBytes.size.toByte()))
-        req.write(hostBytes)
-        req.write(0x01)
-        req.write(0xBB)
-        out.write(req.toByteArray())
-        out.flush()
-        val repHead = ByteArray(4)
-        readExact(ins, repHead)
-        check(repHead[0] == 0x05.toByte() && repHead[1] == 0x00.toByte())
-        when (repHead[3].toInt() and 0xFF) {
-            0x01 -> readExact(ins, ByteArray(6))
-            0x04 -> readExact(ins, ByteArray(18))
-            0x03 -> { val len = ins.read(); check(len > 0); readExact(ins, ByteArray(len + 2)) }
-        }
+        val rawSocket = openSocks5TcpTunnel(socksHost, socksPort, "1.1.1.1", 443, timeoutMs)
         val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
         val ssl = factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
         var ip = ""
@@ -182,51 +277,40 @@ object RealDelaySocketProber {
         ip to locLabel
     }.getOrNull()
 
-    private fun probeSingleHttp204ViaSocks5(
-        socksHost: String,
+    /**
+     * Measures pure 1x HTTP RTT inside TLS over SOCKS5 (after SOCKS5 + TLS setup),
+     * surfacing HTTP status codes so geo-blocks (403/451) are never reported as clean passes.
+     */
+    fun probeHttpsViaSocks5(
+        socksHost: String = "127.0.0.1",
         socksPort: Int,
         targetHost: String,
-        targetPort: Int,
-        path: String,
-        timeoutMs: Int,
+        targetPort: Int = 443,
+        path: String = "/",
+        timeoutMs: Int = 4500,
+        method: String = "GET",
         onSocketOpened: ((Socket) -> Unit)? = null,
-    ): Int? = runCatching {
-        val rawSocket = Socket()
-        onSocketOpened?.invoke(rawSocket)
-        rawSocket.soTimeout = timeoutMs
-        rawSocket.connect(InetSocketAddress(socksHost, socksPort), minOf(1500, timeoutMs))
-
-        val out = rawSocket.getOutputStream()
-        val ins = rawSocket.getInputStream()
-
-        out.write(byteArrayOf(0x05, 0x01, 0x00))
-        out.flush()
-        val greet = ByteArray(2)
-        readExact(ins, greet)
-        check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte()) { "SOCKS5 greeting rejected" }
-
-        val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
-        val req = ByteArrayOutputStream(7 + hostBytes.size)
-        req.write(byteArrayOf(0x05, 0x01, 0x00, 0x03, hostBytes.size.toByte()))
-        req.write(hostBytes)
-        req.write((targetPort ushr 8) and 0xFF)
-        req.write(targetPort and 0xFF)
-        out.write(req.toByteArray())
-        out.flush()
-
-        val repHead = ByteArray(4)
-        readExact(ins, repHead)
-        check(repHead[0] == 0x05.toByte() && repHead[1] == 0x00.toByte()) { "SOCKS5 CONNECT error ${repHead[1]}" }
-        when (repHead[3].toInt() and 0xFF) {
-            0x01 -> readExact(ins, ByteArray(4 + 2))
-            0x04 -> readExact(ins, ByteArray(16 + 2))
-            0x03 -> {
-                val len = ins.read()
-                check(len > 0)
-                readExact(ins, ByteArray(len + 2))
+    ): SocksHttpsProbeOutcome = runCatching {
+        if (targetPort !in setOf(80, 443, 8080, 8443)) {
+            val tConnectStart = System.nanoTime()
+            val tunnelSock = openSocks5TcpTunnel(socksHost, socksPort, targetHost, targetPort, timeoutMs, onSocketOpened)
+            val rttMs = ((System.nanoTime() - tConnectStart) / 1_000_000L).toInt().coerceAtLeast(1)
+            tunnelSock.close()
+            return SocksHttpsProbeOutcome(rttMs = rttMs, httpStatus = 200)
+        }
+        val rawSocket = openSocks5TcpTunnel(socksHost, socksPort, targetHost, targetPort, timeoutMs, onSocketOpened)
+        if (targetPort == 80 || targetPort == 8080) {
+            rawSocket.use { sock ->
+                val tStart = System.nanoTime()
+                val req = "$method $path HTTP/1.1\r\nHost: $targetHost\r\nConnection: close\r\n\r\n"
+                sock.outputStream.write(req.toByteArray(Charsets.US_ASCII))
+                sock.outputStream.flush()
+                val line = sock.inputStream.bufferedReader().readLine() ?: error("Empty response")
+                val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+                val status = line.split(' ').getOrNull(1)?.toIntOrNull()
+                return@use SocksHttpsProbeOutcome(rttMs = rttMs, httpStatus = status)
             }
         }
-
         val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
         val ssl = factory.createSocket(rawSocket, targetHost, targetPort, true) as SSLSocket
         ssl.use { tlsSock ->
@@ -238,38 +322,48 @@ object RealDelaySocketProber {
 
             // Measure true single HTTP round-trip (1x RTT) after TCP/TLS setup, matching v2rayNG/Clash/Hiddify
             val tStart = System.nanoTime()
-            val httpReq = "GET $path HTTP/1.1\r\nHost: $targetHost\r\nUser-Agent: pnifox/2.0\r\nConnection: close\r\n\r\n"
+            val httpReq = "$method $path HTTP/1.1\r\nHost: $targetHost\r\nUser-Agent: pnifox/2.8\r\nConnection: close\r\n\r\n"
             tlsSock.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
             tlsSock.outputStream.flush()
 
             val line = tlsSock.inputStream.bufferedReader().readLine() ?: error("Empty HTTP response")
             val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
             val statusCode = line.split(' ').getOrNull(1)?.toIntOrNull() ?: error("Malformed HTTP line: $line")
-            check(statusCode in 200..499) { "HTTP error $statusCode" }
-            rttMs
+            SocksHttpsProbeOutcome(rttMs = rttMs, httpStatus = statusCode)
         }
-    }.getOrNull()
+    }.getOrElse { err ->
+        SocksHttpsProbeOutcome(rttMs = null, httpStatus = null, errorDetail = err.message ?: "SOCKS5 tunnel error")
+    }
+
+    private fun probeSingleHttp204ViaSocks5(
+        socksHost: String,
+        socksPort: Int,
+        targetHost: String,
+        targetPort: Int,
+        path: String,
+        timeoutMs: Int,
+        onSocketOpened: ((Socket) -> Unit)? = null,
+    ): Int? {
+        val res = probeHttpsViaSocks5(
+            socksHost = socksHost,
+            socksPort = socksPort,
+            targetHost = targetHost,
+            targetPort = targetPort,
+            path = path,
+            timeoutMs = timeoutMs,
+            method = "GET",
+            onSocketOpened = onSocketOpened,
+        )
+        val status = res.httpStatus ?: return null
+        return if (status in 200..499) res.rttMs else null
+    }
 
     fun measureDnsResolverLatencyMs(dns: DnsTunnelSettings, timeoutMs: Int = 3500): Int? = runCatching {
         val raw = dns.resolverAddress.trim()
-        val query = buildGoogleADnsQuery()
-        if (dns.mode == DnsTunnelMode.DOH || raw.startsWith("https://", ignoreCase = true)) {
+        if (dns.mode == DnsTunnelMode.DOH || raw.startsWith("https://", ignoreCase = true) || raw.startsWith("http://", ignoreCase = true)) {
             val url = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw/dns-query"
-            val tStart = System.nanoTime()
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/dns-message")
-                setRequestProperty("Accept", "application/dns-message")
-            }
-            conn.outputStream.use { it.write(query) }
-            val code = conn.responseCode
-            val len = runCatching { conn.inputStream?.readBytes()?.size ?: 0 }.getOrDefault(0)
-            conn.disconnect()
-            check(code in 200..299 && len >= 12) { "DoH probe failed: HTTP $code len=$len" }
-            return@runCatching ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+            val res = DnsWireCodec.probeDohWire(dohUrl = url, domain = "google.com", timeoutMs = timeoutMs)
+            return@runCatching if (res.isCleanResolved) res.latencyMs else null
         }
         val isTls = raw.startsWith("tls://", ignoreCase = true) || dns.mode == DnsTunnelMode.DOT
         val isQuic = raw.startsWith("quic://", ignoreCase = true)
@@ -278,8 +372,9 @@ object RealDelaySocketProber {
         val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535)
             ?: if (isTls || isQuic) 853 else 53
         if (isTls || isQuic) {
-            val tStart = System.nanoTime()
+            val query = DnsWireCodec.buildDnsQuery("google.com", DnsWireCodec.QTYPE_A)
             val sock = Socket()
+            sock.soTimeout = timeoutMs
             sock.connect(InetSocketAddress(host, port), timeoutMs)
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(sock, host, port, true) as SSLSocket
@@ -290,38 +385,30 @@ object RealDelaySocketProber {
                 frame[0] = ((query.size shr 8) and 0xFF).toByte()
                 frame[1] = (query.size and 0xFF).toByte()
                 System.arraycopy(query, 0, frame, 2, query.size)
+                // Measure pure 1x DoT query RTT after TLS handshake is established
+                val tStart = System.nanoTime()
                 tlsSock.outputStream.write(frame)
                 tlsSock.outputStream.flush()
                 val lenHdr = ByteArray(2)
                 readExact(tlsSock.inputStream, lenHdr)
                 val respLen = ((lenHdr[0].toInt() and 0xFF) shl 8) or (lenHdr[1].toInt() and 0xFF)
-                check(respLen >= 12) { "Invalid DoT DNS frame len=$respLen" }
-                ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+                check(respLen in 12..4096) { "Invalid DoT DNS frame len=$respLen" }
+                val body = ByteArray(respLen)
+                readExact(tlsSock.inputStream, body)
+                val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+                val decoded = DnsWireCodec.decodeDnsResponse(body, respLen)
+                    ?: error("Unparseable DoT DNS response")
+                check(decoded.isSuccessNoError && decoded.anCount > 0) {
+                    "DoT error ${DnsWireCodec.rcodeLabel(decoded.rcode)}"
+                }
+                val firstIp = decoded.firstIpv4
+                check(firstIp == null || !DnsWireCodec.isPoisonedOrSinkholeIp(firstIp)) { "Poisoned DoT IP $firstIp" }
+                rttMs
             }
         }
-        val tStart = System.nanoTime()
-        DatagramSocket().use { s ->
-            s.soTimeout = timeoutMs
-            s.send(DatagramPacket(query, query.size, InetAddress.getByName(host), port))
-            val rx = DatagramPacket(ByteArray(512), 512)
-            s.receive(rx)
-            check(rx.length >= 12)
-        }
-        ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
+        val udpRes = DnsWireCodec.sendUdpDnsQuery(resolverIp = host, domain = "google.com", port = port, timeoutMs = timeoutMs)
+        if (udpRes.isCleanResolved) udpRes.latencyMs else null
     }.getOrNull()
-
-    private fun buildGoogleADnsQuery(): ByteArray {
-        val baos = ByteArrayOutputStream()
-        baos.write(byteArrayOf(0x41, 0x42, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        "google.com".split('.').forEach { label ->
-            val bytes = label.toByteArray(Charsets.US_ASCII)
-            baos.write(bytes.size)
-            baos.write(bytes)
-        }
-        baos.write(0x00)
-        baos.write(byteArrayOf(0x00, 0x01, 0x00, 0x01))
-        return baos.toByteArray()
-    }
 
     private fun readExact(ins: InputStream, buf: ByteArray) {
         var offset = 0

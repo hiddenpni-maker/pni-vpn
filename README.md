@@ -15,7 +15,8 @@
 <a href="#features-en"><strong>🇬🇧 English Guide</strong></a> •
 <a href="#architecture"><strong>🏗️ معماری</strong></a> •
 <a href="https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"><strong>🐛 گزارش باگ</strong></a> •
-<a href="https://t.me/otaqe_pni"><strong>📢 تلگرام @otaqe_pni</strong></a>
+<a href="https://t.me/otaqe_pni"><strong>📢 تلگرام @otaqe_pni</strong></a> •
+<a href="#donate"><strong>💛 حمایت مالی / Donate</strong></a>
 </p>
 
 <p>
@@ -213,6 +214,20 @@ powershell -ExecutionPolicy Bypass -File scripts/fetch-windows-cores.ps1
 مشارکت در کدنویسی آزاد است! پیش از ارسال Pull Request لطفاً [CONTRIBUTING.md](CONTRIBUTING.md) و [SECURITY.md](SECURITY.md) را مطالعه کنید.
 
 </details>
+
+---
+
+<a name="donate"></a>
+
+## 💛 حمایت مالی / Support & Donate
+
+توسعه، نگهداری سرورهای تست و زیرساخت آینه‌ها کاملاً رایگان و متن‌باز انجام می‌شود. در صورت تمایل می‌توانید از طریق شبکه‌های زیر از پروژه حمایت کنید *(هنگام ارسال حتماً شبکه انتخابی را دقیقاً مطابق جدول وارد کنید)*:
+
+| ارز / Asset | شبکه / Network | آدرس کیف‌پول / Wallet Address | نکته / Note |
+| :--- | :--- | :--- | :--- |
+| **Tether (`USDT`)** | **`BNB Smart Chain (BEP-20)`** | `0x7e694537a9C4dD8BBC96595b565d01F0bB09dCc5` | کمترین کارمزد (~۵ سنت) / Lowest fee |
+| **Tether (`USDT`) / `TRX`** | **`TRON (TRC-20)`** | `TCuD7E935AWL88gT1yq2J4mYWZF68B4dBr` | پشتیبانی در تمام صرافی‌های ایرانی و جهانی |
+| **Monero (`XMR`)** | **`Monero Mainnet`** *(Subaddress)* | `86zNpdtxmsRDooZYp9DzANWUuQp3bYwY333fCVn5WXqMRH9xxCD7pfUaWsd9DBfu7uLLSn85RBZu6d8uGE3Fo6tEHcMXYUK` | کاملاً خصوصی و ضدردیابی / Private & untraceable |
 
 ---
 

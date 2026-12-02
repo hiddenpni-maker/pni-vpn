@@ -54,17 +54,37 @@ class OfficialPsiphonTunnelManager(
             }
     }
 
+    fun ensureOrBootstrapPsiphonConfig(psiphonCacheDir: File): File {
+        findExistingPsiphonConfig(psiphonCacheDir)?.let { return it }
+        psiphonCacheDir.mkdirs()
+        val bootstrapped = File(psiphonCacheDir, "psiphon.config")
+        val json = JSONObject().apply {
+            put("PropagationChannelId", "FFFFFFFFFFFFFFFF")
+            put("SponsorId", "FFFFFFFFFFFFFFFF")
+            put("RemoteServerListURLs", org.json.JSONArray(listOf("https://s3.amazonaws.com//psiphon/web/mjr4-p23r-puwl/server_list_compressed")))
+            put(
+                "RemoteServerListSignaturePublicKey",
+                "MIICIDANBgkqhkiG9w0BAQEFAAOCAg0AMIICCAKCAgEAt7Ls+/39r+T6zNW7GiVpJfzq/xvL9SBH5rIFnk0RXYEYavax3WS6HOD35eTAqn8AniOwiH+DOkvgSKF2caqk/y1dfq47Pdymtwzp9ikpB1C5OfAysXzBiwVJlCdajBKvBZDerV1cMvRzCKvKwRmvDmHgphQQ7WfXIGbRbmmk6opMBh3roE42KcotLFtqp0RRwLtcBRNtCdsrVsjiI1Lqz/lH+T61sGjSjQ3CHMuZYSQJZo/KrvzgQXpkaCTdbObxHqb6/+i1qaVOfEsvjoiyzTxJADvSytVtcTjijhPEV6XskJVHE1Zgl+7rATr/pDQkw6DPCNBS1+Y6fy7GstZALQXwEDN/qhQI9kWkHijT8ns+i1vGg00Mk/6J75arLhqcodWsdeG/M/moWgqQAnlZAGVtJI1OgeF5fsPpXu4kctOfuZlGjVZXQNW34aOzm8r8S0eVZitPlbhcPiR4gT/aSMz/wd8lZlzZYsje/Jr8u/YtlwjjreZrGRmG8KMOzukV3lLmMppXFMvl4bxv6YFEmIuTsOhbLTwFgh7KYNjodLj/LsqRVfwz31PgWQFTEPICV7GCvgVlPRxnofqKSjgTWI4mxDhBpVcATvaoBl1L/6WLbFvBsoAUBItWwctO2xalKxF5szhGm8lccoc5MZr8kfE0uxMgsxz4er68iCID+rsCAQM=",
+            )
+            put("UseIndistinguishableTLS", true)
+            put("EmitDiagnosticNotices", true)
+        }
+        bootstrapped.writeText(json.toString(2))
+        logs.append("Psiphon-AAR", LogLevel.INFO, "Bootstrapped standalone Psiphon config (independent of Aether cache)")
+        return bootstrapped
+    }
+
     suspend fun startStandalone(
         aether: AetherSettings,
         psiphonCacheDir: File,
         localSocksPort: Int,
         timeoutMs: Long = 90_000L,
+        allowAllProtocolsFallback: Boolean = false,
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stop()
-        val configFile = findExistingPsiphonConfig(psiphonCacheDir)
-            ?: return@withContext null // Caller checks hasReadyConfig() first
+        val configFile = ensureOrBootstrapPsiphonConfig(psiphonCacheDir)
 
         val mergedConfigJson = runCatching {
             val base = JSONObject(configFile.readText())
@@ -73,6 +93,8 @@ class OfficialPsiphonTunnelManager(
             base.put("DataRootDirectory", psiphonCacheDir.absolutePath)
             base.put("UseIndistinguishableTLS", true)
             base.put("EmitDiagnosticNotices", true)
+            // Keep cellular/Wi-Fi IPv6 enabled so mobile ISPs (e.g. ASN 44244) can establish Akamai IPv6 FRONTED-MEEK
+            base.remove("DisableIPv6")
             // Remove any upstream WARP proxy and Aether-fork-only protocol overrides (e.g. FRONTED-MEEK-CDN-OSSH)
             // so official PsiphonTunnel Android AAR negotiates all standard CDN fronting / OSSH / QUIC / Inproxy protocols cleanly
             base.remove("UpstreamProxyURL")
@@ -87,11 +109,13 @@ class OfficialPsiphonTunnelManager(
             // Standalone Akamai/CDN fronting servers exist in specific regions (e.g. GB/US/ID/JP) and NOT CA;
             // locking EgressRegion to CA yields firstFrontedMeekCandidate=-1. Always use AUTO ("") here.
             base.put("EgressRegion", "")
-            // Dial real CDN domain-fronting protocols immediately instead of wasting time on blocked SSH/OSSH/QUIC
-            base.put(
-                "LimitTunnelProtocols",
-                org.json.JSONArray(listOf("FRONTED-MEEK-OSSH", "FRONTED-MEEK-HTTP-OSSH", "FRONTED-MEEK-QUIC-OSSH")),
-            )
+            if (!allowAllProtocolsFallback) {
+                // Fast Stage-1 CDN burst: dial Akamai/Fastly/CloudFront fronting immediately before falling back to all transports
+                base.put(
+                    "LimitTunnelProtocols",
+                    org.json.JSONArray(listOf("FRONTED-MEEK-OSSH", "FRONTED-MEEK-HTTP-OSSH", "FRONTED-MEEK-QUIC-OSSH")),
+                )
+            }
             base.toString()
         }.getOrElse { err ->
             return@withContext ConnectionError.ProcessExited(-1, "Invalid Psiphon config: ${err.message}")
@@ -145,6 +169,7 @@ class OfficialPsiphonTunnelManager(
                         Unit
                     }
                     "onExiting" -> {
+                        activeTunnel = null
                         if (!connectedSignal.isCompleted) connectedSignal.complete(false)
                         Unit
                     }

@@ -32,6 +32,7 @@ import ir.pnifox.core.vpn.AetherArgBuilder
 import ir.pnifox.core.vpn.ConfigBuilders
 import ir.pnifox.core.vpn.DnsE2EResult
 import ir.pnifox.core.vpn.DnsE2EScanner
+import ir.pnifox.core.vpn.DnsWireCodec
 import ir.pnifox.core.vpn.EchBootstrapResolver
 import ir.pnifox.core.vpn.JvmCdnScanner
 import ir.pnifox.core.vpn.JvmScanCandidateResult
@@ -69,11 +70,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -839,64 +837,23 @@ class WindowsVpnController(
         onExitInfo: (String, String) -> Unit,
     ): ConnectionError? {
         val akamaiCidrs = loadWindowsAkamaiCidrs()
-        val preferredSnis = innerAether.psiphonCdnSniHostnames
-            .split(',', ';', '\n', '\r', '\t', ' ')
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-        val manualTokens = innerAether.psiphonCdnFrontingIps
-            .split(',', ';', '\n', '\r', '\t', ' ')
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-
         onStage(
-            "Deep scanning Akamai / CDN edges with TLS+SNI (Modem mode)...",
-            "اسکن عمیق رنج‌های Akamai و تست واقعی TLS/SNI روی شبکه شما...",
+            "Deep scanning Akamai / Fastly / CloudFront edges (TLS + HTTP)...",
+            "اسکن عمیق و تست واقعی TLS + HTTP روی اکامای، فستلی و کلودفرانت...",
         )
-
-        val cascadePlans = mutableListOf<ResolvedCdnPlan>()
-        if (manualTokens.isNotEmpty()) {
-            val expandedManual = JvmCdnScanner.expandCidrs(manualTokens, maxSamples = 40)
-            val sniList = CdnEdgeAutoResolver.buildSniCandidatesForSet(innerAether.psiphonCdnSets, preferredSnis)
-            val verifiedManual = CdnEdgeAutoResolver.verifyEdgeListWithTls(expandedManual, sniList, timeoutMs = 1700)
-            val chosenIps = if (verifiedManual.isNotEmpty()) verifiedManual.map { it.ip }.take(12) else expandedManual.take(12)
-            val chosenSnis = (verifiedManual.mapNotNull { it.workingSni.takeIf { s -> s.isNotBlank() } } + preferredSnis)
-                .distinct().take(4)
-            cascadePlans += ResolvedCdnPlan(
-                cdnSet = innerAether.psiphonCdnSets.ifBlank { "psiphon-akamai" },
-                ips = chosenIps,
-                sniHostnames = chosenSnis,
-                strategyLabelEn = "Custom CDN Edges (${chosenIps.size} IPs)",
-                strategyLabelFa = "آی‌پی‌های انتخابی (${chosenIps.size} کاندید)",
-            )
-        }
-
         val cachedIps = innerAether.lastWorkingCdnIps.split(',', ';', ' ').map { it.trim() }.filter { it.isNotBlank() }
-        val autoPlans = CdnEdgeAutoResolver.resolveCascadePlans(
+        val (_, attempts) = CdnEdgeAutoResolver.prepareCascadeAttempts(
+            manualIpsText = innerAether.psiphonCdnFrontingIps,
+            sniText = innerAether.psiphonCdnSniHostnames,
             cdnSets = innerAether.psiphonCdnSets,
             akamaiCidrs = akamaiCidrs,
-            preferredSnis = preferredSnis,
-            cachedWorkingIps = if (manualTokens.isEmpty()) cachedIps else emptyList(),
+            cachedWorkingIps = cachedIps,
             cachedWorkingSet = innerAether.lastWorkingCdnSet,
             cachedWorkingSni = innerAether.lastWorkingCdnSni,
+            maxAttempts = 3,
             maxIpsPerBatch = 10,
             onLog = { msg -> logs.append("CDN-Deep", LogLevel.INFO, msg) },
         )
-        autoPlans.forEach { ap ->
-            if (cascadePlans.none { it.ips.toSet() == ap.ips.toSet() && it.cdnSet == ap.cdnSet }) {
-                cascadePlans += ap
-            }
-        }
-        if (cascadePlans.isEmpty()) {
-            cascadePlans += ResolvedCdnPlan(
-                cdnSet = innerAether.psiphonCdnSets.ifBlank { "psiphon-akamai" },
-                ips = emptyList(),
-                sniHostnames = preferredSnis,
-                strategyLabelEn = "Built-in Akamai Set",
-                strategyLabelFa = "پکیج داخلی اکامای",
-            )
-        }
-
-        val attempts = cascadePlans.take(3)
         var lastError: ConnectionError? = null
         var latestLine = ""
         val exitPattern = Regex(
@@ -968,7 +925,7 @@ class WindowsVpnController(
                 ConnectionStatusNarrator.fromLogLine(line)?.let { onStage(it.en, it.fa) }
             }
 
-            val attemptWindowMs = if (attempts.size == 1) 50_000L else 28_000L
+            val attemptWindowMs = if (attempts.size == 1) 42_000L else 20_000L
             val bindErr = awaitSocksReady("AETHER-CDN", proc, coreSocksPort, timeoutMs = attemptWindowMs)
             val stageErr: ConnectionError? = when {
                 bindErr != null -> bindErr
@@ -1514,43 +1471,32 @@ class WindowsVpnController(
     }
 
     suspend fun testUdpPort53AndTxt(resolver: String, nameserver: String): String = withContext(Dispatchers.IO) {
-        val hostIp = resolver.removePrefix("https://").removePrefix("http://").removePrefix("quic://").removePrefix("tls://")
-            .substringBefore('/').substringBefore(':').ifBlank { "1.1.1.1" }
-        val aRes = sendUdpDnsQuery(hostIp, "google.com", 1)
-        val txtRes = if (nameserver.isNotBlank()) sendUdpDnsQuery(hostIp, nameserver.trim(), 16) else null
+        val cleaned = resolver.removePrefix("https://").removePrefix("http://").removePrefix("quic://").removePrefix("tls://")
+            .substringBefore('/').trim()
+        val hostIp = cleaned.substringBefore(':').ifBlank { "1.1.1.1" }
+        val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: 53
+        val aRes = DnsWireCodec.sendUdpDnsQuery(hostIp, "cloudflare.com", DnsWireCodec.QTYPE_A, port = port, timeoutMs = 3000)
+        val txtRes = if (nameserver.isNotBlank()) {
+            DnsWireCodec.sendUdpDnsQuery(hostIp, nameserver.trim(), DnsWireCodec.QTYPE_TXT, port = port, timeoutMs = 3000)
+        } else null
         buildString {
-            aRes.fold(
-                onSuccess = { (ms, _) -> append("UDP/53 OK ($hostIp: ${ms}ms)") },
-                onFailure = { append("UDP/53 blocked/timeout (${it.message})") },
-            )
-            txtRes?.fold(
-                onSuccess = { (ms, rcode) -> append(" • TXT: ${ms}ms (RCODE=$rcode)") },
-                onFailure = { append(" • TXT timeout/filtered") },
-            )
+            val dec = aRes.decoded
+            when {
+                dec == null -> append("UDP/$port blocked/timeout (${aRes.errorMessage})")
+                !dec.isSuccessNoError -> append("UDP/$port rejected (${DnsWireCodec.rcodeLabel(dec.rcode)})")
+                aRes.isPoisoned -> append("UDP/$port POISONED -> ${aRes.firstIpv4}")
+                aRes.firstIpv4.isNullOrBlank() -> append("UDP/$port empty A record")
+                else -> append("UDP/$port OK ($hostIp: ${aRes.latencyMs}ms -> ${aRes.firstIpv4})")
+            }
+            if (txtRes != null) {
+                val txtDec = txtRes.decoded
+                when {
+                    txtDec == null -> append(" • TXT timeout/filtered")
+                    !txtDec.isSuccessNoError -> append(" • TXT rejected (${DnsWireCodec.rcodeLabel(txtDec.rcode)})")
+                    else -> append(" • TXT: ${txtRes.latencyMs}ms (${DnsWireCodec.rcodeLabel(txtDec.rcode)}${if (txtDec.hasAuthorityOrTxtRecord) ", payload OK" else ", empty"})")
+                }
+            }
         }
-    }
-
-    private fun sendUdpDnsQuery(hostIp: String, domain: String, qType: Int): Result<Pair<Int, Int>> = runCatching {
-        val baos = ByteArrayOutputStream()
-        baos.write(byteArrayOf(0x41, 0x42, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        domain.trim().trimEnd('.').split('.').filter { it.isNotBlank() }.forEach { label ->
-            val b = label.toByteArray(Charsets.US_ASCII)
-            baos.write(b.size)
-            baos.write(b)
-        }
-        baos.write(0x00)
-        baos.write(byteArrayOf(((qType ushr 8) and 0xFF).toByte(), (qType and 0xFF).toByte(), 0x00, 0x01))
-        val query = baos.toByteArray()
-        val rxBuf = ByteArray(512)
-        val packet = DatagramPacket(rxBuf, rxBuf.size)
-        val t0 = System.nanoTime()
-        DatagramSocket().use { s ->
-            s.soTimeout = 3000
-            s.send(DatagramPacket(query, query.size, InetAddress.getByName(hostIp), 53))
-            s.receive(packet)
-        }
-        val rcode = if (packet.length >= 4) (rxBuf[3].toInt() and 0x0F) else -1
-        ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1) to rcode
     }
 
     suspend fun runCdnScan(

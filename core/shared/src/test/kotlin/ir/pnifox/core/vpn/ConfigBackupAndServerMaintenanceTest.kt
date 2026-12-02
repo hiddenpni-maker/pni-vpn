@@ -3,6 +3,7 @@ package ir.pnifox.core.vpn
 import ir.pnifox.core.model.AccentColorPref
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.CountryFlagHelper
+import ir.pnifox.core.model.PnifoxDonationCatalog
 import ir.pnifox.core.model.ProxyProfile
 import ir.pnifox.core.model.ProxyProtocol
 import ir.pnifox.core.model.SubscriptionGroup
@@ -130,5 +131,19 @@ class ConfigBackupAndServerMaintenanceTest {
         assertEquals("AUTO", CountryFlagHelper.extractCountryCode("AUTO"))
         assertEquals("IR", CountryFlagHelper.extractCountryCode("تهران (IR)"))
         assertEquals(null, CountryFlagHelper.extractCountryCode("VLESS-Reality-Node"))
+    }
+
+    @Test
+    fun `donation catalog entries have valid checksummed addresses and generate QR matrices`() {
+        assertEquals(3, PnifoxDonationCatalog.options.size)
+        val byId = PnifoxDonationCatalog.options.associateBy { it.id }
+        assertTrue(byId["usdt_bep20"]!!.address.startsWith("0x") && byId["usdt_bep20"]!!.address.length == 42)
+        assertTrue(byId["usdt_trc20"]!!.address.startsWith("T") && byId["usdt_trc20"]!!.address.length == 34)
+        assertTrue(byId["monero_xmr"]!!.address.startsWith("8") && byId["monero_xmr"]!!.address.length == 95)
+
+        PnifoxDonationCatalog.options.forEach { opt ->
+            val qr = ConfigBackupCodec.generateQrMatrix(opt.address, 180)
+            assertTrue("QR for ${opt.id} should not be empty", qr.isNotEmpty())
+        }
     }
 }

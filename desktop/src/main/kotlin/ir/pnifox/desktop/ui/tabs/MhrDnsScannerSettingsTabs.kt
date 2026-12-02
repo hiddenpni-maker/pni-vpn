@@ -1703,6 +1703,145 @@ fun SettingsDesktopTab(
             }
         }
 
+        // Support & Crypto Donations (BEP-20, TRC-20, Monero XMR + QR Code)
+        item {
+            var donateQrOpt by remember { mutableStateOf<ir.pnifox.core.model.CryptoDonationOption?>(null) }
+            DesktopCard {
+                Text(
+                    text = dtr("Support pnifox (Crypto Donate)", "حمایت مالی از توسعه و سرورها (دونیت کریپتو)"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = dtr(
+                        "Free & open-source forever. Double-check the exact network badge before sending.",
+                        "پروژه کاملاً رایگان و متن‌باز است؛ هنگام انتقال حتماً نام شبکه را دقیق مطابق برچسب انتخاب کنید.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ir.pnifox.core.model.PnifoxDonationCatalog.options.forEach { opt ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = if (isFa) opt.titleFa else opt.titleEn,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        DesktopBadgePill(
+                                            text = opt.networkBadge,
+                                            containerColor = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                            contentColor = Color(0xFFF59E0B),
+                                        )
+                                    }
+                                    Text(
+                                        text = opt.address,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = if (isFa) opt.networkNoteFa else opt.networkNoteEn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(opt.address))
+                                        holder.setBanner(
+                                            if (isFa) {
+                                                "آدرس ${opt.coinSymbol} (${opt.networkBadge}) کپی شد ✓"
+                                            } else {
+                                                "Copied ${opt.coinSymbol} (${opt.networkBadge}) address ✓"
+                                            },
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(dtr("Copy", "کپی"))
+                                }
+                                OutlinedButton(
+                                    onClick = { donateQrOpt = opt },
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("QR")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            donateQrOpt?.let { opt ->
+                val qrMat = remember(opt.address) {
+                    runCatching { ConfigBackupCodec.generateQrMatrix(opt.address, 220) }.getOrNull()
+                }
+                AlertDialog(
+                    onDismissRequest = { donateQrOpt = null },
+                    title = { Text("${opt.coinSymbol} • ${opt.networkBadge}", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (qrMat != null) {
+                                DesktopQrMatrixCanvas(matrix = qrMat, size = 200.dp)
+                            }
+                            Text(
+                                text = opt.address,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            )
+                            Text(
+                                text = if (isFa) opt.networkNoteFa else opt.networkNoteEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFF59E0B),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            clipboard.setText(AnnotatedString(opt.address))
+                            holder.setBanner(
+                                if (isFa) {
+                                    "آدرس ${opt.coinSymbol} کپی شد ✓"
+                                } else {
+                                    "Copied ${opt.coinSymbol} (${opt.networkBadge}) ✓"
+                                },
+                            )
+                            donateQrOpt = null
+                        }) {
+                            Text(dtr("Copy & Close", "کپی و بستن"))
+                        }
+                    },
+                    dismissButton = {
+                        OutlinedButton(onClick = { donateQrOpt = null }) {
+                            Text(dtr("Close", "بستن"))
+                        }
+                    },
+                )
+            }
+        }
+
         // Security Protection Summary Card
         item {
             DesktopCard {

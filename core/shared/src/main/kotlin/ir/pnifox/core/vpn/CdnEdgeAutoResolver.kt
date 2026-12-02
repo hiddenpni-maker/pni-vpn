@@ -29,6 +29,14 @@ data class VerifiedCdnEdge(
     val tcpMs: Int,
     val tlsMs: Int?,
     val workingSni: String = "",
+    val httpClean: Boolean = false,
+    val httpStatus: Int? = null,
+)
+
+private data class TlsHttpSanityResult(
+    val tlsMs: Int,
+    val httpClean: Boolean,
+    val httpStatus: Int? = null,
 )
 
 /**
@@ -45,15 +53,16 @@ data class VerifiedCdnEdge(
  */
 object CdnEdgeAutoResolver {
 
-    // Shared-pool Akamai fronting edges (excludes dedicated enterprise slots like apple.com/microsoft.com that return 400)
+    // Shared-pool & live Psiphon Akamai fronting edges (includes dscd/dscr slots verified in live connects)
     val akamaiSharedHosts = listOf(
+        "a854.dscd.akamai.net",
+        "a1732.dscr.akamai.net",
         "www.akamai.com",
         "www.akamaized.net",
         "a248.e.akamai.net",
         "e28578.dsca.akamaiedge.net",
         "a1.akamaiedge.net",
-        "e1.akamaiedge.net",
-        "e2.akamaiedge.net",
+        "a.akamaized-staging.net",
         "s.yimg.com",
     )
 
@@ -186,12 +195,14 @@ object CdnEdgeAutoResolver {
                 tlsTimeoutMs = 1800,
                 maxTlsChecks = 26,
             )
-            if (verified.isEmpty()) {
+            // Never include TLS-failed IPs; strictly rank HTTP-clean edges (not 400/403/503) first
+            val tlsPassed = verified.filter { it.tlsMs != null }
+            val httpCleanEdges = tlsPassed.filter { it.httpClean }.sortedBy { it.tlsMs }
+            if (tlsPassed.isEmpty()) {
                 onLog("Probed ${pool.size} Akamai candidates; none completed TLS+SNI handshake (modem DPI or blackout).")
                 return emptyList()
             }
-            val tlsPassed = verified.filter { it.tlsMs != null }
-            val ranked = (tlsPassed.sortedBy { it.tlsMs } + verified.filter { it.tlsMs == null }.sortedBy { it.tcpMs })
+            val ranked = (httpCleanEdges + tlsPassed.filterNot { it.httpClean }.sortedBy { it.tlsMs })
                 .distinctBy { it.ip }
             val winningSnis = (ranked.mapNotNull { it.workingSni.takeIf { s -> s.isNotBlank() } } + sniPool)
                 .distinct()
@@ -201,33 +212,50 @@ object CdnEdgeAutoResolver {
             val result = mutableListOf<ResolvedCdnPlan>()
             if (batch1Ips.isNotEmpty()) {
                 val topEdge = ranked.first()
-                onLog("Akamai Deep Probe: ${tlsPassed.size}/${verified.size} passed real TLS+SNI (best: ${topEdge.ip} @ ${topEdge.tlsMs ?: topEdge.tcpMs}ms via ${topEdge.workingSni.ifBlank { winningSnis.firstOrNull().orEmpty() }})")
+                onLog(
+                    "Akamai Deep Probe: ${httpCleanEdges.size} HTTP-clean / ${tlsPassed.size} TLS-ok (best: ${topEdge.ip} @ ${topEdge.tlsMs}ms, HTTP=${topEdge.httpStatus ?: "-"}, sni=${topEdge.workingSni.ifBlank { winningSnis.firstOrNull().orEmpty() }})",
+                )
                 result += ResolvedCdnPlan(
                     cdnSet = "psiphon-akamai",
                     ips = batch1Ips,
                     sniHostnames = winningSnis,
-                    strategyLabelEn = "Akamai Deep TLS (${batch1Ips.size} diverse IPs)",
-                    strategyLabelFa = "اکامای عمیق تاییدشده با TLS (${batch1Ips.size} آی‌پی متنوع)",
+                    strategyLabelEn = if (httpCleanEdges.isNotEmpty()) {
+                        "Akamai HTTP-Clean (${batch1Ips.size} IPs)"
+                    } else {
+                        "Akamai TLS-Only (${batch1Ips.size} IPs)"
+                    },
+                    strategyLabelFa = if (httpCleanEdges.isNotEmpty()) {
+                        "اکامای سالم با تایید HTTP (${batch1Ips.size} آی‌پی)"
+                    } else {
+                        "اکامای TLS تاییدشده (${batch1Ips.size} آی‌پی)"
+                    },
                 )
             }
-            // Alternate subnet batch + rotated SNIs in case batch 1 subnet is throttled mid-handshake on ADSL/TD-LTE
-            val remainingIps = ranked.map { it.ip }.filter { it !in batch1Ips }
-            val batch2Ips = if (remainingIps.size >= 4) {
-                selectDiverseSubnetsFirst(remainingIps, maxIpsPerBatch)
-            } else {
-                // Sample a completely fresh 2nd slice across remaining Akamai CIDRs with TLS check
-                val freshPool = JvmCdnScanner.expandCidrs(
-                    cidrs = cidrSource,
-                    maxSamples = 56,
-                    excludeIps = batch1Ips.toSet(),
-                ).filter(::isValidPublicEdgeIpv4)
-                sieveTcpThenVerifyTls(
-                    ips = freshPool,
-                    sniCandidates = sniPool.drop(1).ifEmpty { sniPool }.take(3),
-                    tcpTimeoutMs = 1300,
-                    tlsTimeoutMs = 1900,
-                    maxTlsChecks = 18,
-                ).filter { it.tlsMs != null }.sortedBy { it.tlsMs }.map { it.ip }.take(maxIpsPerBatch)
+            // Alternate subnet batch only if HTTP-clean or spare diverse TLS edges exist
+            val remainingClean = httpCleanEdges.map { it.ip }.filter { it !in batch1Ips }
+            val remainingTls = ranked.map { it.ip }.filter { it !in batch1Ips }
+            val batch2Ips = when {
+                remainingClean.size >= 3 -> selectDiverseSubnetsFirst(remainingClean, maxIpsPerBatch)
+                httpCleanEdges.isNotEmpty() -> {
+                    val freshPool = JvmCdnScanner.expandCidrs(
+                        cidrs = cidrSource,
+                        maxSamples = 56,
+                        excludeIps = batch1Ips.toSet(),
+                    ).filter(::isValidPublicEdgeIpv4)
+                    val freshVerified = sieveTcpThenVerifyTls(
+                        ips = freshPool,
+                        sniCandidates = sniPool.drop(1).ifEmpty { sniPool }.take(3),
+                        tcpTimeoutMs = 1300,
+                        tlsTimeoutMs = 1900,
+                        maxTlsChecks = 18,
+                    ).filter { it.tlsMs != null }
+                    (freshVerified.filter { it.httpClean }.sortedBy { it.tlsMs } +
+                        freshVerified.filterNot { it.httpClean }.sortedBy { it.tlsMs })
+                        .map { it.ip }
+                        .take(maxIpsPerBatch)
+                }
+                remainingTls.size >= 4 -> selectDiverseSubnetsFirst(remainingTls, maxIpsPerBatch)
+                else -> emptyList()
             }
             if (batch2Ips.isNotEmpty()) {
                 val rotatedSnis = if (winningSnis.size > 1) winningSnis.drop(1) + winningSnis.first() else winningSnis
@@ -236,7 +264,7 @@ object CdnEdgeAutoResolver {
                     ips = batch2Ips,
                     sniHostnames = rotatedSnis,
                     strategyLabelEn = "Akamai Alternate Subnets + SNI",
-                    strategyLabelFa = "تغییر ساب‌نت و SNI جایگزین اکامای (ضد DPI مودم)",
+                    strategyLabelFa = "ساب‌نت و SNI جایگزین اکامای",
                 )
             }
             return result
@@ -256,21 +284,22 @@ object CdnEdgeAutoResolver {
                 tlsTimeoutMs = 1800,
                 maxTlsChecks = 16,
             )
-            val tlsPassed = verified.filter { it.tlsMs != null }.sortedBy { it.tlsMs }
-            val best = if (tlsPassed.isNotEmpty()) tlsPassed else emptyList()
+            val tlsPassed = verified.filter { it.tlsMs != null }
+            val best = (tlsPassed.filter { it.httpClean }.sortedBy { it.tlsMs } +
+                tlsPassed.filterNot { it.httpClean }.sortedBy { it.tlsMs })
             if (best.isEmpty()) {
                 onLog("$setName TCP responded (${verified.size}), but TLS+SNI failed on this network.")
                 return null
             }
             val topIps = best.take(maxIpsPerBatch).map { it.ip }
             val winSnis = (best.mapNotNull { it.workingSni.takeIf { s -> s.isNotBlank() } } + sniPool).distinct().take(3)
-            onLog("Auto-verified ${topIps.size} $setName edges via TLS+SNI (fastest: ${best.first().ip} @ ${best.first().tlsMs}ms)")
+            onLog("Auto-verified ${topIps.size} $setName edges (HTTP clean=${best.count { it.httpClean }}, fastest: ${best.first().ip} @ ${best.first().tlsMs}ms)")
             return ResolvedCdnPlan(
                 cdnSet = setName,
                 ips = topIps,
                 sniHostnames = winSnis,
-                strategyLabelEn = "$setName TLS-verified (${topIps.size} IPs)",
-                strategyLabelFa = "$labelFa (${topIps.size} IP سالم TLS)",
+                strategyLabelEn = "$setName Verified (${topIps.size} IPs)",
+                strategyLabelFa = "$labelFa (${topIps.size} IP سالم)",
             )
         }
 
@@ -283,16 +312,13 @@ object CdnEdgeAutoResolver {
                     val c = async { resolveDnsProviderPlan("cloudfront", cloudfrontHosts, "کلودفرانت AWS") }
                     Triple(a.await(), f.await(), c.await())
                 }
-                // Deduplicate against Batch 0 if identical
                 val cachedSetIps = plans.firstOrNull()?.ips?.toSet() ?: emptySet()
-                // On desktop/modems Akamai Deep has 2200+ ranges so interleave Fastly + Akamai cleanly
                 akPlans.forEachIndexed { idx, p ->
                     if (idx == 0 && p.ips.toSet() == cachedSetIps) return@forEachIndexed
                     plans += p
                 }
                 if (fastlyPlan != null && fastlyPlan.ips.toSet() != cachedSetIps) {
-                    // Put Fastly as Plan 1 or 2 cleanly depending on latency or immediately after primary Akamai
-                    val insertPos = if (plans.size >= 2) 2 else plans.size
+                    val insertPos = if (plans.size >= 1) 1 else plans.size
                     plans.add(insertPos, fastlyPlan)
                 }
                 if (cfPlan != null) {
@@ -301,9 +327,25 @@ object CdnEdgeAutoResolver {
             }
             cleanSet.contains("akamai") -> {
                 val cachedSetIps = plans.firstOrNull()?.ips?.toSet() ?: emptySet()
-                resolveAkamaiPlans().forEach { p ->
+                val (akPlans, fastlyFallback, cfFallback) = coroutineScope {
+                    val a = async { resolveAkamaiPlans() }
+                    val f = async { resolveDnsProviderPlan("fastly", fastlyHosts, "فستلی Fastly") }
+                    val c = async { resolveDnsProviderPlan("cloudfront", cloudfrontHosts, "کلودفرانت AWS") }
+                    Triple(a.await(), f.await(), c.await())
+                }
+                akPlans.forEach { p ->
                     if (p.ips.toSet() != cachedSetIps) plans += p
                 }
+                // Always keep Fastly/CloudFront + Multi-CDN curated fallback ready in case Akamai returns 400/403
+                fastlyFallback?.let { plans += it }
+                cfFallback?.let { plans += it }
+                plans += ResolvedCdnPlan(
+                    cdnSet = "fastly,cloudfront,psiphon-akamai,curated-fronting",
+                    ips = emptyList(),
+                    sniHostnames = preferredSnis,
+                    strategyLabelEn = "Multi-CDN Curated Pool",
+                    strategyLabelFa = "سوییچ خودکار به سایر CDNهای سایفون",
+                )
             }
             else -> {
                 val hosts = hostsForSetName(cleanSet)
@@ -312,6 +354,80 @@ object CdnEdgeAutoResolver {
         }
 
         plans
+    }
+
+    /**
+     * Shared cascade builder used by both Android (`NativeProcessManager`) and Desktop (`WindowsVpnController`)
+     * to prevent code duplication when preparing manual + auto CDN fallback attempts.
+     */
+    suspend fun prepareCascadeAttempts(
+        manualIpsText: String,
+        sniText: String,
+        cdnSets: String,
+        akamaiCidrs: List<String>,
+        cachedWorkingIps: List<String>,
+        cachedWorkingSet: String,
+        cachedWorkingSni: String,
+        maxAttempts: Int = 3,
+        maxIpsPerBatch: Int = 10,
+        onLog: (String) -> Unit = {},
+    ): Pair<Boolean, List<ResolvedCdnPlan>> {
+        val preferredSnis = sniText
+            .split(',', ';', '\n', '\r', '\t', ' ')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val manualTokens = manualIpsText
+            .split(',', ';', '\n', '\r', '\t', ' ')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        val cascadePlans = mutableListOf<ResolvedCdnPlan>()
+        if (manualTokens.isNotEmpty()) {
+            val expandedManual = JvmCdnScanner.expandCidrs(manualTokens, maxSamples = 40)
+            val sniList = buildSniCandidatesForSet(cdnSets, preferredSnis)
+            val verifiedManual = verifyEdgeListWithTls(
+                ips = expandedManual,
+                sniCandidates = sniList,
+                timeoutMs = 1700,
+            )
+            val chosenIps = if (verifiedManual.isNotEmpty()) verifiedManual.map { it.ip }.take(12) else expandedManual.take(12)
+            val chosenSnis = (verifiedManual.mapNotNull { it.workingSni.takeIf { s -> s.isNotBlank() } } + preferredSnis)
+                .distinct()
+                .take(4)
+            cascadePlans += ResolvedCdnPlan(
+                cdnSet = cdnSets.ifBlank { "psiphon-akamai" },
+                ips = chosenIps,
+                sniHostnames = chosenSnis,
+                strategyLabelEn = "Custom CDN Edges (${chosenIps.size} IPs)",
+                strategyLabelFa = "آی‌پی‌های انتخابی (${chosenIps.size} کاندید)",
+            )
+        }
+
+        val autoPlans = resolveCascadePlans(
+            cdnSets = cdnSets,
+            akamaiCidrs = akamaiCidrs,
+            preferredSnis = preferredSnis,
+            cachedWorkingIps = if (manualTokens.isEmpty()) cachedWorkingIps else emptyList(),
+            cachedWorkingSet = cachedWorkingSet,
+            cachedWorkingSni = cachedWorkingSni,
+            maxIpsPerBatch = maxIpsPerBatch,
+            onLog = onLog,
+        )
+        autoPlans.forEach { ap ->
+            if (cascadePlans.none { it.ips.toSet() == ap.ips.toSet() && it.cdnSet == ap.cdnSet }) {
+                cascadePlans += ap
+            }
+        }
+        if (cascadePlans.isEmpty()) {
+            cascadePlans += ResolvedCdnPlan(
+                cdnSet = if (cdnSets.isBlank()) "fastly,cloudfront,psiphon-akamai,curated-fronting" else cdnSets,
+                ips = emptyList(),
+                sniHostnames = preferredSnis,
+                strategyLabelEn = "Built-in Multi-CDN Set",
+                strategyLabelFa = "پکیج چندگانه CDN داخلی",
+            )
+        }
+        return (manualTokens.isNotEmpty()) to cascadePlans.take(maxAttempts)
     }
 
     /**
@@ -350,27 +466,36 @@ object CdnEdgeAutoResolver {
         val sem = Semaphore(24)
         coroutineScope {
             clean.map { ip ->
-                async {
-                    sem.withPermit {
-                        val tcpMs = probeTcp443Ms(ip, minOf(1300, timeoutMs), port) ?: return@withPermit null
-                        var bestTls: Int? = null
-                        var winSni = ""
-                        for (sni in snis.take(3)) {
-                            val tlsMs = probeTlsSniMs(ip, port, sni, timeoutMs)
-                            if (tlsMs != null) {
-                                bestTls = tlsMs
-                                winSni = sni
-                                break
+                    async {
+                        sem.withPermit {
+                            val tcpMs = probeTcp443Ms(ip, minOf(1300, timeoutMs), port) ?: return@withPermit null
+                            var best: TlsHttpSanityResult? = null
+                            var winSni = ""
+                            for (sni in snis.take(3)) {
+                                val res = probeTlsAndHttpSanity(ip, port, sni, timeoutMs)
+                                if (res != null && (best == null || (res.httpClean && !best.httpClean))) {
+                                    best = res
+                                    winSni = sni
+                                    if (res.httpClean) break
+                                }
+                            }
+                            if (best != null) {
+                                VerifiedCdnEdge(
+                                    ip = ip,
+                                    tcpMs = tcpMs,
+                                    tlsMs = best.tlsMs,
+                                    workingSni = winSni,
+                                    httpClean = best.httpClean,
+                                    httpStatus = best.httpStatus,
+                                )
+                            } else {
+                                null
                             }
                         }
-                        if (bestTls != null) {
-                            VerifiedCdnEdge(ip = ip, tcpMs = tcpMs, tlsMs = bestTls, workingSni = winSni)
-                        } else {
-                            null
-                        }
                     }
-                }
-            }.awaitAll().filterNotNull().sortedBy { it.tlsMs ?: it.tcpMs }
+                }.awaitAll().filterNotNull().sortedWith(
+                    compareByDescending<VerifiedCdnEdge> { it.httpClean }.thenBy { it.tlsMs ?: it.tcpMs },
+                )
         }
     }
 
@@ -411,23 +536,30 @@ object CdnEdgeAutoResolver {
         diverseTop.map { (ip, tcpMs) ->
             async(Dispatchers.IO) {
                 tlsSem.withPermit {
-                    var tlsMs: Int? = null
+                    var best: TlsHttpSanityResult? = null
                     var winSni = ""
                     for (sni in sniCandidates.take(3)) {
-                        val ms = probeTlsSniMs(ip, 443, sni, tlsTimeoutMs)
-                        if (ms != null) {
-                            tlsMs = ms
+                        val res = probeTlsAndHttpSanity(ip, 443, sni, tlsTimeoutMs)
+                        if (res != null && (best == null || (res.httpClean && !best.httpClean))) {
+                            best = res
                             winSni = sni
-                            break
+                            if (res.httpClean) break
                         }
                     }
-                    VerifiedCdnEdge(ip = ip, tcpMs = tcpMs, tlsMs = tlsMs, workingSni = winSni)
+                    VerifiedCdnEdge(
+                        ip = ip,
+                        tcpMs = tcpMs,
+                        tlsMs = best?.tlsMs,
+                        workingSni = winSni,
+                        httpClean = best?.httpClean == true,
+                        httpStatus = best?.httpStatus,
+                    )
                 }
             }
         }.awaitAll()
     }
 
-    fun probeTlsSniMs(ip: String, port: Int = 443, sni: String, timeoutMs: Int = 1800): Int? = runCatching {
+    private fun probeTlsAndHttpSanity(ip: String, port: Int = 443, sni: String, timeoutMs: Int = 1800): TlsHttpSanityResult? = runCatching {
         val raw = Socket()
         raw.soTimeout = timeoutMs
         raw.connect(InetSocketAddress(ip, port), minOf(1200, timeoutMs))
@@ -442,9 +574,24 @@ object CdnEdgeAutoResolver {
             sock.sslParameters = params
             val t0 = System.nanoTime()
             sock.startHandshake()
-            ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+            val tlsMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+
+            // Fast HTTP sanity check inside same TLS session to deprioritize 400/403/503 anti-fronting edges
+            val status = runCatching {
+                sock.soTimeout = minOf(1200, timeoutMs)
+                val req = "HEAD / HTTP/1.1\r\nHost: ${sni.ifBlank { ip }}\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
+                sock.outputStream.write(req.toByteArray(Charsets.US_ASCII))
+                sock.outputStream.flush()
+                val line = sock.inputStream.bufferedReader().readLine() ?: return@runCatching null
+                line.split(' ').getOrNull(1)?.toIntOrNull()
+            }.getOrNull()
+            val clean = status != null && (status in 200..399 || status == 404)
+            TlsHttpSanityResult(tlsMs = tlsMs, httpClean = clean, httpStatus = status)
         }
     }.getOrNull()
+
+    fun probeTlsSniMs(ip: String, port: Int = 443, sni: String, timeoutMs: Int = 1800): Int? =
+        probeTlsAndHttpSanity(ip, port, sni, timeoutMs)?.tlsMs
 
     private fun probeTcp443Ms(ip: String, timeoutMs: Int, port: Int = 443): Int? = runCatching {
         val t0 = System.nanoTime()

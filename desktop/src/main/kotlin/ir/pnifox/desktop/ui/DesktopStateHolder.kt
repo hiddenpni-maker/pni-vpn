@@ -143,12 +143,16 @@ data class DesktopUiState(
     val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isProbingCustomGame: Boolean = false,
+    val customGamePingResult: ir.pnifox.core.vpn.GameLivePingResult? = null,
+    val isAutoOptimizingDns: Boolean = false,
+    val autoOptimizeNote: String? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.1",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.2",
 )
 
 private data class RuntimeUiFlags(
@@ -187,6 +191,10 @@ private data class RuntimeUiFlags(
     val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isProbingCustomGame: Boolean = false,
+    val customGamePingResult: ir.pnifox.core.vpn.GameLivePingResult? = null,
+    val isAutoOptimizingDns: Boolean = false,
+    val autoOptimizeNote: String? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
     val isFetchingEch: Boolean = false,
@@ -286,6 +294,10 @@ class DesktopStateHolder {
             gameCatalogResults = f.gameCatalogResults,
             isVerifyingActiveDns = f.isVerifyingActiveDns,
             activeDnsReport = f.activeDnsReport,
+            isProbingCustomGame = f.isProbingCustomGame,
+            customGamePingResult = f.customGamePingResult,
+            isAutoOptimizingDns = f.isAutoOptimizingDns,
+            autoOptimizeNote = f.autoOptimizeNote,
             speedTest = f.speedTest,
             speedTestHistory = f.speedTestHistory,
             isTestingGamingPings = f.isTestingGamingPings,
@@ -591,7 +603,7 @@ class DesktopStateHolder {
             val targets = listOf("10.202.10.10", "185.55.226.26", "10.202.10.202", "178.22.122.100", "78.157.42.100", "1.1.1.1", "9.9.9.10")
             val results = ir.pnifox.core.vpn.DnsE2EScanner.scanResolvers(
                 extraIpsCsv = targets.joinToString(","),
-                probeDomain = "google.com",
+                probeDomain = "auth.riotgames.com",
             ).associate { res ->
                 res.ip to if (res.isReachable && !res.isPoisoned) res.latencyMs.toInt() else null
             }
@@ -966,11 +978,21 @@ class DesktopStateHolder {
         }
     }
 
+    private fun gamingRouteParams(): Pair<Int?, String?> {
+        val socksPort = controller.activeProxyPorts().second?.takeIf { it in 1..65535 }
+        val dnsIp = store.stateFlow.value.gamingSettings.selectedDnsIp.trim().takeIf { it.isNotBlank() }
+        return socksPort to dnsIp
+    }
+
     fun verifyActiveGamingDns() {
         if (flags.value.isVerifyingActiveDns) return
         scope.launch {
             flags.value = flags.value.copy(isVerifyingActiveDns = true)
-            val rep = ir.pnifox.core.vpn.WhiteGameOptimizer.verifyActiveGamingDns()
+            val (socksPort, dnsIp) = gamingRouteParams()
+            val rep = ir.pnifox.core.vpn.WhiteGameOptimizer.verifyActiveGamingDns(
+                activeSocksPort = socksPort,
+                selectedDnsIp = dnsIp,
+            )
             flags.value = flags.value.copy(isVerifyingActiveDns = false, activeDnsReport = rep)
         }
     }
@@ -1410,8 +1432,36 @@ class DesktopStateHolder {
         if (flags.value.isRunningDnsSpy) return
         scope.launch {
             flags.value = flags.value.copy(isRunningDnsSpy = true)
-            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan()
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
+                probeDomain = "auth.riotgames.com",
+                verifySanctionTls = true,
+            )
             flags.value = flags.value.copy(isRunningDnsSpy = false, dnsSpyResults = res)
+        }
+    }
+
+    fun autoPickBestGamingDns() {
+        if (flags.value.isAutoOptimizingDns || flags.value.isRunningDnsSpy) return
+        scope.launch {
+            flags.value = flags.value.copy(isAutoOptimizingDns = true, autoOptimizeNote = null)
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
+                probeDomain = "auth.riotgames.com",
+                verifySanctionTls = true,
+            )
+            val best = ir.pnifox.core.vpn.WhiteGameOptimizer.findBestGamingDns(res)
+            val note = if (best != null) {
+                store.updateGamingSettings { it.copy(selectedDnsIp = best.resolver.ip) }
+                logs.append("WhiteGame", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
+                "Applied best DNS: ${best.resolver.nameEn} (${best.resolver.ip}) • ${best.latencyMs}ms"
+            } else {
+                "No clean direct Gaming DNS unlocked TLS — enable DPI Desync or MASQUE UDP."
+            }
+            flags.value = flags.value.copy(
+                isAutoOptimizingDns = false,
+                dnsSpyResults = res,
+                autoOptimizeNote = note,
+                statusBanner = note,
+            )
         }
     }
 
@@ -1419,8 +1469,29 @@ class DesktopStateHolder {
         if (flags.value.isProbingGames) return
         scope.launch {
             flags.value = flags.value.copy(isProbingGames = true)
-            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeGameCatalog()
+            val (socksPort, dnsIp) = gamingRouteParams()
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeGameCatalog(
+                activeSocksPort = socksPort,
+                selectedDnsIp = dnsIp,
+                sampleCount = 3,
+            )
             flags.value = flags.value.copy(isProbingGames = false, gameCatalogResults = res)
+        }
+    }
+
+    fun probeCustomGameTarget(rawTarget: String) {
+        val cleaned = rawTarget.trim()
+        if (cleaned.isEmpty() || flags.value.isProbingCustomGame) return
+        scope.launch {
+            flags.value = flags.value.copy(isProbingCustomGame = true)
+            val (socksPort, dnsIp) = gamingRouteParams()
+            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeCustomGameHost(
+                rawHostPort = cleaned,
+                activeSocksPort = socksPort,
+                selectedDnsIp = dnsIp,
+                sampleCount = 5,
+            )
+            flags.value = flags.value.copy(isProbingCustomGame = false, customGamePingResult = res)
         }
     }
 

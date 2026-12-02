@@ -729,6 +729,168 @@ fun SettingsRoute(
                     }
                 }
             }
+
+            // 8. Support & Crypto Donations (BEP-20, TRC-20, Monero XMR + QR Code)
+            item {
+                var selectedDonateQr by remember { mutableStateOf<ir.pnifox.core.model.CryptoDonationOption?>(null) }
+                var copiedDonateId by remember { mutableStateOf<String?>(null) }
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    PnifoxSectionLabel(
+                        title = tr("Support pnifox (Crypto Donate)", "حمایت مالی و دونیت کریپتو"),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = tr(
+                            "Free & open-source forever. Double-check the exact network badge before sending.",
+                            "پروژه کاملاً رایگان و متن‌باز است؛ برای جلوگیری از خطا، هنگام ارسال حتماً نام شبکه را دقیق مطابقت دهید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ir.pnifox.core.model.PnifoxDonationCatalog.options.forEach { opt ->
+                            val isCopied = copiedDonateId == opt.id
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = if (isFa) opt.titleFa else opt.titleEn,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                                        ) {
+                                            Text(
+                                                text = opt.networkBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFF59E0B),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isFa) opt.networkNoteFa else opt.networkNoteEn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = opt.address,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(opt.address))
+                                                copiedDonateId = opt.id
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                text = if (isCopied) tr("Copied ✓", "کپی شد ✓") else tr("Copy Address", "کپی آدرس"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { selectedDonateQr = opt },
+                                            shape = RoundedCornerShape(10.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("QR", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                selectedDonateQr?.let { opt ->
+                    val qrMat = remember(opt.address) {
+                        runCatching { ConfigBackupCodec.generateQrMatrix(opt.address, 220) }.getOrNull()
+                    }
+                    AlertDialog(
+                        onDismissRequest = { selectedDonateQr = null },
+                        title = {
+                            Text(
+                                text = "${opt.coinSymbol} • ${opt.networkBadge}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        },
+                        text = {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (qrMat != null) {
+                                    QrCodeMatrixCanvas(matrix = qrMat, size = 200.dp)
+                                }
+                                Text(
+                                    text = opt.address,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                )
+                                Text(
+                                    text = if (isFa) opt.networkNoteFa else opt.networkNoteEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFF59E0B),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                clipboard.setText(AnnotatedString(opt.address))
+                                copiedDonateId = opt.id
+                                selectedDonateQr = null
+                            }) {
+                                Text(tr("Copy & Close", "کپی و بستن"))
+                            }
+                        },
+                        dismissButton = {
+                            OutlinedButton(onClick = { selectedDonateQr = null }) {
+                                Text(tr("Close", "بستن"))
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 

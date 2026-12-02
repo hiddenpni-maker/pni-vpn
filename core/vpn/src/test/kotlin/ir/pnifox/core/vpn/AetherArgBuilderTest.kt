@@ -330,5 +330,14 @@ class AetherArgBuilderTest {
         assertTrue(chainedArgs.contains("--h3"))
         assertTrue(chainedArgs.contains("--psiphon"))
         assertEquals("DE", chainedArgs[chainedArgs.indexOf("--psiphon-region") + 1])
+
+        // Enabling ipv6Enabled upgrades default V4 scan mode to dual-stack (--ip both)
+        val dualArgs = builder.buildRunArgs(
+            appSettings = AppSettings(ipv6Enabled = true, activePreset = OneTapPreset.WARP_FAST_MASQUE_H2),
+            aether = AetherSettings(scanForEndpoint = true),
+            nativeDir = "/data/app/lib/arm64",
+            workDir = File("/data/local/aether"),
+        )
+        assertEquals("both", dualArgs[dualArgs.indexOf("--ip") + 1])
     }
 }

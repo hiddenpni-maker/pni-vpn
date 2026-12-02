@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,7 +84,6 @@ fun GamingDesktopTab(
         IranPresetsCatalog.dnsPresets.filter { it.badge == "Game" || it.id in setOf("cf_udp_1", "cf_pdoq", "quad9_unfiltered") }
     }
     val selectedDnsPreset = gamePresets.firstOrNull { it.address.substringBefore(':') == gaming.selectedDnsIp.substringBefore(':') }
-        ?: gamePresets.firstOrNull()
 
     val gamingInfoBody = remember(isFa) {
         GamingMode.entries.joinToString("\n\n") { gm ->
@@ -203,16 +203,18 @@ fun GamingDesktopTab(
                         label = dtr("Game DNS", "DNS گیم"),
                         selectedText = selectedDnsPreset?.let { preset ->
                             val ip = preset.address.substringBefore(':')
-                            val ping = state.gamingPingResults[ip]
-                            val pStr = if (ping != null) " (${ping}ms)" else ""
+                            val pStr = if (state.gamingPingResults.containsKey(ip)) {
+                                state.gamingPingResults[ip]?.let { " (${it}ms)" } ?: " (✗)"
+                            } else ""
                             "${if (isFa) preset.titleFa else preset.titleEn}$pStr"
-                        } ?: gaming.selectedDnsIp,
+                        } ?: gaming.selectedDnsIp.ifBlank { "10.202.10.10" },
                         options = gamePresets,
                         selectedItem = selectedDnsPreset,
                         optionLabel = { preset ->
                             val ip = preset.address.substringBefore(':')
-                            val ping = state.gamingPingResults[ip]
-                            val pStr = if (ping != null) " • ${ping}ms" else ""
+                            val pStr = if (state.gamingPingResults.containsKey(ip)) {
+                                state.gamingPingResults[ip]?.let { " • ${it}ms" } ?: " • ✗"
+                            } else ""
                             "${if (isFa) preset.titleFa else preset.titleEn}$pStr"
                         },
                         onSelect = { preset ->
@@ -273,31 +275,63 @@ fun GamingDesktopTab(
                 )
             }
         }
-        // 4. DNS Spy & Hijack Guard (36+ DNS) + Live Game Ping Catalog
+        // 4. WhiteGame DNS Spy & Hijack Guard (36+ DNS) + Live 1x-RTT Game Region & Server Ping Catalog
         item {
+            var customGameHost by remember { mutableStateOf("") }
+            val connectedTunnel = state.tunnelState as? TunnelState.Connected
             DesktopCard {
                 Text(
-                    text = dtr("DNS Spy & Game Ping Optimizer (36+ DNS)", "بهینه‌ساز DNS Spy و تست زنده بازی‌ها (۳۶+ DNS)"),
+                    text = dtr("WhiteGame DNS Spy & Real 1x-RTT Game Ping", "بهینه‌ساز WhiteGame (DNS Spy و پینگ واقعی بازی‌ها)"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (connectedTunnel != null) {
+                        dtr(
+                            "Active Route: Through VPN Tunnel (SOCKS5 :${connectedTunnel.localSocksPort})",
+                            "مسیر تست فعلی: از داخل تونل متصل (پورت :${connectedTunnel.localSocksPort})",
+                        )
+                    } else {
+                        dtr(
+                            "Active Route: Direct via Gaming DNS (${gaming.selectedDnsIp.ifBlank { "OS DNS" }})",
+                            "مسیر تست فعلی: مستقیم با DNS گیم (${gaming.selectedDnsIp.ifBlank { "سیستم" }})",
+                        )
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (connectedTunnel != null) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     OutlinedButton(
                         onClick = { holder.runDnsSpyOptimizer() },
-                        enabled = !state.isRunningDnsSpy,
+                        enabled = !state.isRunningDnsSpy && !state.isAutoOptimizingDns,
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(if (state.isRunningDnsSpy) dtr("Scanning 36 DNS...", "در حال اسکن ۳۶ DNS...") else dtr("Run DNS Spy Scan", "اسکن DNS Spy"), maxLines = 1)
+                        Text(if (state.isRunningDnsSpy) dtr("Scanning DNS...", "در حال اسکن...") else dtr("Run DNS Spy Scan", "اسکن DNS Spy"), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { holder.autoPickBestGamingDns() },
+                        enabled = !state.isAutoOptimizingDns && !state.isRunningDnsSpy,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        if (state.isAutoOptimizingDns) {
+                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(if (state.isAutoOptimizingDns) dtr("Auto-Picking...", "در حال انتخاب...") else dtr("Auto Best DNS", "انتخاب خودکار بهترین DNS"), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { holder.runGameCatalogPing() },
                         enabled = !state.isProbingGames,
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(if (state.isProbingGames) dtr("Testing Games...", "در حال تست بازی‌ها...") else dtr("Test Game Servers", "تست پینگ بازی‌ها"), maxLines = 1)
+                        Text(if (state.isProbingGames) dtr("Testing Games...", "در حال تست بازی‌ها...") else dtr("Test Games & Regions", "تست بازی‌ها و سرورها"), maxLines = 1)
                     }
                     Button(
                         onClick = { holder.verifyActiveGamingDns() },
@@ -310,7 +344,37 @@ fun GamingDesktopTab(
                         )
                     }
                 }
+                state.autoOptimizeNote?.let { note ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(note, style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = customGameHost,
+                        onValueChange = { customGameHost = it },
+                        label = { Text(dtr("Custom Game Server IP / Domain (:port)", "آی‌پی یا دامنه سرور دلخواه گیم (:پورت)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = { holder.probeCustomGameTarget(customGameHost) },
+                        enabled = !state.isProbingCustomGame && customGameHost.isNotBlank(),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (state.isProbingCustomGame) dtr("Pinging...", "در حال پینگ...") else dtr("Ping Target", "تست پینگ"), maxLines = 1)
+                    }
+                }
+                state.customGamePingResult?.let { customRes ->
+                    Spacer(Modifier.height(6.dp))
+                    DesktopGamePingRow(g = customRes, isFa = isFa)
+                }
                 state.activeDnsReport?.let { rep ->
+                    Spacer(Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (rep.isEffective) Color(0xFF10B981).copy(alpha = 0.14f) else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
@@ -323,6 +387,10 @@ fun GamingDesktopTab(
                                 fontWeight = FontWeight.Bold,
                                 color = if (rep.isEffective) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
                             )
+                            val routeLine = if (isFa) rep.routeSummaryFa else rep.routeSummaryEn
+                            if (routeLine.isNotBlank()) {
+                                Text(routeLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             rep.items.forEach { itx ->
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("${itx.serviceName} (${itx.resolvedIp.ifBlank { "—" }})", style = MaterialTheme.typography.labelSmall)
@@ -330,7 +398,7 @@ fun GamingDesktopTab(
                                         text = when {
                                             itx.isHijacked -> dtr("Hijacked!", "جعل DNS!")
                                             itx.isReachable -> "✅ ${itx.latencyMs}ms"
-                                            else -> dtr("Unreachable", "غیرقابل دسترس")
+                                            else -> itx.detailNote.ifBlank { dtr("Blocked", "مسدود") }
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -345,6 +413,11 @@ fun GamingDesktopTab(
                     Spacer(Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         state.dnsSpyResults.take(18).forEach { r ->
+                            val statusColor = when {
+                                r.hijacked || r.latencyMs == null -> MaterialTheme.colorScheme.error
+                                r.unlockedAuth || !r.resolver.dohUrl.isNullOrBlank() -> Color(0xFF10B981)
+                                else -> Color(0xFFF59E0B)
+                            }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -352,16 +425,16 @@ fun GamingDesktopTab(
                             ) {
                                 Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip}) • ${r.transportLabel}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             text = if (isFa) r.statusNoteFa else r.statusNoteEn,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (r.hijacked || r.latencyMs == null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color(0xFF10B981),
+                                            color = statusColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    if (!r.hijacked && r.latencyMs != null) {
+                                    if (!r.hijacked && r.latencyMs != null && r.resolver.dohUrl.isNullOrBlank()) {
                                         OutlinedButton(
                                             onClick = {
                                                 holder.updateGaming { it.copy(selectedDnsIp = r.resolver.ip) }
@@ -381,25 +454,7 @@ fun GamingDesktopTab(
                     Spacer(Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         state.gameCatalogResults.forEach { g ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(g.game.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                                        Text("${g.game.genre} • ${g.game.region}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
-                                    Text(
-                                        text = g.latencyMs?.let { "${it}ms • Loss ${g.lossPct}%" } ?: dtr("Unreachable", "غیرقابل دسترس"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (g.isGoodForGaming) androidx.compose.ui.graphics.Color(0xFF10B981) else MaterialTheme.colorScheme.error,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                            DesktopGamePingRow(g = g, isFa = isFa)
                         }
                     }
                 }
@@ -600,5 +655,62 @@ fun ScenarioPresetsDesktopCard(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun DesktopGamePingRow(
+    g: ir.pnifox.core.vpn.GameLivePingResult,
+    isFa: Boolean,
+) {
+    val metricColor = when {
+        g.sanctionBlocked || g.latencyMs == null || g.lossPct > 0 -> MaterialTheme.colorScheme.error
+        g.isGoodForGaming -> Color(0xFF10B981)
+        else -> Color(0xFFF59E0B)
+    }
+    val jitterStr = g.jitterMs?.let { " ±${it}ms" } ?: ""
+    val rightText = when {
+        g.latencyMs != null -> "${g.latencyMs}ms$jitterStr • Loss ${g.lossPct}%"
+        g.sanctionBlocked -> if (isFa) "مسدود/جعل" else "Blocked"
+        else -> if (isFa) "غیرقابل دسترس" else "Unreachable"
+    }
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(g.game.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = "${g.game.genre} • ${g.routeLabel} • ${g.methodLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val note = if (isFa) g.statusNoteFa else g.statusNoteEn
+                if (note.isNotBlank()) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = metricColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = rightText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = metricColor,
+                maxLines = 1,
+            )
+        }
     }
 }

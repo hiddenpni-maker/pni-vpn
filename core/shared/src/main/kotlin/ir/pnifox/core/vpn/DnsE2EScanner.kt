@@ -6,9 +6,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicInteger
 
 data class DnsResolverCandidate(
@@ -169,11 +166,19 @@ object DnsE2EScanner {
         timeoutMs: Int = 1_800,
         blackoutLeakCheck: Boolean = false,
         tunnelNameserver: String = "",
+        port: Int = 53,
     ): DnsE2EResult {
-        val start = System.currentTimeMillis()
-        val query = LocalDpiDesyncServer.buildDnsARecordQuery(probeDomain, txId = 0x5301, qType = 1)
-        val outcome = sendUdpDnsRaw(candidate.ip, query, timeoutMs)
-        if (outcome.isFailure) {
+        val cleanIp = candidate.ip.substringBefore(':').trim()
+        val effectivePort = candidate.ip.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: port
+        val aOutcome = DnsWireCodec.sendUdpDnsQuery(
+            resolverIp = cleanIp,
+            domain = probeDomain,
+            qType = DnsWireCodec.QTYPE_A,
+            port = effectivePort,
+            timeoutMs = timeoutMs,
+        )
+        val decoded = aOutcome.decoded
+        if (decoded == null) {
             return DnsE2EResult(
                 label = candidate.label,
                 ip = candidate.ip,
@@ -188,10 +193,42 @@ object DnsE2EScanner {
                 leakStatus = DnsLeakStatus.TIMEOUT,
             )
         }
-        val recv = outcome.getOrThrow()
-        val rtt = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-        val answerIp = LocalDpiDesyncServer.extractFirstARecord(recv)
-        val poisoned = answerIp != null && LocalDpiDesyncServer.isPoisonedIp(answerIp)
+        val rtt = (aOutcome.latencyMs ?: 1).toLong().coerceAtLeast(1L)
+        if (!decoded.isSuccessNoError) {
+            val rcodeName = DnsWireCodec.rcodeLabel(decoded.rcode)
+            return DnsE2EResult(
+                label = candidate.label,
+                ip = candidate.ip,
+                category = candidate.category,
+                latencyMs = 9999L,
+                isReachable = false,
+                isPoisoned = false,
+                resolvedSampleIp = null,
+                statusNoteEn = "DNS rejected ($rcodeName)",
+                statusNoteFa = "رد کوئری توسط رِزالور ($rcodeName)",
+                nsLeakVerified = false,
+                leakStatus = DnsLeakStatus.TIMEOUT,
+            )
+        }
+
+        val answerIp = aOutcome.firstIpv4
+        if (answerIp.isNullOrBlank()) {
+            return DnsE2EResult(
+                label = candidate.label,
+                ip = candidate.ip,
+                category = candidate.category,
+                latencyMs = 9999L,
+                isReachable = false,
+                isPoisoned = false,
+                resolvedSampleIp = null,
+                statusNoteEn = "Empty A record returned (NOERROR without IP)",
+                statusNoteFa = "پاسخ خالی بدون آی‌پی (غیرقابل استفاده)",
+                nsLeakVerified = false,
+                leakStatus = DnsLeakStatus.DOMESTIC_ONLY_OR_BLOCKED,
+            )
+        }
+
+        val poisoned = aOutcome.isPoisoned || LocalDpiDesyncServer.isPoisonedIp(answerIp)
         if (poisoned) {
             return DnsE2EResult(
                 label = candidate.label,
@@ -210,47 +247,40 @@ object DnsE2EScanner {
 
         if (blackoutLeakCheck) {
             val targetNs = tunnelNameserver.trim().ifBlank { "cloudflare.com" }
-            val qType = if (tunnelNameserver.isNotBlank()) 16 else 2 // TXT on custom NS or NS delegation check
-            val leakQuery = LocalDpiDesyncServer.buildDnsARecordQuery(targetNs, txId = 0x5302, qType = qType)
-            val leakReply = sendUdpDnsRaw(candidate.ip, leakQuery, timeoutMs).getOrNull()
-            if (leakReply != null && leakReply.size >= 12) {
-                val rcode = leakReply[3].toInt() and 0x0F
-                val anCount = ((leakReply[6].toInt() and 0xFF) shl 8) or (leakReply[7].toInt() and 0xFF)
-                val nsCount = ((leakReply[8].toInt() and 0xFF) shl 8) or (leakReply[9].toInt() and 0xFF)
-                val forwarded = (rcode == 0 && (anCount > 0 || nsCount > 0 || tunnelNameserver.isNotBlank()))
-                if (forwarded) {
-                    return DnsE2EResult(
-                        label = candidate.label,
-                        ip = candidate.ip,
-                        category = candidate.category,
-                        latencyMs = rtt,
-                        isReachable = true,
-                        isPoisoned = false,
-                        resolvedSampleIp = answerIp,
-                        statusNoteEn = "Port-53 Leak Open (${rtt}ms) — Ready for DNSTT/Slipstream",
-                        statusNoteFa = "نشتی پورت ۵۳ باز است ✓ (${rtt}ms) — آماده DNSTT",
-                        nsLeakVerified = true,
-                        leakStatus = DnsLeakStatus.EXTERNAL_LEAK_OPEN,
-                    )
-                }
+            val qType = if (tunnelNameserver.isNotBlank()) DnsWireCodec.QTYPE_TXT else DnsWireCodec.QTYPE_NS
+            val leakOutcome = DnsWireCodec.sendUdpDnsQuery(
+                resolverIp = cleanIp,
+                domain = targetNs,
+                qType = qType,
+                port = effectivePort,
+                timeoutMs = timeoutMs,
+            )
+            val leakDecoded = leakOutcome.decoded
+            val forwarded = leakDecoded != null &&
+                leakDecoded.isSuccessNoError &&
+                (leakDecoded.anCount > 0 || leakDecoded.nsCount > 0 || leakDecoded.hasAuthorityOrTxtRecord)
+            if (forwarded) {
+                val totalRtt = (leakOutcome.latencyMs?.toLong() ?: rtt).coerceAtLeast(1L)
                 return DnsE2EResult(
                     label = candidate.label,
                     ip = candidate.ip,
                     category = candidate.category,
-                    latencyMs = rtt,
-                    isReachable = answerIp != null,
+                    latencyMs = totalRtt,
+                    isReachable = true,
                     isPoisoned = false,
                     resolvedSampleIp = answerIp,
-                    statusNoteEn = "Domestic / Blocked external NS (RCODE=$rcode)",
-                    statusNoteFa = "فقط پاسخ محدود داخلی — نشتی خارجی بسته است (RCODE=$rcode)",
-                    nsLeakVerified = false,
-                    leakStatus = DnsLeakStatus.DOMESTIC_ONLY_OR_BLOCKED,
+                    statusNoteEn = "Port-53 Leak Open (${totalRtt}ms) — Ready for DNSTT/Slipstream",
+                    statusNoteFa = "نشتی پورت ۵۳ باز است ✓ (${totalRtt}ms) — آماده DNSTT",
+                    nsLeakVerified = true,
+                    leakStatus = DnsLeakStatus.EXTERNAL_LEAK_OPEN,
                 )
             }
-        }
-
-        return when {
-            answerIp != null -> DnsE2EResult(
+            val leakErrNote = when {
+                leakDecoded == null -> "NS/TXT timed out"
+                !leakDecoded.isSuccessNoError -> DnsWireCodec.rcodeLabel(leakDecoded.rcode)
+                else -> "empty NS/TXT"
+            }
+            return DnsE2EResult(
                 label = candidate.label,
                 ip = candidate.ip,
                 category = candidate.category,
@@ -258,25 +288,26 @@ object DnsE2EScanner {
                 isReachable = true,
                 isPoisoned = false,
                 resolvedSampleIp = answerIp,
-                statusNoteEn = "Clean E2E ($answerIp)",
-                statusNoteFa = "پاسخ سالم ($answerIp)",
-                nsLeakVerified = false,
-                leakStatus = DnsLeakStatus.EXTERNAL_LEAK_OPEN,
-            )
-            else -> DnsE2EResult(
-                label = candidate.label,
-                ip = candidate.ip,
-                category = candidate.category,
-                latencyMs = rtt,
-                isReachable = true,
-                isPoisoned = false,
-                resolvedSampleIp = null,
-                statusNoteEn = "Port 53 open (empty A record)",
-                statusNoteFa = "پورت ۵۳ باز (پاسخ بدون A)",
+                statusNoteEn = "Domestic A OK ($answerIp), external NS blocked ($leakErrNote)",
+                statusNoteFa = "پاسخ A باز است ($answerIp)، اما نشتی خارجی NS بسته ($leakErrNote)",
                 nsLeakVerified = false,
                 leakStatus = DnsLeakStatus.DOMESTIC_ONLY_OR_BLOCKED,
             )
         }
+
+        return DnsE2EResult(
+            label = candidate.label,
+            ip = candidate.ip,
+            category = candidate.category,
+            latencyMs = rtt,
+            isReachable = true,
+            isPoisoned = false,
+            resolvedSampleIp = answerIp,
+            statusNoteEn = "Clean E2E ($answerIp)",
+            statusNoteFa = "پاسخ سالم ($answerIp)",
+            nsLeakVerified = false,
+            leakStatus = DnsLeakStatus.EXTERNAL_LEAK_OPEN,
+        )
     }
 
     fun diagnoseBlackout(results: List<DnsE2EResult>, hasCustomTunnel: Boolean): BlackoutDiagnosisSummary {
@@ -324,18 +355,6 @@ object DnsE2EScanner {
                 detailFa = "در حال حاضر کل خروجی پورت ۵۳ روی اینترنت شما بسته است. در این حالت فقط «پروکسی تلگرام ee روی سرور واسط داخل ایران (وایت‌لیست)» یا در صورت باز بودن گوگل تب «MHR» و یا اشتراک هات‌اسپات از یک خط متصل دیگر جواب می‌دهد.",
                 bestLeakIp = null,
             )
-        }
-    }
-
-    private fun sendUdpDnsRaw(ip: String, query: ByteArray, timeoutMs: Int): Result<ByteArray> = runCatching {
-        DatagramSocket().use { sock ->
-            sock.soTimeout = timeoutMs
-            val addr = InetAddress.getByName(ip)
-            sock.send(DatagramPacket(query, query.size, addr, 53))
-            val recv = ByteArray(1024)
-            val pkt = DatagramPacket(recv, recv.size)
-            sock.receive(pkt)
-            recv.copyOf(pkt.length)
         }
     }
 }

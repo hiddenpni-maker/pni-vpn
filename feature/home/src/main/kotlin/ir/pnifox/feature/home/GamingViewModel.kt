@@ -11,6 +11,7 @@ import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.OneTapPreset
 import ir.pnifox.core.model.ProxyProfile
@@ -47,6 +48,10 @@ data class GamingUiState(
     val gameCatalogResults: List<GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isProbingCustomGame: Boolean = false,
+    val customGamePingResult: GameLivePingResult? = null,
+    val isAutoOptimizingDns: Boolean = false,
+    val autoOptimizeNote: String? = null,
     val rxSpeedBps: Long = 0L,
     val txSpeedBps: Long = 0L,
     val sessionRxBytes: Long = 0L,
@@ -64,6 +69,10 @@ private data class GamingRuntimeFlags(
     val gameCatalogResults: List<GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isProbingCustomGame: Boolean = false,
+    val customGamePingResult: GameLivePingResult? = null,
+    val isAutoOptimizingDns: Boolean = false,
+    val autoOptimizeNote: String? = null,
 )
 
 private data class GamingTrafficTuple(
@@ -126,6 +135,10 @@ class GamingViewModel @Inject constructor(
             gameCatalogResults = rt.gameCatalogResults,
             isVerifyingActiveDns = rt.isVerifyingActiveDns,
             activeDnsReport = rt.activeDnsReport,
+            isProbingCustomGame = rt.isProbingCustomGame,
+            customGamePingResult = rt.customGamePingResult,
+            isAutoOptimizingDns = rt.isAutoOptimizingDns,
+            autoOptimizeNote = rt.autoOptimizeNote,
             rxSpeedBps = tr.rxSpeedBps,
             txSpeedBps = tr.txSpeedBps,
             sessionRxBytes = tr.sessionRxBytes,
@@ -164,7 +177,7 @@ class GamingViewModel @Inject constructor(
             val targets = listOf("10.202.10.10", "185.55.226.26", "10.202.10.202", "178.22.122.100", "78.157.42.100", "1.1.1.1", "9.9.9.10")
             val results = DnsE2EScanner.scanResolvers(
                 extraIpsCsv = targets.joinToString(","),
-                probeDomain = "google.com",
+                probeDomain = "auth.riotgames.com",
             ).associate { res ->
                 res.ip to if (res.isReachable && !res.isPoisoned) res.latencyMs.toInt() else null
             }
@@ -214,12 +227,46 @@ class GamingViewModel @Inject constructor(
         }
     }
 
+    private fun currentRouteParams(): Pair<Int?, String?> {
+        val connected = uiState.value.tunnelState as? TunnelState.Connected
+        val socksPort = connected?.localSocksPort?.takeIf { it in 1..65535 }
+        val dnsIp = uiState.value.gaming.selectedDnsIp.trim().takeIf { it.isNotBlank() }
+        return socksPort to dnsIp
+    }
+
     fun runDnsSpyOptimizer() {
         if (rtFlags.value.isRunningDnsSpy) return
         viewModelScope.launch {
             rtFlags.value = rtFlags.value.copy(isRunningDnsSpy = true)
-            val res = WhiteGameOptimizer.runDnsSpyScan()
+            val res = WhiteGameOptimizer.runDnsSpyScan(
+                probeDomain = "auth.riotgames.com",
+                verifySanctionTls = true,
+            )
             rtFlags.value = rtFlags.value.copy(isRunningDnsSpy = false, dnsSpyResults = res)
+        }
+    }
+
+    fun autoPickBestGamingDns() {
+        if (rtFlags.value.isAutoOptimizingDns || rtFlags.value.isRunningDnsSpy) return
+        viewModelScope.launch {
+            rtFlags.value = rtFlags.value.copy(isAutoOptimizingDns = true, autoOptimizeNote = null)
+            val res = WhiteGameOptimizer.runDnsSpyScan(
+                probeDomain = "auth.riotgames.com",
+                verifySanctionTls = true,
+            )
+            val best = WhiteGameOptimizer.findBestGamingDns(res)
+            val note = if (best != null) {
+                preferencesRepo.updateGamingSettings { it.copy(selectedDnsIp = best.resolver.ip) }
+                logRingBuffer.append("WhiteGame", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
+                "Applied best DNS: ${best.resolver.nameEn} (${best.resolver.ip}) • ${best.latencyMs}ms"
+            } else {
+                "No clean direct Gaming DNS unlocked TLS — enable DPI Desync or MASQUE UDP."
+            }
+            rtFlags.value = rtFlags.value.copy(
+                isAutoOptimizingDns = false,
+                dnsSpyResults = res,
+                autoOptimizeNote = note,
+            )
         }
     }
 
@@ -227,8 +274,29 @@ class GamingViewModel @Inject constructor(
         if (rtFlags.value.isProbingGames) return
         viewModelScope.launch {
             rtFlags.value = rtFlags.value.copy(isProbingGames = true)
-            val res = WhiteGameOptimizer.probeGameCatalog()
+            val (socksPort, dnsIp) = currentRouteParams()
+            val res = WhiteGameOptimizer.probeGameCatalog(
+                activeSocksPort = socksPort,
+                selectedDnsIp = dnsIp,
+                sampleCount = 3,
+            )
             rtFlags.value = rtFlags.value.copy(isProbingGames = false, gameCatalogResults = res)
+        }
+    }
+
+    fun probeCustomGameTarget(rawTarget: String) {
+        val cleaned = rawTarget.trim()
+        if (cleaned.isEmpty() || rtFlags.value.isProbingCustomGame) return
+        viewModelScope.launch {
+            rtFlags.value = rtFlags.value.copy(isProbingCustomGame = true)
+            val (socksPort, dnsIp) = currentRouteParams()
+            val res = WhiteGameOptimizer.probeCustomGameHost(
+                rawHostPort = cleaned,
+                activeSocksPort = socksPort,
+                selectedDnsIp = dnsIp,
+                sampleCount = 5,
+            )
+            rtFlags.value = rtFlags.value.copy(isProbingCustomGame = false, customGamePingResult = res)
         }
     }
 
@@ -236,7 +304,11 @@ class GamingViewModel @Inject constructor(
         if (rtFlags.value.isVerifyingActiveDns) return
         viewModelScope.launch {
             rtFlags.value = rtFlags.value.copy(isVerifyingActiveDns = true)
-            val report = WhiteGameOptimizer.verifyActiveGamingDns()
+            val (socksPort, dnsIp) = currentRouteParams()
+            val report = WhiteGameOptimizer.verifyActiveGamingDns(
+                activeSocksPort = socksPort,
+                selectedDnsIp = dnsIp,
+            )
             rtFlags.value = rtFlags.value.copy(isVerifyingActiveDns = false, activeDnsReport = report)
         }
     }

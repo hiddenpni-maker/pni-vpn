@@ -78,6 +78,7 @@ class NativeProcessManager @Inject constructor(
     @Volatile private var localDesyncServer: LocalDpiDesyncServer? = null
     @Volatile var activeSocketProtector: ((Socket) -> Unit)? = null
     @Volatile var activeDatagramProtector: ((java.net.DatagramSocket) -> Unit)? = null
+    @Volatile private var officialPsiphonSessionActive = false
 
     fun localDesyncBytesSnapshot(): Pair<Long, Long>? = localDesyncServer?.bytesSnapshot()
 
@@ -92,7 +93,10 @@ class NativeProcessManager @Inject constructor(
 
     fun isXrayActive(): Boolean = xrayStarted
 
-    fun isPrimaryDaemonAlive(): Boolean = activeProcess?.let { isProcessAlive(it) } ?: true
+    fun isPrimaryDaemonAlive(): Boolean = when {
+        officialPsiphonSessionActive -> officialPsiphonManager.isRunning()
+        else -> activeProcess?.let { isProcessAlive(it) } ?: true
+    }
 
     fun inspectAetherIdentities(): AetherIdentityFilesState {
         val dir = aetherWorkDir
@@ -520,79 +524,59 @@ class NativeProcessManager @Inject constructor(
         onExitInfoDiscovered: (ip: String, location: String) -> Unit,
         onCdnPlanSucceeded: (cdnSet: String, ips: String, sni: String) -> Unit,
     ): ConnectionError? {
-        val akamaiAssetCidrs = loadAkamaiCidrsFromAssets()
-        val preferredSnis = aether.psiphonCdnSniHostnames
+        val hasBundledOfficialAar = officialPsiphonManager.isLibraryBundled()
+        val hasManualTokens = aether.psiphonCdnFrontingIps
             .split(',', ';', '\n', '\r', '\t', ' ')
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
+            .any { it.isNotBlank() }
 
-        val manualTokens = aether.psiphonCdnFrontingIps
-            .split(',', ';', '\n', '\r', '\t', ' ')
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-
-        onStageUpdate(
-            "Deep scanning Akamai / CDN edges with TLS+SNI (Modem mode)...",
-            "اسکن عمیق رنج‌های Akamai و تست واقعی TLS/SNI روی شبکه شما...",
-        )
-
-        val cascadePlans = mutableListOf<ResolvedCdnPlan>()
-        if (manualTokens.isNotEmpty()) {
-            val expandedManual = JvmCdnScanner.expandCidrs(manualTokens, maxSamples = 40)
-            val sniList = CdnEdgeAutoResolver.buildSniCandidatesForSet(
-                cleanSet = aether.psiphonCdnSets,
-                preferredSnis = preferredSnis,
+        // Stage 1 (Auto / National Internet priority): Official Psiphon-AAR uses native Android DNS,
+        // supports IPv6 Akamai fronting (e.g. dscd/dscr) + auto Multi-CDN switching, connecting in ~5-15s
+        // instead of burning 84s+ scanning IPv4 Akamai subsets inside Aether first.
+        var lastError: ConnectionError? = null
+        if (!hasManualTokens && hasBundledOfficialAar) {
+            onStageUpdate(
+                "Connecting via Official Psiphon SDK (CDN + IPv6)...",
+                "اتصال سریع با سایفون رسمی اندروید (CDN + IPv6 بدون تاخیر)...",
             )
-            val verifiedManual = CdnEdgeAutoResolver.verifyEdgeListWithTls(
-                ips = expandedManual,
-                sniCandidates = sniList,
-                timeoutMs = 1700,
+            stopAll()
+            officialPsiphonSessionActive = true
+            val fastAarErr = officialPsiphonManager.startStandalone(
+                aether = aether,
+                psiphonCacheDir = psiphonCacheDir,
+                localSocksPort = aether.localSocksPort,
+                timeoutMs = 22_000L,
+                allowAllProtocolsFallback = false,
+                onStageUpdate = onStageUpdate,
+                onExitInfoDiscovered = onExitInfoDiscovered,
             )
-            val chosenIps = if (verifiedManual.isNotEmpty()) verifiedManual.map { it.ip }.take(12) else expandedManual.take(12)
-            val chosenSnis = (verifiedManual.mapNotNull { it.workingSni.takeIf { s -> s.isNotBlank() } } + preferredSnis)
-                .distinct()
-                .take(4)
-            cascadePlans += ResolvedCdnPlan(
-                cdnSet = aether.psiphonCdnSets.ifBlank { "psiphon-akamai" },
-                ips = chosenIps,
-                sniHostnames = chosenSnis,
-                strategyLabelEn = "Custom CDN Edges (${chosenIps.size} IPs)",
-                strategyLabelFa = "آی‌پی‌های انتخابی (${chosenIps.size} کاندید)",
-            )
+            if (fastAarErr == null) return null
+            officialPsiphonSessionActive = false
+            lastError = fastAarErr
         }
 
+        val akamaiAssetCidrs = loadAkamaiCidrsFromAssets()
         val cachedIps = aether.lastWorkingCdnIps
             .split(',', ';', ' ')
             .map { it.trim() }
             .filter { it.isNotBlank() }
-        val autoPlans = CdnEdgeAutoResolver.resolveCascadePlans(
+
+        onStageUpdate(
+            "Deep scanning Akamai / Fastly / CloudFront edges (TLS + HTTP)...",
+            "اسکن عمیق اکامای، فستلی و کلودفرانت با تایید TLS + HTTP...",
+        )
+
+        val (_, attempts) = CdnEdgeAutoResolver.prepareCascadeAttempts(
+            manualIpsText = aether.psiphonCdnFrontingIps,
+            sniText = aether.psiphonCdnSniHostnames,
             cdnSets = aether.psiphonCdnSets,
             akamaiCidrs = akamaiAssetCidrs,
-            preferredSnis = preferredSnis,
-            cachedWorkingIps = if (manualTokens.isEmpty()) cachedIps else emptyList(),
+            cachedWorkingIps = cachedIps,
             cachedWorkingSet = aether.lastWorkingCdnSet,
             cachedWorkingSni = aether.lastWorkingCdnSni,
+            maxAttempts = 3,
             maxIpsPerBatch = 10,
             onLog = { msg -> logs.append("CDN-Deep", LogLevel.INFO, msg) },
         )
-        autoPlans.forEach { ap ->
-            if (cascadePlans.none { it.ips.toSet() == ap.ips.toSet() && it.cdnSet == ap.cdnSet }) {
-                cascadePlans += ap
-            }
-        }
-        if (cascadePlans.isEmpty()) {
-            // Fallback plan letting Aether use built-in curated fronting list
-            cascadePlans += ResolvedCdnPlan(
-                cdnSet = aether.psiphonCdnSets.ifBlank { "psiphon-akamai" },
-                ips = emptyList(),
-                sniHostnames = preferredSnis,
-                strategyLabelEn = "Built-in Akamai Set",
-                strategyLabelFa = "پکیج داخلی اکامای",
-            )
-        }
-
-        val attempts = cascadePlans.take(3)
-        var lastError: ConnectionError? = null
         var lastLineSeen = ""
 
         for ((idx, plan) in attempts.withIndex()) {
@@ -630,7 +614,7 @@ class NativeProcessManager @Inject constructor(
                 tag = "AETHER-CDN",
                 command = listOf(exe.absolutePath) + args,
                 socksPort = aether.localSocksPort,
-                timeoutMs = if (attempts.size == 1) 55_000L else 28_000L,
+                timeoutMs = if (attempts.size == 1) 42_000L else 18_000L,
                 readyMarkers = listOf("[+] psiphon is ready"),
                 verifySocksReply = true,
                 onStageUpdate = onStageUpdate,
@@ -663,23 +647,27 @@ class NativeProcessManager @Inject constructor(
             lastError = err
         }
 
-        // Final fallback: official Psiphon Android AAR (34s bounded) if native config exists & Aether CDN cascade failed
-        if (officialPsiphonManager.isLibraryBundled() && officialPsiphonManager.findExistingPsiphonConfig(psiphonCacheDir) != null) {
+        // Stage 3 (Severe National Blackout Rescue): Official Psiphon-AAR with ALL protocols unlocked
+        // (allows Inproxy WebRTC / TLS-OSSH / Conjure / QUIC when CDN domain-fronting itself is blocked)
+        if (hasBundledOfficialAar) {
             onStageUpdate(
-                "Trying Official Psiphon Android SDK fallback...",
-                "تلاش نهایی با کتابخانه رسمی سایفون اندروید...",
+                "Blackout Rescue: Trying All Official Psiphon Transports (Inproxy/TLS/CDN)...",
+                "نجات نت ملی: تست همه پروتکل‌های سایفون رسمی (Inproxy / TLS / CDN)...",
             )
             stopAll()
-            val aarErr = officialPsiphonManager.startStandalone(
+            officialPsiphonSessionActive = true
+            val rescueErr = officialPsiphonManager.startStandalone(
                 aether = aether,
                 psiphonCacheDir = psiphonCacheDir,
                 localSocksPort = aether.localSocksPort,
-                timeoutMs = 34_000L,
+                timeoutMs = 26_000L,
+                allowAllProtocolsFallback = true,
                 onStageUpdate = onStageUpdate,
                 onExitInfoDiscovered = onExitInfoDiscovered,
             )
-            if (aarErr == null) return null
-            lastError = aarErr
+            if (rescueErr == null) return null
+            officialPsiphonSessionActive = false
+            lastError = rescueErr
         }
 
         return (lastError ?: ConnectionError.HandshakeTimeout()).let { raw ->
@@ -1564,6 +1552,7 @@ class NativeProcessManager @Inject constructor(
     fun reconnectOfficialPsiphonIfActive(): Boolean = officialPsiphonManager.reconnectOnNetworkChange()
 
     fun stopAll() {
+        officialPsiphonSessionActive = false
         runCatching { mhrEngineManager.stop() }
         runCatching { officialPsiphonManager.stop() }
         outputPumpJob?.cancel()

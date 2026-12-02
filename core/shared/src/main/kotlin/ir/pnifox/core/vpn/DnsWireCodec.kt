@@ -1,0 +1,332 @@
+package ir.pnifox.core.vpn
+
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/**
+ * Shared RFC-1035 / RFC-8484 wire-format DNS codec and strict UDP/DoH probe helpers.
+ * Eliminates duplicate packet builders and prevents false-positive DNS/ping passes on
+ * SERVFAIL/REFUSED/NXDOMAIN, empty answers, or HTTP 4xx DoH errors.
+ */
+object DnsWireCodec {
+
+    const val QTYPE_A = 1
+    const val QTYPE_NS = 2
+    const val QTYPE_TXT = 16
+
+    data class DecodedDnsResponse(
+        val id: Int,
+        val isResponse: Boolean,
+        val rcode: Int,
+        val qdCount: Int,
+        val anCount: Int,
+        val nsCount: Int,
+        val arCount: Int,
+        val answerIpv4s: List<String>,
+        val hasAuthorityOrTxtRecord: Boolean,
+    ) {
+        val firstIpv4: String? get() = answerIpv4s.firstOrNull()
+        val isSuccessNoError: Boolean get() = isResponse && rcode == 0
+    }
+
+    data class DnsProbeOutcome(
+        val latencyMs: Int?,
+        val decoded: DecodedDnsResponse?,
+        val firstIpv4: String?,
+        val isPoisoned: Boolean,
+        val errorMessage: String? = null,
+    ) {
+        val isCleanResolved: Boolean
+            get() = latencyMs != null &&
+                decoded?.isSuccessNoError == true &&
+                !firstIpv4.isNullOrBlank() &&
+                !isPoisoned
+    }
+
+    fun isPoisonedOrSinkholeIp(ip: String): Boolean {
+        val clean = ip.trim()
+        if (clean.isEmpty()) return false
+        return clean.startsWith("10.10.34.") ||
+            clean == "0.0.0.0" ||
+            clean == "127.0.0.1" ||
+            clean == "127.0.0.53" ||
+            clean == "::" ||
+            clean == "::1"
+    }
+
+    fun rcodeLabel(rcode: Int): String = when (rcode) {
+        0 -> "NOERROR"
+        1 -> "FORMERR"
+        2 -> "SERVFAIL"
+        3 -> "NXDOMAIN"
+        4 -> "NOTIMP"
+        5 -> "REFUSED"
+        else -> "RCODE=$rcode"
+    }
+
+    fun buildDnsQuery(
+        domain: String,
+        qType: Int = QTYPE_A,
+        id: Int = Random.nextInt(1, 0xFFFE),
+    ): ByteArray {
+        val cleanDomain = domain.trim().trimEnd('.')
+        val out = ByteArrayOutputStream(64)
+        out.write((id ushr 8) and 0xFF)
+        out.write(id and 0xFF)
+        out.write(0x01) // Standard query + RD=1
+        out.write(0x00)
+        out.write(0x00); out.write(0x01) // QDCOUNT = 1
+        out.write(0x00); out.write(0x00) // ANCOUNT = 0
+        out.write(0x00); out.write(0x00) // NSCOUNT = 0
+        out.write(0x00); out.write(0x00) // ARCOUNT = 0
+        if (cleanDomain.isNotEmpty()) {
+            cleanDomain.split('.').forEach { label ->
+                val bytes = label.toByteArray(Charsets.US_ASCII)
+                val bounded = bytes.size.coerceAtMost(63)
+                out.write(bounded)
+                out.write(bytes, 0, bounded)
+            }
+        }
+        out.write(0x00)
+        out.write((qType ushr 8) and 0xFF)
+        out.write(qType and 0xFF)
+        out.write(0x00); out.write(0x01) // QCLASS = IN
+        return out.toByteArray()
+    }
+
+    fun decodeDnsResponse(buf: ByteArray, len: Int = buf.size): DecodedDnsResponse? {
+        if (len < 12 || buf.size < len) return null
+        val id = ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
+        val flagsHi = buf[2].toInt() and 0xFF
+        val flagsLo = buf[3].toInt() and 0xFF
+        val isResponse = (flagsHi and 0x80) != 0
+        val rcode = flagsLo and 0x0F
+        val qdCount = ((buf[4].toInt() and 0xFF) shl 8) or (buf[5].toInt() and 0xFF)
+        val anCount = ((buf[6].toInt() and 0xFF) shl 8) or (buf[7].toInt() and 0xFF)
+        val nsCount = ((buf[8].toInt() and 0xFF) shl 8) or (buf[9].toInt() and 0xFF)
+        val arCount = ((buf[10].toInt() and 0xFF) shl 8) or (buf[11].toInt() and 0xFF)
+
+        var idx = 12
+        repeat(qdCount) {
+            idx = skipDnsName(buf, len, idx) ?: return DecodedDnsResponse(
+                id, isResponse, rcode, qdCount, anCount, nsCount, arCount, emptyList(), false,
+            )
+            if (idx + 4 > len) {
+                return DecodedDnsResponse(
+                    id, isResponse, rcode, qdCount, anCount, nsCount, arCount, emptyList(), false,
+                )
+            }
+            idx += 4 // QTYPE + QCLASS
+        }
+
+        val ipv4s = mutableListOf<String>()
+        var hasAuthorityOrTxt = false
+        val totalRr = anCount + nsCount
+        repeat(totalRr) { rrIndex ->
+            idx = skipDnsName(buf, len, idx) ?: return@repeat
+            if (idx + 10 > len) return@repeat
+            val type = ((buf[idx].toInt() and 0xFF) shl 8) or (buf[idx + 1].toInt() and 0xFF)
+            val clazz = ((buf[idx + 2].toInt() and 0xFF) shl 8) or (buf[idx + 3].toInt() and 0xFF)
+            val rdLength = ((buf[idx + 8].toInt() and 0xFF) shl 8) or (buf[idx + 9].toInt() and 0xFF)
+            idx += 10
+            if (idx + rdLength > len) return@repeat
+            val inAnswerSection = rrIndex < anCount
+            if (inAnswerSection && type == QTYPE_A && clazz == 1 && rdLength == 4) {
+                val ip = "${buf[idx].toInt() and 0xFF}.${buf[idx + 1].toInt() and 0xFF}.${buf[idx + 2].toInt() and 0xFF}.${buf[idx + 3].toInt() and 0xFF}"
+                ipv4s += ip
+            }
+            if ((type == QTYPE_TXT || type == QTYPE_NS || type == 6 /* SOA */) && rdLength > 0) {
+                hasAuthorityOrTxt = true
+            }
+            idx += rdLength
+        }
+
+        return DecodedDnsResponse(
+            id = id,
+            isResponse = isResponse,
+            rcode = rcode,
+            qdCount = qdCount,
+            anCount = anCount,
+            nsCount = nsCount,
+            arCount = arCount,
+            answerIpv4s = ipv4s,
+            hasAuthorityOrTxtRecord = hasAuthorityOrTxt,
+        )
+    }
+
+    private fun skipDnsName(buf: ByteArray, len: Int, startIdx: Int): Int? {
+        var idx = startIdx
+        var steps = 0
+        while (idx < len && steps < 128) {
+            steps++
+            val b = buf[idx].toInt() and 0xFF
+            when {
+                b == 0 -> return idx + 1
+                (b and 0xC0) == 0xC0 -> return if (idx + 1 < len) idx + 2 else null
+                b > 63 -> return null
+                else -> idx += b + 1
+            }
+        }
+        return null
+    }
+
+    private val sharedHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false)
+            .build()
+    }
+
+    fun sendUdpDnsQuery(
+        resolverIp: String,
+        domain: String,
+        qType: Int = QTYPE_A,
+        port: Int = 53,
+        timeoutMs: Int = 2500,
+    ): DnsProbeOutcome {
+        val txId = Random.nextInt(1, 0xFFFE)
+        val query = buildDnsQuery(domain, qType, txId)
+        return runCatching {
+            val addr = InetAddress.getByName(resolverIp.substringBefore(':').trim())
+            val buf = ByteArray(1500)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = timeoutMs
+                val t0 = System.nanoTime()
+                socket.send(DatagramPacket(query, query.size, addr, port))
+                while (true) {
+                    val rx = DatagramPacket(buf, buf.size)
+                    socket.receive(rx)
+                    val decodedCandidate = decodeDnsResponse(buf, rx.length)
+                    if (decodedCandidate != null && decodedCandidate.id == txId) {
+                        val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                        val firstIp = decodedCandidate.firstIpv4
+                        val poisoned = firstIp != null && isPoisonedOrSinkholeIp(firstIp)
+                        return@use DnsProbeOutcome(
+                            latencyMs = if (decodedCandidate.isSuccessNoError) rttMs else null,
+                            decoded = decodedCandidate,
+                            firstIpv4 = firstIp,
+                            isPoisoned = poisoned,
+                            errorMessage = if (!decodedCandidate.isSuccessNoError) rcodeLabel(decodedCandidate.rcode) else null,
+                        )
+                    }
+                    if ((System.nanoTime() - t0) / 1_000_000L > timeoutMs) {
+                        return@use DnsProbeOutcome(null, null, null, false, "Mismatched DNS TX ID")
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                DnsProbeOutcome(null, null, null, false, "UDP loop exit")
+            }
+        }.getOrElse { err ->
+            DnsProbeOutcome(
+                latencyMs = null,
+                decoded = null,
+                firstIpv4 = null,
+                isPoisoned = false,
+                errorMessage = err.message ?: "UDP timeout",
+            )
+        }
+    }
+
+    /**
+     * Genuine RFC 8484 Wire-Format DNS-over-HTTPS probe using POST application/dns-message.
+     * Requires HTTP 2xx, matching TX ID, RCODE == 0 (NOERROR), and non-empty non-sinkhole A record.
+     * Uses OkHttp EventListener to record pure 1x HTTP round-trip (requestHeadersStart -> responseHeadersStart)
+     * instead of inflating latency with cold TLS handshake time.
+     */
+    fun probeDohWire(
+        dohUrl: String,
+        domain: String,
+        qType: Int = QTYPE_A,
+        timeoutMs: Int = 3500,
+        socksProxyPort: Int? = null,
+    ): DnsProbeOutcome {
+        val txId = Random.nextInt(1, 0xFFFE)
+        val wireQuery = buildDnsQuery(domain, qType, txId)
+        val dnsMsgMediaType = "application/dns-message".toMediaType()
+        var reqHeadersNs = 0L
+        var respHeadersNs = 0L
+
+        val clientBuilder = sharedHttpClient.newBuilder()
+            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .writeTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .eventListener(object : EventListener() {
+                override fun requestHeadersStart(call: Call) {
+                    reqHeadersNs = System.nanoTime()
+                }
+                override fun responseHeadersStart(call: Call) {
+                    respHeadersNs = System.nanoTime()
+                }
+            })
+
+        if (socksProxyPort != null && socksProxyPort in 1..65535) {
+            clientBuilder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksProxyPort)))
+        }
+        val client = clientBuilder.build()
+
+        return runCatching {
+            val wallStart = System.nanoTime()
+            val req = Request.Builder()
+                .url(dohUrl.trim())
+                .post(wireQuery.toRequestBody(dnsMsgMediaType))
+                .header("Accept", "application/dns-message")
+                .header("Content-Type", "application/dns-message")
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val code = resp.code
+                val body = resp.body?.bytes() ?: ByteArray(0)
+                val pureHttpMs = if (reqHeadersNs > 0L && respHeadersNs > reqHeadersNs) {
+                    ((respHeadersNs - reqHeadersNs) / 1_000_000L).toInt().coerceAtLeast(1)
+                } else {
+                    ((System.nanoTime() - wallStart) / 1_000_000L).toInt().coerceAtLeast(1)
+                }
+                if (code !in 200..299) {
+                    return@use DnsProbeOutcome(
+                        latencyMs = null,
+                        decoded = null,
+                        firstIpv4 = null,
+                        isPoisoned = false,
+                        errorMessage = "DoH HTTP $code",
+                    )
+                }
+                val decoded = decodeDnsResponse(body, body.size)
+                    ?: return@use DnsProbeOutcome(
+                        latencyMs = null,
+                        decoded = null,
+                        firstIpv4 = null,
+                        isPoisoned = false,
+                        errorMessage = "Invalid DoH wire body (${body.size}B)",
+                    )
+                val firstIp = decoded.firstIpv4
+                val poisoned = firstIp != null && isPoisonedOrSinkholeIp(firstIp)
+                DnsProbeOutcome(
+                    latencyMs = if (decoded.isSuccessNoError) pureHttpMs else null,
+                    decoded = decoded,
+                    firstIpv4 = firstIp,
+                    isPoisoned = poisoned,
+                    errorMessage = if (!decoded.isSuccessNoError) rcodeLabel(decoded.rcode) else null,
+                )
+            }
+        }.getOrElse { err ->
+            DnsProbeOutcome(
+                latencyMs = null,
+                decoded = null,
+                firstIpv4 = null,
+                isPoisoned = false,
+                errorMessage = err.message ?: "DoH connection error",
+            )
+        }
+    }
+}

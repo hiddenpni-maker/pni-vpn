@@ -275,7 +275,12 @@ class AetherArgBuilder @Inject constructor() {
         val effectiveMasqueTransport = if (psiphonReverse) MasqueTransport.HTTP2 else aether.masqueTransport
         val cachedIp = aether.endpointIp.trim().ifBlank { aether.lastScannedEndpointIp.trim() }
         add("--ip")
-        add(if (!forceFreshScan && cachedIp.contains(':')) "v6" else aether.ipVersion.cliValue)
+        val resolvedIpVersion = when {
+            !forceFreshScan && cachedIp.contains(':') -> "v6"
+            appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4 -> "both"
+            else -> aether.ipVersion.cliValue
+        }
+        add(resolvedIpVersion)
         val rawCachedPort = if (aether.endpointIp.isNotBlank()) aether.endpointPort else aether.lastScannedEndpointPort
         // Prevent 2-minute hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE HTTP/2 (TCP/443)
         val cachedPort = when {

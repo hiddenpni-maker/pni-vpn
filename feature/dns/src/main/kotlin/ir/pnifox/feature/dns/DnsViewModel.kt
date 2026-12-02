@@ -20,6 +20,7 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.vpn.BlackoutDiagnosisSummary
 import ir.pnifox.core.vpn.DnsE2EResult
 import ir.pnifox.core.vpn.DnsE2EScanner
+import ir.pnifox.core.vpn.DnsWireCodec
 import ir.pnifox.core.vpn.LanNetworkHelper
 import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.vpn.SlipnetLinkParser
@@ -34,10 +35,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import javax.inject.Inject
 
 data class DnsUiState(
@@ -236,88 +233,78 @@ class DnsViewModel @Inject constructor(
     fun runPort53Probe() {
         if (runtimeFlags.value.isProbing) return
         val rawResolver = uiState.value.settings.resolverAddress.trim()
-        val hostIp = rawResolver
+        val cleaned = rawResolver
             .removePrefix("https://")
             .removePrefix("http://")
             .removePrefix("quic://")
             .removePrefix("tls://")
             .substringBefore('/')
-            .substringBefore(':')
-            .ifBlank { "1.1.1.1" }
+            .trim()
+        val hostIp = cleaned.substringBefore(':').ifBlank { "1.1.1.1" }
+        val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: 53
 
         val nameserver = uiState.value.settings.nameserver.trim()
         viewModelScope.launch {
             runtimeFlags.value = runtimeFlags.value.copy(
                 isProbing = true,
-                probeStatus = "Testing UDP/53 reachability & TXT query to $hostIp...",
+                probeStatus = "Testing UDP/$port reachability & TXT query to $hostIp...",
             )
-            logRingBuffer.append("DnsProbe", LogLevel.INFO, "Testing UDP port 53 to $hostIp (google.com A + nameserver TXT)...")
-            val aResult = withContext(Dispatchers.IO) { sendRealUdpDnsQuery(hostIp, "google.com", qType = 1) }
-            val txtResult = if (nameserver.isNotBlank()) {
-                withContext(Dispatchers.IO) { sendRealUdpDnsQuery(hostIp, nameserver, qType = 16) }
+            logRingBuffer.append("DnsProbe", LogLevel.INFO, "Testing UDP/$port to $hostIp (cloudflare.com A + nameserver TXT)...")
+            val aOut = withContext(Dispatchers.IO) {
+                DnsWireCodec.sendUdpDnsQuery(hostIp, "cloudflare.com", DnsWireCodec.QTYPE_A, port = port, timeoutMs = 3000)
+            }
+            val txtOut = if (nameserver.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    DnsWireCodec.sendUdpDnsQuery(hostIp, nameserver, DnsWireCodec.QTYPE_TXT, port = port, timeoutMs = 3000)
+                }
             } else {
                 null
             }
             val status = buildString {
-                aResult.fold(
-                    onSuccess = { (ms, rcode) ->
-                        logRingBuffer.append("DnsProbe", LogLevel.INFO, "UDP/53 open on $hostIp (A RTT ${ms}ms, RCODE=$rcode)")
-                        append("UDP/53 OK ($hostIp: ${ms}ms)")
-                    },
-                    onFailure = { err ->
-                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/53 blocked/timeout on $hostIp: ${err.message}")
-                        append("UDP/53 timeout/blocked: ${err.message}")
-                    },
-                )
-                if (txtResult != null) {
-                    txtResult.fold(
-                        onSuccess = { (ms, rcode) ->
-                            val rcodeNote = when (rcode) {
-                                0 -> "NOERROR (TXT allowed)"
-                                2 -> "SERVFAIL (NS unreachable or TXT dropped)"
-                                3 -> "NXDOMAIN (NS domain error)"
-                                5 -> "REFUSED"
-                                else -> "RCODE=$rcode"
-                            }
-                            logRingBuffer.append("DnsProbe", if (rcode == 0) LogLevel.INFO else LogLevel.WARN, "TXT probe '$nameserver' via $hostIp: ${ms}ms, $rcodeNote")
-                            append(" • TXT: ${ms}ms ($rcodeNote)")
-                        },
-                        onFailure = { err ->
-                            logRingBuffer.append("DnsProbe", LogLevel.WARN, "TXT probe '$nameserver' timed out via $hostIp (ISP may block SlowDNS TXT or nameserver NS is offline): ${err.message}")
-                            append(" • TXT timeout/filtered!")
-                        },
-                    )
+                val aDec = aOut.decoded
+                when {
+                    aDec == null -> {
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port blocked/timeout on $hostIp: ${aOut.errorMessage}")
+                        append("UDP/$port timeout/blocked: ${aOut.errorMessage}")
+                    }
+                    !aDec.isSuccessNoError -> {
+                        val rc = DnsWireCodec.rcodeLabel(aDec.rcode)
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port rejected query on $hostIp ($rc)")
+                        append("UDP/$port rejected ($rc)")
+                    }
+                    aOut.isPoisoned -> {
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port POISONED on $hostIp -> ${aOut.firstIpv4}")
+                        append("UDP/$port POISONED -> ${aOut.firstIpv4}")
+                    }
+                    aOut.firstIpv4.isNullOrBlank() -> {
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port returned empty A record on $hostIp")
+                        append("UDP/$port empty A answer")
+                    }
+                    else -> {
+                        logRingBuffer.append("DnsProbe", LogLevel.INFO, "UDP/$port open on $hostIp (${aOut.latencyMs}ms -> ${aOut.firstIpv4})")
+                        append("UDP/$port OK ($hostIp: ${aOut.latencyMs}ms -> ${aOut.firstIpv4})")
+                    }
+                }
+                if (txtOut != null) {
+                    val txtDec = txtOut.decoded
+                    if (txtDec == null) {
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "TXT probe '$nameserver' timed out via $hostIp: ${txtOut.errorMessage}")
+                        append(" • TXT timeout/filtered!")
+                    } else {
+                        val rcodeNote = when (txtDec.rcode) {
+                            0 -> if (txtDec.hasAuthorityOrTxtRecord) "NOERROR (TXT payload OK)" else "NOERROR (empty TXT)"
+                            2 -> "SERVFAIL (NS unreachable or TXT dropped)"
+                            3 -> "NXDOMAIN (NS domain error)"
+                            5 -> "REFUSED"
+                            else -> DnsWireCodec.rcodeLabel(txtDec.rcode)
+                        }
+                        logRingBuffer.append("DnsProbe", if (txtDec.rcode == 0) LogLevel.INFO else LogLevel.WARN, "TXT probe '$nameserver' via $hostIp: ${txtOut.latencyMs ?: "-"}ms, $rcodeNote")
+                        append(" • TXT: ${txtOut.latencyMs ?: "-"}ms ($rcodeNote)")
+                    }
                 }
             }
             runtimeFlags.value = runtimeFlags.value.copy(isProbing = false, probeStatus = status)
         }
-    }
-
-    private fun sendRealUdpDnsQuery(hostIp: String, domain: String, qType: Int): Result<Pair<Int, Int>> = runCatching {
-        val baos = ByteArrayOutputStream()
-        baos.write(byteArrayOf(0x41, 0x42, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        domain.trim().trimEnd('.').split('.').filter { it.isNotBlank() }.forEach { label ->
-            val bytes = label.toByteArray(Charsets.US_ASCII)
-            baos.write(bytes.size)
-            baos.write(bytes)
-        }
-        baos.write(0x00)
-        // QTYPE (1=A, 16=TXT), QCLASS=IN (1)
-        baos.write(byteArrayOf(((qType ushr 8) and 0xFF).toByte(), (qType and 0xFF).toByte(), 0x00, 0x01))
-        val query = baos.toByteArray()
-
-        val startNs = System.nanoTime()
-        val rxBuf = ByteArray(512)
-        val packet = DatagramPacket(rxBuf, rxBuf.size)
-        DatagramSocket().use { socket ->
-            socket.soTimeout = 3000
-            val address = InetAddress.getByName(hostIp)
-            socket.send(DatagramPacket(query, query.size, address, 53))
-            socket.receive(packet)
-        }
-        val rcode = if (packet.length >= 4) (rxBuf[3].toInt() and 0x0F) else -1
-        val ms = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-        ms to rcode
     }
 
     fun runE2eDnsScan(extraCsv: String = "", blackoutLeakCheck: Boolean = true) {

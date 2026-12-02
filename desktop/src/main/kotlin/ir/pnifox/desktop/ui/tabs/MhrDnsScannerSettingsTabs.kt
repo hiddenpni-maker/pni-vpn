@@ -684,7 +684,7 @@ fun DnsDesktopTab(
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(value = dns.sshUsername, onValueChange = { v -> holder.updateDns { it.copy(sshUsername = v) } }, label = { Text("SSH Username") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dns.sshPassword, onValueChange = { v -> holder.updateDns { it.copy(sshPassword = v) } }, label = { Text("SSH Password") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = dns.sshPassword, onValueChange = { v -> holder.updateDns { it.copy(sshPassword = v) } }, label = { Text("SSH Password") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), singleLine = true, modifier = Modifier.weight(1f))
                         }
                     }
                     Spacer(Modifier.height(8.dp))

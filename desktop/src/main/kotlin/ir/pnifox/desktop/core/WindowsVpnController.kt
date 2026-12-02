@@ -392,7 +392,11 @@ class WindowsVpnController(
                                 val p = profile!!
                                 bypassIps += p.address
                                 activeEndpointLabel = "Game Server • ${p.name}"
-                                startCustomServer(p, app, internalSocksPort) { lastLogLine = it }
+                                val gamingApp = app.copy(
+                                    bypassIranEnabled = gaming.bypassIranGameTraffic,
+                                    mtu = gaming.udpMtu,
+                                )
+                                startCustomServer(p, gamingApp, internalSocksPort) { lastLogLine = it }
                             }
                         }
                     }
@@ -1150,7 +1154,7 @@ class WindowsVpnController(
                 val effectiveFreq = (if (dns.mode == DnsTunnelMode.SUPER_DNS) maxOf(dns.tunnelFrequency, 4) else dns.tunnelFrequency).coerceIn(1, 8)
                 val directSocks = dns.innerProtocol == DnsInnerProtocol.SOCKS5
                 val dnsttListenPort = if (directSocks) coreSocksPort else coreSocksPort - 1
-                val dnsttBindHost = if (directSocks && app.allowLan) "0.0.0.0" else "127.0.0.1"
+                val dnsttBindHost = if (directSocks && innerApp.allowLan) "0.0.0.0" else "127.0.0.1"
 
                 if (effectiveFreq > 1) {
                     val basePort = 10831
@@ -1973,10 +1977,12 @@ class WindowsVpnController(
             allowLan = false,
             bypassIranEnabled = gaming.bypassIranGameTraffic,
         )
+        val primaryIp = gaming.selectedDnsIp.ifBlank { "10.202.10.10" }
         val dnsStub = DnsTunnelSettings().copy(
             engineType = DnsEngineType.DNS_CHANGER,
             mode = DnsTunnelMode.UDP,
-            resolverAddress = gaming.selectedDnsIp.ifBlank { "10.202.10.10" },
+            resolverAddress = primaryIp,
+            secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(primaryIp),
         )
         val cfg = File(store.runtimeDir, "xray-gaming-dns.json")
         cfg.writeText(

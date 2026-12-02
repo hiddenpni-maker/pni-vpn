@@ -369,7 +369,7 @@ fun AetherDesktopTab(
         // 3. Quick One-Tap Country Flag Strip (always colorful vector flags!)
         item {
             val quickCodes = remember { listOf("AUTO", "DE", "NL", "US", "GB", "FR", "FI", "SE", "CA", "TR") }
-            val quickRegions = remember { quickCodes.map { PnifoxRegionsCatalog.findByCode(it) } }
+            val quickRegions = remember { quickCodes.map { PnifoxRegionsCatalog.findByCode(it) }.distinctBy { it.code } }
             DesktopCard(padding = 12.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

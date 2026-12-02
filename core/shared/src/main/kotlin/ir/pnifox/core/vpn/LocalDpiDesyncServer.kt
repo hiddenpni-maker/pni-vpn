@@ -225,28 +225,34 @@ class LocalDpiDesyncServer(
     }
 
     private fun writeDesyncedTlsHello(packet: ByteArray, out: OutputStream) {
-        val sniOffset = findSniStartOffset(packet).coerceIn(10, (packet.size - 1).coerceAtLeast(10))
-        // Split at start of SNI (or fragmentChunkSize) inside valid multi-record TLS framing
-        val splitPoint = sniOffset.coerceIn(7, packet.size - 2)
-        val records = buildSplitTlsRecords(packet, splitPoint)
-        val chunkSize = fragmentChunkSize.coerceIn(2, 16)
-        for ((idx, record) in records.withIndex()) {
-            if (idx == 0 && record.size > chunkSize) {
-                var pos = 0
-                while (pos < record.size) {
-                    val end = (pos + chunkSize).coerceAtMost(record.size)
-                    out.write(record, pos, end - pos)
-                    out.flush()
-                    pos = end
-                    if (fragmentDelayMs > 0 && pos < record.size) {
-                        Thread.sleep(fragmentDelayMs)
-                    }
-                }
-            } else {
-                out.write(record)
-                out.flush()
-                if (fragmentDelayMs > 0) Thread.sleep(fragmentDelayMs)
-            }
+        if (packet.size < 16) {
+            out.write(packet)
+            out.flush()
+            return
+        }
+        // Pure TCP-level SNI split (preserves exact TLS record bytes so strict TLS 1.3 servers
+        // like EA, Riot, Steam & AWS never throw SSL protocol errors or slowloris timeouts):
+        // Segment 1: TLS header + start of ClientHello up to middle of SNI
+        // Segment 2: 2..chunkSize bytes inside SNI hostname
+        // Segment 3: remainder of ClientHello
+        val sniStart = findSniStartOffset(packet).coerceIn(7, packet.size - 4)
+        val midLen = fragmentChunkSize.coerceIn(2, 16).coerceAtMost(packet.size - sniStart - 1)
+        val firstEnd = (sniStart + 2).coerceAtMost(packet.size - 2)
+        val secondEnd = (firstEnd + midLen).coerceAtMost(packet.size - 1)
+
+        out.write(packet, 0, firstEnd)
+        out.flush()
+        if (fragmentDelayMs > 0) Thread.sleep(fragmentDelayMs)
+
+        if (secondEnd > firstEnd) {
+            out.write(packet, firstEnd, secondEnd - firstEnd)
+            out.flush()
+            if (fragmentDelayMs > 0) Thread.sleep(fragmentDelayMs)
+        }
+
+        if (secondEnd < packet.size) {
+            out.write(packet, secondEnd, packet.size - secondEnd)
+            out.flush()
         }
     }
 

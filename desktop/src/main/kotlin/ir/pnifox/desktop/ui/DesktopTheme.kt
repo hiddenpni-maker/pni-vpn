@@ -739,10 +739,15 @@ fun DesktopFoxMascot(
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val otherConnected = (tunnelState as? TunnelState.Connected)?.takeIf { it.section != section }
                 val headline = when {
                     isConnected -> dtr("You're Connected & Free ✓", "وصل شدی! اینترنت الان آزاده ✓")
                     isConnecting -> dtr("Connecting safely...", "در حال ساخت مسیر امن...")
                     errState != null -> dtr("Couldn't connect on this line", "این مسیر وصل نشد — راه‌حل پایینه")
+                    otherConnected != null -> dtr(
+                        "Connected via ${otherConnected.section.titleEn}",
+                        "الان از طریق «${otherConnected.section.titleFa}» متصلی ✓",
+                    )
                     else -> dtr("Not connected yet", "الان به اینترنت آزاد وصل نیستی")
                 }
                 val sub = when {
@@ -755,6 +760,10 @@ fun DesktopFoxMascot(
                         }
                     }
                     errState != null -> dtr(errState.error.reasonEn, errState.error.reasonFa)
+                    otherConnected != null -> dtr(
+                        "Tap the power button to switch to ${section.titleEn}",
+                        "برای جابه‌جایی به این بخش، دکمه اتصال رو بزن",
+                    )
                     else -> dtr("Tap the Red power button to start ->", "برای شروع دکمه قرمز رو بزن 👈")
                 }
                 Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = nodeAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1116,7 +1125,7 @@ fun DesktopTelemetryBar(
                         Text(dtr("Network Latency", "تأخیر شبکه (Latency)"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val valStr = when {
                             isTestingPing -> dtr("Testing...", "در حال تست...")
-                            isConnected && pingMs != null && pingMs > 0 -> "$pingMs ms"
+                            isConnected && pingMs != null && pingMs > 0 -> "\u2066$pingMs ms\u2069"
                             isConnected -> dtr("Click to test", "کلیک برای تست")
                             else -> "—"
                         }
@@ -1188,7 +1197,7 @@ private fun TelemetryMiniTile(
             Column {
                 Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "$value  •  $sub",
+                    "\u2066$value  •  $sub\u2069",
                     style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

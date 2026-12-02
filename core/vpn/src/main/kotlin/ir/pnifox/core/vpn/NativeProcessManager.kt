@@ -252,10 +252,12 @@ class NativeProcessManager @Inject constructor(
         GamingMode.DNS_ANTI_SANCTION -> {
             onStageUpdate("Starting Anti-Sanction Gaming DNS...", "در حال فعال‌سازی DNS ضدتحریم گیم...")
             val gamingApp = appSettings.copy(bypassIranEnabled = gaming.bypassIranGameTraffic)
+            val primaryIp = gaming.selectedDnsIp.ifBlank { "10.202.10.10" }
             val dnsStub = DnsTunnelSettings().copy(
                 engineType = DnsEngineType.DNS_CHANGER,
                 mode = ir.pnifox.core.model.DnsTunnelMode.UDP,
-                resolverAddress = gaming.selectedDnsIp.ifBlank { "10.202.10.10" },
+                resolverAddress = primaryIp,
+                secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(primaryIp),
             )
             startDnsChangerDaemon(dnsStub, gamingApp, aetherSettings.localSocksPort)
         }
@@ -311,7 +313,11 @@ class NativeProcessManager @Inject constructor(
             if (activeProfile == null) {
                 ConnectionError.ProcessExited(-1, "Select a gaming server profile first.")
             } else {
-                startCustomServerDaemon(activeProfile, appSettings, aetherSettings.localSocksPort)
+                val gamingApp = appSettings.copy(
+                    bypassIranEnabled = gaming.bypassIranGameTraffic,
+                    mtu = gaming.udpMtu,
+                )
+                startCustomServerDaemon(activeProfile, gamingApp, aetherSettings.localSocksPort)
             }
         }
     }

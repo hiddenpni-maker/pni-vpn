@@ -315,6 +315,34 @@ fun GamingDesktopTab(
                         Text(dtr("Ping DNS", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    var customGameDnsInput by remember(gaming.selectedDnsIp) { mutableStateOf(gaming.selectedDnsIp) }
+                    OutlinedTextField(
+                        value = customGameDnsInput,
+                        onValueChange = {
+                            customGameDnsInput = it
+                            val clean = it.trim()
+                            if (clean.count { c -> c == '.' } == 3) {
+                                holder.updateGaming { g -> g.copy(selectedDnsIp = clean) }
+                            }
+                        },
+                        label = { Text(dtr("Custom Gaming DNS IP (Auto Secondary Failover)", "آی‌پی DNS دلخواه گیم (پشتیبان دوم خودکار)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (gaming.mode == GamingMode.DNS_ANTI_SANCTION && state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = dtr(
+                            "Note: PC games ignore Windows System Proxy. Switch to WinTUN (Admin) so Anti-Sanction DNS applies to your games.",
+                            "نکته مهم: بازی‌های کامپیوتر از System Proxy رد نمی‌شوند؛ برای اثرگذاری DNS گیم روی بازی‌ها، حتماً حالت WinTUN (اجرا با ادمین) را فعال کنید.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DesktopSpatialTokens.Warning,
+                    )
+                }
             }
         }
 
@@ -362,7 +390,7 @@ fun GamingDesktopTab(
             val connectedTunnel = state.tunnelState as? TunnelState.Connected
             DesktopCard {
                 Text(
-                    text = dtr("WhiteGame DNS Spy & Real 1x-RTT Game Ping", "بهینه‌ساز WhiteGame (DNS Spy و پینگ واقعی بازی‌ها)"),
+                    text = dtr("pnifox Gaming Optimizer (DNS Spy & 1x-RTT Ping)", "بهینه‌ساز گیمینگ pnifox (DNS Spy و پینگ واقعی بازی‌ها)"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

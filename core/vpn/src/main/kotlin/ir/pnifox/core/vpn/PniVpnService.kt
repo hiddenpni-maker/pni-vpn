@@ -428,7 +428,7 @@ class PniVpnService : VpnService() {
             tProxyService = proxy
             val started = proxy.start(
                 vpnInterface = pfd,
-                mtu = appSettings.mtu,
+                mtu = effectiveMtu,
                 socksPort = tunTargetSocksPort,
                 ipv6Enabled = appSettings.ipv6Enabled,
                 useMapDns = useMapDns,

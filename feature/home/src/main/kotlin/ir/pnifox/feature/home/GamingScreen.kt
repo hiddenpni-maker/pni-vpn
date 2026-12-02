@@ -439,7 +439,7 @@ fun GamingRoute(
                 var customGameHost by remember { mutableStateOf("") }
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     PnifoxSectionLabel(
-                        title = tr("DNS Spy & WhiteGame Ping Optimizer", "بهینه‌ساز WhiteGame (DNS Spy و پینگ واقعی)"),
+                        title = tr("pnifox Gaming Optimizer (DNS Spy & 1x-RTT Ping)", "بهینه‌ساز گیمینگ pnifox (DNS Spy و پینگ واقعی)"),
                         trailing = {
                             PnifoxInfoPopupButton(
                                 title = tr("How to Use Game Optimizer", "راهنمای استفاده از بهینه‌ساز بازی"),

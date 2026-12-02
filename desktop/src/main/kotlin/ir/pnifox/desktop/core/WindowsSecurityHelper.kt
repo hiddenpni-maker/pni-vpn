@@ -92,8 +92,10 @@ object WindowsSecurityHelper {
         Regex("""((?:vless|trojan|hy2|hysteria2|ss)://)([^@\s]+)(@)""", RegexOption.IGNORE_CASE),
     )
 
+    private val ansiRegex = Regex("""\u001B\[[0-9;?]*[a-zA-Z]""")
+
     fun sanitizeLogLine(raw: String): String {
-        var sanitized = raw
+        var sanitized = ansiRegex.replace(raw, "")
         secretPatterns.forEach { rx ->
             sanitized = rx.replace(sanitized) { m ->
                 when (m.groupValues.size) {

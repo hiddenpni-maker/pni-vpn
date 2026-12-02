@@ -86,6 +86,7 @@ object IranPresetsCatalog {
         DnsResolverPreset("google_doh", "Google DoH", "گوگل DoH امن", "https://dns.google/dns-query", DnsTunnelMode.DOH, "HTTPS encrypted DNS", "ضد شنود DNS", "DoH"),
         DnsResolverPreset("cf_doh", "Cloudflare DoH", "کلودفلر DoH امن", "https://cloudflare-dns.com/dns-query", DnsTunnelMode.DOH, "Encrypted HTTPS port 443", "رمزنگاری HTTPS پورت ۴۴۳", "DoH"),
         DnsResolverPreset("cf_pdoq", "Cloudflare PDoQ", "کلودفلر PDoQ", "quic://dns.cloudflare.com", DnsTunnelMode.PDOQ, "QUIC low-latency DNS", "پاسخ سریع روی QUIC", "PDoQ"),
+        DnsResolverPreset("quad9_unfiltered", "Quad9 Unfiltered", "کواد۹ بدون فیلتر", "9.9.9.10:53", DnsTunnelMode.UDP, "Global fast UDP resolver (DNSTT & Gaming)", "DNS سریع جهانی بدون سانسور داخلی", "Global"),
         // Gaming & Anti-Sanction low-ping DNS presets
         DnsResolverPreset("radar_game", "Radar Game Anti-Sanction", "رادار گیم (ضدتحریم)", "10.202.10.10:53", DnsTunnelMode.UDP, "Lowest ping for sanctioned games (COD/Valorant/FIFA)", "کمترین پینگ برای بازی‌های تحریمی (کالاف/ولورانت/فیفا)", "Game"),
         DnsResolverPreset("begzar_game", "Begzar Anti-Sanction", "بگذر (ضدتحریم)", "185.55.226.26:53", DnsTunnelMode.UDP, "Stable anti-sanction routing without VPN tunnel", "عبور از تحریم بازی‌ها بدون افت سرعت", "Game"),
@@ -93,6 +94,64 @@ object IranPresetsCatalog {
         DnsResolverPreset("shecan_game", "Shecan Pro DNS", "شکن (ضدتحریم)", "178.22.122.100:53", DnsTunnelMode.UDP, "Classic Iranian anti-sanction resolver", "ضدتحریم پایدار بدون افزایش پینگ", "Game"),
         DnsResolverPreset("electro_game", "Electro Team DNS", "الکترو گیم", "78.157.42.100:53", DnsTunnelMode.UDP, "Fast anti-sanction DNS for PC & mobile games", "مناسب گیم و استیم/اپیک با پینگ پایین", "Game"),
     )
+
+    private val ipv4Regex = Regex("""^((25[0-5]|2[0-4]\d|1?\d\d?)\.){3}(25[0-5]|2[0-4]\d|1?\d\d?)$""")
+
+    fun isValidIpv4(value: String): Boolean = ipv4Regex.matches(value.trim())
+
+    /** Extracts clean hostname or IPv4 without URL scheme (`quic://`, `https://`, etc.) or `:port`. */
+    fun extractDnsHostOrIp(raw: String): String {
+        val stripped = raw.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("quic://")
+            .removePrefix("tls://")
+            .removePrefix("udp://")
+            .removePrefix("tcp://")
+            .substringBefore('/')
+            .trim()
+        if (stripped.startsWith("[")) {
+            val end = stripped.indexOf(']')
+            if (end > 0) return stripped.substring(1, end).trim()
+        }
+        return stripped.substringBefore(':').trim()
+    }
+
+    /** Returns a guaranteed valid IPv4 resolver host for Gaming DNS (`quic://` / malformed inputs fall back safely). */
+    fun sanitizeGamingDnsIp(raw: String, fallback: String = "10.202.10.10"): String {
+        val host = extractDnsHostOrIp(raw)
+        return if (isValidIpv4(host)) host else fallback
+    }
+
+    /** Valid UDP IPv4 DNS presets safe for the Gaming DNS selector (excludes PDoQ/DoH URLs that break IPv4 binding). */
+    val gameDnsPresets: List<DnsResolverPreset> by lazy {
+        dnsPresets.filter {
+            it.mode == DnsTunnelMode.UDP &&
+                isValidIpv4(extractDnsHostOrIp(it.address)) &&
+                (it.badge == "Game" || it.id in setOf("cf_udp_1", "google_udp_1", "quad9_unfiltered"))
+        }
+    }
+
+    /** Matches a DNS preset by actual resolver address first (disambiguating shared IPs via [selectedPresetId]). */
+    fun findMatchingDnsPreset(resolverAddress: String, selectedPresetId: String = ""): DnsResolverPreset? {
+        val targetAddr = resolverAddress.trim().lowercase()
+        val targetHost = extractDnsHostOrIp(resolverAddress).lowercase()
+        if (targetHost.isBlank()) return null
+        val preferred = selectedPresetId.takeIf { it.isNotBlank() }?.let { id ->
+            dnsPresets.firstOrNull { it.id == id && extractDnsHostOrIp(it.address).lowercase() == targetHost }
+        }
+        return preferred
+            ?: dnsPresets.firstOrNull { it.address.trim().lowercase() == targetAddr }
+            ?: dnsPresets.firstOrNull { extractDnsHostOrIp(it.address).lowercase() == targetHost }
+    }
+
+    /** True when the active engine switches DNS only (no VPN SOCKS tunnel). */
+    fun isDnsOnlyTunnel(
+        section: ActiveSectionEngine,
+        dnsSettings: DnsTunnelSettings,
+        gamingSettings: GamingSettings,
+    ): Boolean = (section == ActiveSectionEngine.DNS && dnsSettings.engineType == DnsEngineType.DNS_CHANGER) ||
+        (section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION)
 
     val carrierGuides: List<GuideTopic> = listOf(
         GuideTopic(

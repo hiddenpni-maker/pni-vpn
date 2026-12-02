@@ -65,6 +65,7 @@ import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopDropdownButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
 import ir.pnifox.desktop.ui.DesktopInfoPopupButton
+import ir.pnifox.desktop.ui.DesktopSpatialTokens
 import ir.pnifox.desktop.ui.DesktopStateHolder
 import ir.pnifox.desktop.ui.DesktopSwitchRow
 import ir.pnifox.desktop.ui.DesktopUiState
@@ -84,10 +85,11 @@ fun GamingDesktopTab(
     val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.GAMING
     val showTunSuggestion = tunMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
 
-    val gamePresets = remember {
-        IranPresetsCatalog.dnsPresets.filter { it.badge == "Game" || it.id in setOf("cf_udp_1", "cf_pdoq", "quad9_unfiltered") }
+    val gamePresets = remember { IranPresetsCatalog.gameDnsPresets }
+    val cleanSelectedDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp)
+    val selectedDnsPreset = gamePresets.firstOrNull {
+        IranPresetsCatalog.extractDnsHostOrIp(it.address) == cleanSelectedDns
     }
-    val selectedDnsPreset = gamePresets.firstOrNull { it.address.substringBefore(':') == gaming.selectedDnsIp.substringBefore(':') }
 
     val gamingInfoBody = remember(isFa) {
         GamingMode.entries.joinToString("\n\n") { gm ->
@@ -283,23 +285,23 @@ fun GamingDesktopTab(
                     DesktopDropdownButton(
                         label = dtr("Game DNS", "DNS گیم"),
                         selectedText = selectedDnsPreset?.let { preset ->
-                            val ip = preset.address.substringBefore(':')
+                            val ip = IranPresetsCatalog.extractDnsHostOrIp(preset.address)
                             val pStr = if (state.gamingPingResults.containsKey(ip)) {
                                 state.gamingPingResults[ip]?.let { " (${it}ms)" } ?: " (✗)"
                             } else ""
                             "${if (isFa) preset.titleFa else preset.titleEn}$pStr"
-                        } ?: gaming.selectedDnsIp.ifBlank { "10.202.10.10" },
+                        } ?: cleanSelectedDns,
                         options = gamePresets,
                         selectedItem = selectedDnsPreset,
                         optionLabel = { preset ->
-                            val ip = preset.address.substringBefore(':')
+                            val ip = IranPresetsCatalog.extractDnsHostOrIp(preset.address)
                             val pStr = if (state.gamingPingResults.containsKey(ip)) {
                                 state.gamingPingResults[ip]?.let { " • ${it}ms" } ?: " • ✗"
                             } else ""
                             "${if (isFa) preset.titleFa else preset.titleEn}$pStr"
                         },
                         onSelect = { preset ->
-                            val ip = preset.address.substringBefore(':')
+                            val ip = IranPresetsCatalog.sanitizeGamingDnsIp(preset.address)
                             holder.updateGaming { it.copy(selectedDnsIp = ip) }
                         },
                         icon = Icons.Rounded.Dns,
@@ -317,14 +319,14 @@ fun GamingDesktopTab(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    var customGameDnsInput by remember(gaming.selectedDnsIp) { mutableStateOf(gaming.selectedDnsIp) }
+                    var customGameDnsInput by remember(gaming.selectedDnsIp) { mutableStateOf(cleanSelectedDns) }
                     OutlinedTextField(
                         value = customGameDnsInput,
-                        onValueChange = {
-                            customGameDnsInput = it
-                            val clean = it.trim()
-                            if (clean.count { c -> c == '.' } == 3) {
-                                holder.updateGaming { g -> g.copy(selectedDnsIp = clean) }
+                        onValueChange = { raw ->
+                            customGameDnsInput = raw
+                            val host = IranPresetsCatalog.extractDnsHostOrIp(raw)
+                            if (IranPresetsCatalog.isValidIpv4(host)) {
+                                holder.updateGaming { g -> g.copy(selectedDnsIp = host) }
                             }
                         },
                         label = { Text(dtr("Custom Gaming DNS IP (Auto Secondary Failover)", "آی‌پی DNS دلخواه گیم (پشتیبان دوم خودکار)")) },
@@ -388,6 +390,11 @@ fun GamingDesktopTab(
         item {
             var customGameHost by remember { mutableStateOf("") }
             val connectedTunnel = state.tunnelState as? TunnelState.Connected
+            val isDnsOnlyActive = connectedTunnel != null && IranPresetsCatalog.isDnsOnlyTunnel(
+                section = connectedTunnel.section,
+                dnsSettings = state.persisted.dnsSettings,
+                gamingSettings = gaming,
+            )
             DesktopCard {
                 Text(
                     text = dtr("pnifox Gaming Optimizer (DNS Spy & 1x-RTT Ping)", "بهینه‌ساز گیمینگ pnifox (DNS Spy و پینگ واقعی بازی‌ها)"),
@@ -398,15 +405,18 @@ fun GamingDesktopTab(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (connectedTunnel != null) {
-                        dtr(
-                            "Active Route: Through VPN Tunnel (SOCKS5 :${connectedTunnel.localSocksPort})",
-                            "مسیر تست فعلی: از داخل تونل متصل (پورت :${connectedTunnel.localSocksPort})",
+                    text = when {
+                        connectedTunnel != null && !isDnsOnlyActive -> dtr(
+                            "Active Route: Through ${connectedTunnel.section.titleEn} Tunnel (SOCKS5 :${connectedTunnel.localSocksPort})",
+                            "مسیر تست فعلی: از داخل تونل ${connectedTunnel.section.titleFa} (پورت :${connectedTunnel.localSocksPort})",
                         )
-                    } else {
-                        dtr(
-                            "Active Route: Direct via Gaming DNS (${gaming.selectedDnsIp.ifBlank { "OS DNS" }})",
-                            "مسیر تست فعلی: مستقیم با DNS گیم (${gaming.selectedDnsIp.ifBlank { "سیستم" }})",
+                        isDnsOnlyActive -> dtr(
+                            "Active Route: Anti-Sanction DNS Mode ($cleanSelectedDns) — Direct Low-Ping",
+                            "مسیر تست فعلی: حالت DNS ضدتحریم ($cleanSelectedDns) — مستقیم بدون افت پینگ",
+                        )
+                        else -> dtr(
+                            "Active Route: Direct via Gaming DNS ($cleanSelectedDns)",
+                            "مسیر تست فعلی: مستقیم با DNS گیم ($cleanSelectedDns)",
                         )
                     },
                     style = MaterialTheme.typography.labelSmall,

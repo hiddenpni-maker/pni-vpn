@@ -1,8 +1,13 @@
 package ir.pnifox.core.vpn
 
 import com.sun.net.httpserver.HttpServer
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
+import ir.pnifox.core.model.GamingMode
+import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.IranPresetsCatalog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -373,6 +378,91 @@ class WhiteGameAndDnsAuditTest {
             cleanUdp.close()
             hijackUdp.close()
             dohServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `gaming dns catalog excludes PDoQ quic URLs, resolves preset matches, and distinguishes DNS-only routes`() {
+        val gamePresets = IranPresetsCatalog.gameDnsPresets
+        assertTrue(gamePresets.any { it.id == "quad9_unfiltered" })
+        assertTrue(gamePresets.any { it.id == "radar_game" })
+        assertFalse(gamePresets.any { it.id == "cf_pdoq" })
+        gamePresets.forEach { preset ->
+            val host = IranPresetsCatalog.extractDnsHostOrIp(preset.address)
+            assertTrue("Expected valid IPv4 for ${preset.id}, got $host", IranPresetsCatalog.isValidIpv4(host))
+        }
+
+        // Prevent "quic" or incomplete "10.202.10." inputs from corrupting Gaming DNS
+        assertEquals("10.202.10.10", IranPresetsCatalog.sanitizeGamingDnsIp("quic"))
+        assertEquals("10.202.10.10", IranPresetsCatalog.sanitizeGamingDnsIp("quic://dns.cloudflare.com"))
+        assertEquals("10.202.10.10", IranPresetsCatalog.sanitizeGamingDnsIp("10.202.10."))
+        assertEquals("78.157.42.100", IranPresetsCatalog.sanitizeGamingDnsIp("78.157.42.100:53"))
+
+        // Stale selectedPresetId must never falsely match an unrelated custom/applied DNS
+        assertNull(IranPresetsCatalog.findMatchingDnsPreset("217.218.127.127:53", selectedPresetId = "google_udp_1"))
+        val shecanMatch = IranPresetsCatalog.findMatchingDnsPreset("178.22.122.100:53", selectedPresetId = "google_udp_1")
+        assertNotNull(shecanMatch)
+        assertEquals("178.22.122.100:53", shecanMatch?.address)
+
+        // Anti-sanction candidates exclude domestic ISP censor resolvers
+        val changerCandidates = DnsE2EScanner.antiSanctionScanCandidates()
+        assertFalse(changerCandidates.any { it.category == "Iran-ISP" })
+        assertTrue(changerCandidates.any { it.ip == "78.157.42.100" })
+
+        // DNS-only vs full VPN tunnel detection
+        assertTrue(
+            IranPresetsCatalog.isDnsOnlyTunnel(
+                ActiveSectionEngine.GAMING,
+                DnsTunnelSettings(),
+                GamingSettings(mode = GamingMode.DNS_ANTI_SANCTION),
+            ),
+        )
+        assertTrue(
+            IranPresetsCatalog.isDnsOnlyTunnel(
+                ActiveSectionEngine.DNS,
+                DnsTunnelSettings(engineType = DnsEngineType.DNS_CHANGER),
+                GamingSettings(),
+            ),
+        )
+        assertFalse(
+            IranPresetsCatalog.isDnsOnlyTunnel(
+                ActiveSectionEngine.GAMING,
+                DnsTunnelSettings(),
+                GamingSettings(mode = GamingMode.AETHER_UDP_QUIC),
+            ),
+        )
+        assertFalse(
+            IranPresetsCatalog.isDnsOnlyTunnel(
+                ActiveSectionEngine.DNS,
+                DnsTunnelSettings(engineType = DnsEngineType.CUSTOM_DNSTT),
+                GamingSettings(),
+            ),
+        )
+    }
+
+    @Test
+    fun `pingPresetResolvers scores clean UDP reply and rejects poisoned or malformed addresses`() = runBlocking {
+        val cleanUdp = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        val cleanThread = thread {
+            val buf = ByteArray(512)
+            val pkt = DatagramPacket(buf, buf.size)
+            runCatching {
+                cleanUdp.soTimeout = 3_000
+                cleanUdp.receive(pkt)
+                val reply = buildDnsReply(pkt.data.copyOf(pkt.length), rcode = 0, answerIpv4 = "104.16.119.50")
+                cleanUdp.send(DatagramPacket(reply, reply.size, pkt.address, pkt.port))
+            }
+        }
+        try {
+            val map = WhiteGameOptimizer.pingPresetResolvers(
+                addresses = listOf("quic://dns.cloudflare.com", "10.202.10.", "127.0.0.1:${cleanUdp.localPort}"),
+                timeoutMs = 1_500,
+            )
+            assertEquals(1, map.size)
+            assertNotNull(map["127.0.0.1"])
+        } finally {
+            cleanUdp.close()
+            cleanThread.join(1_000)
         }
     }
 }

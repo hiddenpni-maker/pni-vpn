@@ -8,9 +8,11 @@ import ir.pnifox.core.database.PnifoxDataRepository
 import ir.pnifox.core.database.PreferencesRepository
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppSettings
+import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.OneTapPreset
@@ -37,6 +39,7 @@ data class GamingUiState(
     val tunnelState: TunnelState = TunnelState.Disconnected,
     val gaming: GamingSettings = GamingSettings(),
     val appSettings: AppSettings = AppSettings(),
+    val isDnsOnlyActive: Boolean = false,
     val activeProfile: ProxyProfile? = null,
     val selectedScenario: ScenarioGoalId? = null,
     val isTestingDnsPing: Boolean = false,
@@ -103,6 +106,7 @@ class GamingViewModel @Inject constructor(
         vpnController.tunnelState,
         preferencesRepo.gamingSettingsFlow,
         preferencesRepo.appSettingsFlow,
+        preferencesRepo.dnsSettingsFlow,
         dataRepo.observeProfiles(),
         preferencesRepo.selectedScenarioIdFlow,
         rtFlags,
@@ -112,18 +116,26 @@ class GamingViewModel @Inject constructor(
         val state = values[0] as TunnelState
         val gaming = values[1] as GamingSettings
         val app = values[2] as AppSettings
+        val dns = values[3] as DnsTunnelSettings
         @Suppress("UNCHECKED_CAST")
-        val profiles = values[3] as List<ProxyProfile>
-        val scenario = values[4] as ScenarioGoalId?
-        val rt = values[5] as GamingRuntimeFlags
-        val tr = values[6] as GamingTrafficTuple
+        val profiles = values[4] as List<ProxyProfile>
+        val scenario = values[5] as ScenarioGoalId?
+        val rt = values[6] as GamingRuntimeFlags
+        val tr = values[7] as GamingTrafficTuple
         @Suppress("UNCHECKED_CAST")
-        val logList = values[7] as List<LogEntry>
+        val logList = values[8] as List<LogEntry>
+        val connected = state as? TunnelState.Connected
+        val isDnsOnly = connected != null && IranPresetsCatalog.isDnsOnlyTunnel(
+            section = connected.section,
+            dnsSettings = dns,
+            gamingSettings = gaming,
+        )
 
         GamingUiState(
             tunnelState = state,
             gaming = gaming,
             appSettings = app,
+            isDnsOnlyActive = isDnsOnly,
             activeProfile = profiles.firstOrNull { it.id == app.activeProfileId },
             selectedScenario = scenario,
             isTestingDnsPing = rt.isTestingDnsPing,
@@ -174,13 +186,11 @@ class GamingViewModel @Inject constructor(
         if (rtFlags.value.isTestingDnsPing) return
         viewModelScope.launch {
             rtFlags.value = rtFlags.value.copy(isTestingDnsPing = true)
-            val targets = listOf("10.202.10.10", "185.55.226.26", "10.202.10.202", "178.22.122.100", "78.157.42.100", "1.1.1.1", "9.9.9.10")
-            val results = DnsE2EScanner.scanResolvers(
-                extraIpsCsv = targets.joinToString(","),
+            val targets = IranPresetsCatalog.gameDnsPresets.map { it.address }
+            val results = WhiteGameOptimizer.pingPresetResolvers(
+                addresses = targets,
                 probeDomain = "auth.riotgames.com",
-            ).associate { res ->
-                res.ip to if (res.isReachable && !res.isPoisoned) res.latencyMs.toInt() else null
-            }
+            )
             rtFlags.value = rtFlags.value.copy(isTestingDnsPing = false, dnsPingMap = results)
         }
     }
@@ -228,9 +238,14 @@ class GamingViewModel @Inject constructor(
     }
 
     private fun currentRouteParams(): Pair<Int?, String?> {
-        val connected = uiState.value.tunnelState as? TunnelState.Connected
-        val socksPort = connected?.localSocksPort?.takeIf { it in 1..65535 }
-        val dnsIp = uiState.value.gaming.selectedDnsIp.trim().takeIf { it.isNotBlank() }
+        val current = uiState.value
+        val connected = current.tunnelState as? TunnelState.Connected
+        val socksPort = if (connected == null || current.isDnsOnlyActive) {
+            null
+        } else {
+            connected.localSocksPort.takeIf { it in 1..65535 }
+        }
+        val dnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(current.gaming.selectedDnsIp)
         return socksPort to dnsIp
     }
 

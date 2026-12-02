@@ -671,6 +671,7 @@ fun DesktopFoxMascot(
 ) {
     val isConnecting = tunnelState is TunnelState.Connecting && tunnelState.section == section
     val isConnected = tunnelState is TunnelState.Connected && tunnelState.section == section
+    val otherConnected = (tunnelState as? TunnelState.Connected)?.takeIf { it.section != section }
     val errState = (tunnelState as? TunnelState.Error)?.takeIf { it.section == section }
     val isError = errState != null
     val isPermissionDenied = errState?.error is ConnectionError.PermissionDenied
@@ -702,12 +703,14 @@ fun DesktopFoxMascot(
         isConnected -> Color(0xFF10B981)
         isConnecting -> DesktopSpatialTokens.AccentCyan
         isError -> Color(0xFFEF4444)
+        otherConnected != null -> DesktopSpatialTokens.AccentCyan
         else -> Color(0xFFF87171)
     }
     val badgeBg = when {
         isConnected -> Color(0xFF10B981).copy(alpha = 0.14f)
         isConnecting -> DesktopSpatialTokens.AccentBlue.copy(alpha = 0.16f)
         isError -> Color(0xFFEF4444).copy(alpha = 0.14f)
+        otherConnected != null -> DesktopSpatialTokens.AccentCyan.copy(alpha = 0.14f)
         else -> foxPrimary.copy(alpha = 0.11f)
     }
 
@@ -739,7 +742,6 @@ fun DesktopFoxMascot(
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val otherConnected = (tunnelState as? TunnelState.Connected)?.takeIf { it.section != section }
                 val headline = when {
                     isConnected -> dtr("You're Connected & Free ✓", "وصل شدی! اینترنت الان آزاده ✓")
                     isConnecting -> dtr("Connecting safely...", "در حال ساخت مسیر امن...")

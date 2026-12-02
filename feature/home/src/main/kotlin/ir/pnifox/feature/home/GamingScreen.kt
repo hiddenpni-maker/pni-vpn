@@ -118,10 +118,11 @@ fun GamingRoute(
     val gamingConnecting = state.tunnelState is TunnelState.Connecting &&
         (state.tunnelState as TunnelState.Connecting).section == ActiveSectionEngine.GAMING
 
-    val gameDnsPresets = remember {
-        IranPresetsCatalog.dnsPresets.filter { it.badge == "Game" || it.id in setOf("cf_udp_1", "cf_pdoq", "quad9_unfiltered") }
+    val gameDnsPresets = remember { IranPresetsCatalog.gameDnsPresets }
+    val cleanSelectedDns = IranPresetsCatalog.sanitizeGamingDnsIp(state.gaming.selectedDnsIp)
+    val selectedDnsPreset = gameDnsPresets.firstOrNull {
+        IranPresetsCatalog.extractDnsHostOrIp(it.address) == cleanSelectedDns
     }
-    val selectedDnsPreset = gameDnsPresets.firstOrNull { it.address.substringBefore(':') == state.gaming.selectedDnsIp.substringBefore(':') }
 
     val gamingMethodsHelp = remember(isFa) {
         GamingMode.entries.joinToString("\n\n") { gm ->
@@ -362,23 +363,23 @@ fun GamingRoute(
                         PnifoxDropdownField(
                             label = "DNS",
                             selectedText = selectedDnsPreset?.let { preset ->
-                                val ip = preset.address.substringBefore(':')
+                                val ip = IranPresetsCatalog.extractDnsHostOrIp(preset.address)
                                 val pStr = if (state.dnsPingMap.containsKey(ip)) {
                                     state.dnsPingMap[ip]?.let { " (${it}ms)" } ?: " (✗)"
                                 } else ""
                                 "${if (isFa) preset.titleFa else preset.titleEn}$pStr"
-                            } ?: state.gaming.selectedDnsIp.ifBlank { "10.202.10.10" },
+                            } ?: cleanSelectedDns,
                             options = gameDnsPresets,
                             selectedItem = selectedDnsPreset,
                             optionLabel = { preset ->
-                                val ip = preset.address.substringBefore(':')
+                                val ip = IranPresetsCatalog.extractDnsHostOrIp(preset.address)
                                 val pStr = if (state.dnsPingMap.containsKey(ip)) {
                                     state.dnsPingMap[ip]?.let { " • ${it}ms" } ?: " • ✗"
                                 } else ""
                                 "${if (isFa) preset.titleFa else preset.titleEn}$pStr"
                             },
                             onSelect = { preset ->
-                                val ip = preset.address.substringBefore(':')
+                                val ip = IranPresetsCatalog.sanitizeGamingDnsIp(preset.address)
                                 viewModel.updateGaming { it.copy(selectedDnsIp = ip) }
                             },
                             icon = Icons.Rounded.Dns,
@@ -394,6 +395,21 @@ fun GamingRoute(
                             Text(if (state.isTestingDnsPing) "..." else tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    var customGameDnsInput by remember(state.gaming.selectedDnsIp) { mutableStateOf(cleanSelectedDns) }
+                    OutlinedTextField(
+                        value = customGameDnsInput,
+                        onValueChange = { raw ->
+                            customGameDnsInput = raw
+                            val host = IranPresetsCatalog.extractDnsHostOrIp(raw)
+                            if (IranPresetsCatalog.isValidIpv4(host)) {
+                                viewModel.updateGaming { it.copy(selectedDnsIp = host) }
+                            }
+                        },
+                        label = { Text(tr("Custom Gaming DNS IP (Auto Secondary Failover)", "آی‌پی DNS دلخواه گیم (پشتیبان دوم خودکار)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
@@ -452,15 +468,18 @@ fun GamingRoute(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (connectedTunnel != null) {
-                            tr(
-                                "Active Route: Through VPN Tunnel (SOCKS5 :${connectedTunnel.localSocksPort})",
-                                "مسیر تست فعلی: از داخل تونل متصل (پورت :${connectedTunnel.localSocksPort})",
+                        text = when {
+                            connectedTunnel != null && !state.isDnsOnlyActive -> tr(
+                                "Active Route: Through ${connectedTunnel.section.titleEn} Tunnel (SOCKS5 :${connectedTunnel.localSocksPort})",
+                                "مسیر تست فعلی: از داخل تونل ${connectedTunnel.section.titleFa} (پورت :${connectedTunnel.localSocksPort})",
                             )
-                        } else {
-                            tr(
-                                "Active Route: Direct via Gaming DNS (${state.gaming.selectedDnsIp.ifBlank { "OS DNS" }})",
-                                "مسیر تست فعلی: مستقیم با DNS گیم (${state.gaming.selectedDnsIp.ifBlank { "سیستم" }})",
+                            state.isDnsOnlyActive -> tr(
+                                "Active Route: Anti-Sanction DNS Mode ($cleanSelectedDns) — Direct Low-Ping",
+                                "مسیر تست فعلی: حالت DNS ضدتحریم ($cleanSelectedDns) — مستقیم بدون افت پینگ",
+                            )
+                            else -> tr(
+                                "Active Route: Direct via Gaming DNS ($cleanSelectedDns)",
+                                "مسیر تست فعلی: مستقیم با DNS گیم ($cleanSelectedDns)",
                             )
                         },
                         style = MaterialTheme.typography.labelSmall,

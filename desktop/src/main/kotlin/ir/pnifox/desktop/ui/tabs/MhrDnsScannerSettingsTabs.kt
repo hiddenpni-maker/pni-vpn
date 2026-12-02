@@ -588,10 +588,11 @@ fun DnsDesktopTab(
             DesktopCard {
                 Text(dtr("DNS Resolver Presets", "پیش‌تنظیم‌های سرور DNS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                val activePreset = IranPresetsCatalog.dnsPresets.firstOrNull { it.id == dns.selectedPresetId } ?: IranPresetsCatalog.dnsPresets.first()
+                val activePreset = IranPresetsCatalog.findMatchingDnsPreset(dns.resolverAddress, dns.selectedPresetId)
                 DesktopDropdownButton(
                     label = dtr("DNS Server List", "لیست سرورهای DNS"),
-                    selectedText = "${if (isFa) activePreset.titleFa else activePreset.titleEn} (${activePreset.address})",
+                    selectedText = activePreset?.let { "${if (isFa) it.titleFa else it.titleEn} (${it.address})" }
+                        ?: dtr("Custom (${dns.resolverAddress.ifBlank { "1.1.1.1" }})", "DNS سفارشی (${dns.resolverAddress.ifBlank { "1.1.1.1" }})"),
                     options = IranPresetsCatalog.dnsPresets,
                     selectedItem = activePreset,
                     optionLabel = { p -> "${if (isFa) p.titleFa else p.titleEn} (${p.address})" },
@@ -619,7 +620,14 @@ fun DnsDesktopTab(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = dns.resolverAddress,
-                        onValueChange = { v -> holder.updateDns { it.copy(resolverAddress = v) } },
+                        onValueChange = { v ->
+                            holder.updateDns {
+                                it.copy(
+                                    resolverAddress = v,
+                                    selectedPresetId = IranPresetsCatalog.findMatchingDnsPreset(v)?.id.orEmpty(),
+                                )
+                            }
+                        },
                         label = { Text(dtr("Primary DNS (Preferred)", "DNS اول / اصلی")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -681,10 +689,26 @@ fun DnsDesktopTab(
                         }
                     }
                     if (dns.innerProtocol == DnsInnerProtocol.SSH) {
+                        var showSshPassword by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(value = dns.sshUsername, onValueChange = { v -> holder.updateDns { it.copy(sshUsername = v) } }, label = { Text("SSH Username") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dns.sshPassword, onValueChange = { v -> holder.updateDns { it.copy(sshPassword = v) } }, label = { Text("SSH Password") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(
+                                value = dns.sshPassword,
+                                onValueChange = { v -> holder.updateDns { it.copy(sshPassword = v) } },
+                                label = { Text("SSH Password") },
+                                visualTransformation = if (showSshPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showSshPassword = !showSshPassword }) {
+                                        Icon(
+                                            imageVector = if (showSshPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (showSshPassword) "Hide password" else "Show password",
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -895,8 +919,18 @@ fun DnsDesktopTab(
                             diag.bestLeakIp?.let { bestIp ->
                                 Button(
                                     onClick = {
-                                        holder.updateDns { it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "$bestIp:53", secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(bestIp)) }
-                                        holder.updateGaming { it.copy(selectedDnsIp = bestIp) }
+                                        val matchedId = IranPresetsCatalog.findMatchingDnsPreset("$bestIp:53")?.id.orEmpty()
+                                        holder.updateDns {
+                                            it.copy(
+                                                mode = DnsTunnelMode.UDP,
+                                                selectedPresetId = matchedId,
+                                                resolverAddress = "$bestIp:53",
+                                                secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(bestIp),
+                                            )
+                                        }
+                                        if (dns.engineType == DnsEngineType.DNS_CHANGER) {
+                                            holder.updateGaming { it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(bestIp)) }
+                                        }
                                         holder.setBanner("Applied clean DNS $bestIp:53")
                                     },
                                     shape = RoundedCornerShape(10.dp),
@@ -941,8 +975,18 @@ fun DnsDesktopTab(
                                     if (res.isReachable && !res.isPoisoned) {
                                         OutlinedButton(
                                             onClick = {
-                                                holder.updateDns { it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "${res.ip}:53", secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(res.ip)) }
-                                                holder.updateGaming { it.copy(selectedDnsIp = res.ip) }
+                                                val matchedId = IranPresetsCatalog.findMatchingDnsPreset("${res.ip}:53")?.id.orEmpty()
+                                                holder.updateDns {
+                                                    it.copy(
+                                                        mode = DnsTunnelMode.UDP,
+                                                        selectedPresetId = matchedId,
+                                                        resolverAddress = "${res.ip}:53",
+                                                        secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(res.ip),
+                                                    )
+                                                }
+                                                if (dns.engineType == DnsEngineType.DNS_CHANGER) {
+                                                    holder.updateGaming { it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(res.ip)) }
+                                                }
                                                 holder.setBanner("Applied clean DNS ${res.ip}:53")
                                             },
                                             shape = RoundedCornerShape(8.dp),

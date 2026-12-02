@@ -1,5 +1,6 @@
 package ir.pnifox.core.vpn
 
+import ir.pnifox.core.model.DnsEngineType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -125,13 +126,14 @@ object DnsE2EScanner {
         timeoutMs: Int = 1_800,
         blackoutLeakCheck: Boolean = false,
         tunnelNameserver: String = "",
+        candidates: List<DnsResolverCandidate> = builtInCandidates,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): List<DnsE2EResult> = coroutineScope {
         val extras = extraIpsCsv.split(',', '\n', ' ')
             .map { it.trim().substringBefore(':') }
             .filter { it.count { ch -> ch == '.' } == 3 }
             .map { DnsResolverCandidate("Custom ($it)", it, "Custom") }
-        val allCandidates = (builtInCandidates + extras).distinctBy { it.ip }
+        val allCandidates = (candidates + extras).distinctBy { it.ip }
         val total = allCandidates.size
         val doneCount = AtomicInteger(0)
         val sem = Semaphore(concurrency.coerceIn(1, 16))
@@ -155,6 +157,45 @@ object DnsE2EScanner {
             compareBy<DnsE2EResult>(
                 { !(it.isReachable && !it.isPoisoned) },
                 { !it.nsLeakVerified },
+                { it.latencyMs },
+            ),
+        )
+    }
+
+    /** Anti-sanction + clean global resolvers (excludes domestic ISP resolvers that censor games/apps). */
+    fun antiSanctionScanCandidates(): List<DnsResolverCandidate> =
+        builtInCandidates.filter { it.category != "Iran-ISP" }
+
+    /**
+     * Runs Port-53 scan tuned to the selected [engineType]:
+     * - `DNS_CHANGER`: scans anti-sanction/global resolvers against `auth.riotgames.com` without NS-leak check.
+     * - Tunnel modes (`CUSTOM_DNSTT` / `AUTO_TUNNEL`): scans domestic ISP & global resolvers for external NS/TXT leak.
+     */
+    suspend fun scanResolversForEngine(
+        engineType: DnsEngineType,
+        extraIpsCsv: String = "",
+        tunnelNameserver: String = "",
+        blackoutLeakCheck: Boolean = true,
+        timeoutMs: Int = 1_800,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
+    ): List<DnsE2EResult> {
+        val isChanger = engineType == DnsEngineType.DNS_CHANGER
+        val probeHost = if (isChanger) "auth.riotgames.com" else "youtube.com"
+        val checkLeak = blackoutLeakCheck && !isChanger
+        val results = scanResolvers(
+            extraIpsCsv = extraIpsCsv,
+            probeDomain = probeHost,
+            timeoutMs = timeoutMs,
+            blackoutLeakCheck = checkLeak,
+            tunnelNameserver = tunnelNameserver,
+            candidates = if (isChanger) antiSanctionScanCandidates() else builtInCandidates,
+            onProgress = onProgress,
+        )
+        if (!isChanger) return results
+        return results.sortedWith(
+            compareBy<DnsE2EResult>(
+                { !(it.isReachable && !it.isPoisoned) },
+                { it.category != "Gaming" && it.category != "Custom" },
                 { it.latencyMs },
             ),
         )

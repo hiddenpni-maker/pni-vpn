@@ -99,5 +99,17 @@ class WindowsTunConfigBuilderTest {
         )
         assertTrue(wlJson.contains("\"process_name\":[\"chrome.exe\"]"))
         assertTrue(wlJson.contains("\"final\":\"dns-direct\""))
+
+        // Malformed "quic" or DoH URL in secondary fallback must never emit invalid UDP host strings
+        val sanitizedDnsOnlyJson = WindowsTunConfigBuilder.buildTunBridgeConfig(
+            appSettings = AppSettings(),
+            dnsChangerOnly = true,
+            overrideResolver = "quic",
+            secondaryOverrideResolver = "https://dns.google/dns-query",
+        )
+        assertFalse(sanitizedDnsOnlyJson.contains("\"server\":\"quic\""))
+        assertFalse(sanitizedDnsOnlyJson.contains("\"server\":\"https\""))
+        assertTrue(sanitizedDnsOnlyJson.contains("\"server\":\"10.202.10.10\""))
+        assertTrue(sanitizedDnsOnlyJson.contains("\"server\":\"178.22.122.100\""))
     }
 }

@@ -12,6 +12,7 @@ import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.TelegramProxyEntry
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.LogEntry
 import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.MasqueTransport
@@ -152,7 +153,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.6",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.7",
 )
 
 private data class RuntimeUiFlags(
@@ -600,13 +601,11 @@ class DesktopStateHolder {
         if (flags.value.isTestingGamingPings) return
         scope.launch {
             flags.value = flags.value.copy(isTestingGamingPings = true)
-            val targets = listOf("10.202.10.10", "185.55.226.26", "10.202.10.202", "178.22.122.100", "78.157.42.100", "1.1.1.1", "9.9.9.10")
-            val results = ir.pnifox.core.vpn.DnsE2EScanner.scanResolvers(
-                extraIpsCsv = targets.joinToString(","),
+            val targets = IranPresetsCatalog.gameDnsPresets.map { it.address }
+            val results = ir.pnifox.core.vpn.WhiteGameOptimizer.pingPresetResolvers(
+                addresses = targets,
                 probeDomain = "auth.riotgames.com",
-            ).associate { res ->
-                res.ip to if (res.isReachable && !res.isPoisoned) res.latencyMs.toInt() else null
-            }
+            )
             flags.value = flags.value.copy(isTestingGamingPings = false, gamingPingResults = results)
         }
     }
@@ -979,8 +978,19 @@ class DesktopStateHolder {
     }
 
     private fun gamingRouteParams(): Pair<Int?, String?> {
-        val socksPort = controller.activeProxyPorts().second?.takeIf { it in 1..65535 }
-        val dnsIp = store.stateFlow.value.gamingSettings.selectedDnsIp.trim().takeIf { it.isNotBlank() }
+        val persisted = store.stateFlow.value
+        val connected = controller.tunnelState.value as? TunnelState.Connected
+        val isDnsOnly = connected != null && IranPresetsCatalog.isDnsOnlyTunnel(
+            section = connected.section,
+            dnsSettings = persisted.dnsSettings,
+            gamingSettings = persisted.gamingSettings,
+        )
+        val socksPort = if (connected == null || isDnsOnly) {
+            null
+        } else {
+            controller.activeProxyPorts().second?.takeIf { it in 1..65535 }
+        }
+        val dnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(persisted.gamingSettings.selectedDnsIp)
         return socksPort to dnsIp
     }
 
@@ -1028,10 +1038,11 @@ class DesktopStateHolder {
         val server = flags.value.speedTest.server
         val connected = controller.tunnelState.value as? TunnelState.Connected
         val persisted = store.stateFlow.value
-        val isDnsOnly = connected != null && (
-            (connected.section == ActiveSectionEngine.DNS && persisted.dnsSettings.engineType == ir.pnifox.core.model.DnsEngineType.DNS_CHANGER) ||
-                (connected.section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == ir.pnifox.core.model.GamingMode.DNS_ANTI_SANCTION)
-            )
+        val isDnsOnly = connected != null && IranPresetsCatalog.isDnsOnlyTunnel(
+            section = connected.section,
+            dnsSettings = persisted.dnsSettings,
+            gamingSettings = persisted.gamingSettings,
+        )
         val bypassDomestic = server == ir.pnifox.core.vpn.SpeedTestServer.IRAN_DOMESTIC && persisted.appSettings.bypassIranEnabled
         // Route through the active core's local SOCKS5 port (10818 in WinTUN, 10820 in System Proxy)
         // because pnifox.exe itself is bypassed by WinTUN to prevent routing loops.

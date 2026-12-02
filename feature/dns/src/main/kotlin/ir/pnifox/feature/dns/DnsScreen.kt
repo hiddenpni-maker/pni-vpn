@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -79,6 +80,7 @@ import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsInnerProtocol
 import ir.pnifox.core.model.DnsTunnelMode
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.ui.CoreLogsModalSheet
@@ -131,7 +133,10 @@ fun DnsRoute(
         }
     }
 
-    val selectedPreset = state.presets.firstOrNull { it.id == state.settings.selectedPresetId }
+    val selectedPreset = IranPresetsCatalog.findMatchingDnsPreset(
+        resolverAddress = state.settings.resolverAddress,
+        selectedPresetId = state.settings.selectedPresetId,
+    )
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -580,7 +585,13 @@ fun DnsRoute(
                         ) {
                             Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Paste & Apply", "پیست از کلیپ‌بورد"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                tr("Paste & Apply", "پیست از کلیپ‌بورد"),
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
                         }
                         Button(
                             onClick = { viewModel.importSlipnetLink(slipnetPasteInput, isFa) },
@@ -588,7 +599,13 @@ fun DnsRoute(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(tr("Apply Link", "اعمال لینک"), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                tr("Apply Link", "اعمال لینک"),
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
                         }
                     }
                     state.slipnetImportFeedback?.let { fb ->
@@ -631,7 +648,12 @@ fun DnsRoute(
                         ) {
                             if (state.isScanningE2e) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(4.dp))
-                            Text(if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Scan Leak", "اسکن نشتی"), maxLines = 1)
+                            Text(
+                                if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Scan Leak", "اسکن نشتی"),
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))

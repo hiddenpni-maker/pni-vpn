@@ -14,6 +14,7 @@ import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.MhrDefaultSniPool
@@ -344,24 +345,25 @@ class WindowsVpnController(
                     }
                     ActiveSectionEngine.GAMING -> {
                         val gaming = persisted.gamingSettings
+                        val cleanGamingDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp)
                         when (gaming.mode) {
                             GamingMode.DNS_ANTI_SANCTION -> {
-                                val dnsIp = gaming.selectedDnsIp.substringBefore(':').ifBlank { "10.202.10.10" }
-                                bypassIps += dnsIp
-                                activeEndpointLabel = "Game DNS • ${gaming.selectedDnsIp}"
-                                startGamingDns(gaming, app, internalSocksPort) { lastLogLine = it }
+                                bypassIps += cleanGamingDns
+                                activeEndpointLabel = "Game DNS • $cleanGamingDns"
+                                startGamingDns(gaming.copy(selectedDnsIp = cleanGamingDns), app, internalSocksPort) { lastLogLine = it }
                             }
                             GamingMode.LOCAL_DPI_DESYNC -> {
-                                val cleanDns = gaming.selectedDnsIp.substringBefore(':').ifBlank { "1.1.1.1" }
-                                bypassIps += listOf(cleanDns, "1.1.1.1", "8.8.8.8")
+                                val cleanDesyncDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp, fallback = "1.1.1.1")
+                                bypassIps += listOf(cleanDesyncDns, "1.1.1.1", "8.8.8.8")
                                 activeEndpointLabel = "Local DPI Desync (No Server)"
-                                startLocalDesync(gaming, internalSocksPort)
+                                startLocalDesync(gaming.copy(selectedDnsIp = cleanDesyncDns), internalSocksPort)
                             }
                             GamingMode.AETHER_UDP_QUIC -> {
                                 activeEndpointLabel = "Gaming QUIC v2 • WARP"
-                                val gamingDnsIp = gaming.selectedDnsIp.substringBefore(':').trim()
-                                    .takeIf { it.count { c -> c == '.' } == 3 }
-                                    ?: app.localDns.ifBlank { "1.1.1.1" }
+                                val gamingDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(
+                                    gaming.selectedDnsIp,
+                                    fallback = app.localDns.ifBlank { "1.1.1.1" },
+                                )
                                 val tuned = argBuilder.isolatedWarpAetherSettings(
                                     base = aether,
                                     masqueTransport = if (gaming.preferQuicV2H3) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
@@ -417,8 +419,8 @@ class WindowsVpnController(
                         startFirefoxVpnCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
-                        val cleanDnsHost = dns.resolverAddress.removePrefix("https://").removePrefix("quic://").removePrefix("tls://").substringBefore('/').substringBefore(':')
-                        if (cleanDnsHost.count { it == '.' } == 3) bypassIps += cleanDnsHost
+                        val cleanDnsHost = IranPresetsCatalog.extractDnsHostOrIp(dns.resolverAddress)
+                        if (IranPresetsCatalog.isValidIpv4(cleanDnsHost)) bypassIps += cleanDnsHost
                         activeEndpointLabel = when (dns.engineType) {
                             DnsEngineType.AUTO_TUNNEL -> "Auto DNS • ${dns.resolverAddress}"
                             DnsEngineType.DNS_CHANGER -> "DNS Changer • ${dns.resolverAddress}"
@@ -428,18 +430,17 @@ class WindowsVpnController(
                     }
                 }
 
-                val isDnsChangerOnly = (section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION) ||
-                    (section == ActiveSectionEngine.DNS && dns.engineType == DnsEngineType.DNS_CHANGER)
+                val isDnsChangerOnly = IranPresetsCatalog.isDnsOnlyTunnel(section, dns, persisted.gamingSettings)
+                val cleanGamingIp = IranPresetsCatalog.sanitizeGamingDnsIp(persisted.gamingSettings.selectedDnsIp)
                 val overrideResolver = when {
-                    section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
-                        persisted.gamingSettings.selectedDnsIp.ifBlank { "10.202.10.10" }
+                    section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION -> cleanGamingIp
                     section == ActiveSectionEngine.DNS && dns.engineType == DnsEngineType.DNS_CHANGER ->
                         dns.resolverAddress.ifBlank { "1.1.1.1" }
                     else -> null
                 }
                 val secondaryOverrideResolver = when {
                     section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
-                        DnsE2EScanner.pairedSecondaryFor(persisted.gamingSettings.selectedDnsIp).ifBlank { null }
+                        DnsE2EScanner.pairedSecondaryFor(cleanGamingIp).ifBlank { null }
                     section == ActiveSectionEngine.DNS && dns.engineType == DnsEngineType.DNS_CHANGER ->
                         dns.secondaryResolverAddress.trim().ifBlank { null }
                     else -> null
@@ -1321,14 +1322,16 @@ class WindowsVpnController(
             null
         } else {
             val persisted = store.stateFlow.value
-            val isDnsProbe = (connected.section == ActiveSectionEngine.DNS && persisted.dnsSettings.engineType == DnsEngineType.DNS_CHANGER) ||
-                (connected.section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION)
+            val isDnsProbe = IranPresetsCatalog.isDnsOnlyTunnel(connected.section, persisted.dnsSettings, persisted.gamingSettings)
             val rtt = when {
                 connected.section == ActiveSectionEngine.DNS && persisted.dnsSettings.engineType == DnsEngineType.DNS_CHANGER ->
                     RealDelaySocketProber.measureDnsResolverLatencyMs(persisted.dnsSettings)
                 connected.section == ActiveSectionEngine.GAMING && persisted.gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
                     RealDelaySocketProber.measureDnsResolverLatencyMs(
-                        persisted.dnsSettings.copy(mode = DnsTunnelMode.UDP, resolverAddress = persisted.gamingSettings.selectedDnsIp),
+                        persisted.dnsSettings.copy(
+                            mode = DnsTunnelMode.UDP,
+                            resolverAddress = IranPresetsCatalog.sanitizeGamingDnsIp(persisted.gamingSettings.selectedDnsIp),
+                        ),
                     )
                 else -> RealDelaySocketProber.probeHttp204ViaSocks5("127.0.0.1", activeSocksGatewayPort ?: connected.localSocksPort)
             }
@@ -1977,12 +1980,12 @@ class WindowsVpnController(
             allowLan = false,
             bypassIranEnabled = gaming.bypassIranGameTraffic,
         )
-        val primaryIp = gaming.selectedDnsIp.ifBlank { "10.202.10.10" }
+        val cleanDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp)
         val dnsStub = DnsTunnelSettings().copy(
             engineType = DnsEngineType.DNS_CHANGER,
             mode = DnsTunnelMode.UDP,
-            resolverAddress = primaryIp,
-            secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(primaryIp),
+            resolverAddress = cleanDns,
+            secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(cleanDns),
         )
         val cfg = File(store.runtimeDir, "xray-gaming-dns.json")
         cfg.writeText(
@@ -2008,7 +2011,7 @@ class WindowsVpnController(
             bindHost = "127.0.0.1",
             fragmentChunkSize = gaming.desyncChunkLen,
             fragmentDelayMs = 2L,
-            preferCleanDns = gaming.selectedDnsIp.substringBefore(':').ifBlank { "1.1.1.1" },
+            preferCleanDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp, fallback = "1.1.1.1"),
             onLog = { msg -> logs.append("DPI-Desync", LogLevel.INFO, msg) },
         )
         srv.start()
@@ -2025,18 +2028,16 @@ class WindowsVpnController(
         onProgress: ((Int, Int) -> Unit)? = null,
     ): List<DnsE2EResult> = withContext(Dispatchers.IO) {
         val dns = store.stateFlow.value.dnsSettings
-        val probeHost = if (dns.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
-        val checkLeak = dns.engineType != DnsEngineType.DNS_CHANGER
-        val results = DnsE2EScanner.scanResolvers(
+        val results = DnsE2EScanner.scanResolversForEngine(
+            engineType = dns.engineType,
             extraIpsCsv = extraCsv,
-            probeDomain = probeHost,
-            blackoutLeakCheck = checkLeak,
             tunnelNameserver = dns.nameserver,
+            blackoutLeakCheck = true,
             onProgress = onProgress,
         )
         val cleanCount = results.count { it.isReachable && !it.isPoisoned }
         val poisonedCount = results.count { it.isPoisoned }
-        logs.append("DNS-E2E", LogLevel.INFO, "Zero-ICMP Port-53 scan complete: $cleanCount clean, $poisonedCount poisoned (10.10.34.x).")
+        logs.append("DNS-E2E", LogLevel.INFO, "Zero-ICMP Port-53 scan complete (${dns.engineType.name}): $cleanCount clean, $poisonedCount poisoned (10.10.34.x).")
         results
     }
 }

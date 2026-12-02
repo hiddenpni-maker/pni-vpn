@@ -198,7 +198,12 @@ class DnsViewModel @Inject constructor(
     }
 
     fun setResolverAddress(value: String) = viewModelScope.launch {
-        preferencesRepo.updateDnsSettings { it.copy(resolverAddress = value) }
+        preferencesRepo.updateDnsSettings {
+            it.copy(
+                resolverAddress = value,
+                selectedPresetId = IranPresetsCatalog.findMatchingDnsPreset(value)?.id.orEmpty(),
+            )
+        }
     }
 
     fun setSecondaryResolverAddress(value: String) = viewModelScope.launch {
@@ -315,13 +320,11 @@ class DnsViewModel @Inject constructor(
                 e2eScanProgress = "Scanning Port-53 resolvers & external NS leak...",
             )
             val dns = uiState.value.settings
-            val probeHost = if (dns.engineType == DnsEngineType.DNS_CHANGER) "cloudflare.com" else "youtube.com"
-            val checkLeak = blackoutLeakCheck && dns.engineType != DnsEngineType.DNS_CHANGER
-            val results = DnsE2EScanner.scanResolvers(
+            val results = DnsE2EScanner.scanResolversForEngine(
+                engineType = dns.engineType,
                 extraIpsCsv = extraCsv,
-                probeDomain = probeHost,
-                blackoutLeakCheck = checkLeak,
                 tunnelNameserver = dns.nameserver,
+                blackoutLeakCheck = blackoutLeakCheck,
             ) { done, total ->
                 runtimeFlags.value = runtimeFlags.value.copy(e2eScanProgress = "Scanned $done/$total resolvers (UDP/53)...")
             }
@@ -361,6 +364,7 @@ class DnsViewModel @Inject constructor(
                         it.copy(
                             engineType = DnsEngineType.CUSTOM_DNSTT,
                             mode = cfg.tunnelMode,
+                            selectedPresetId = IranPresetsCatalog.findMatchingDnsPreset(cfg.resolverAddress)?.id.orEmpty(),
                             resolverAddress = cfg.resolverAddress,
                             secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(cfg.resolverAddress),
                             nameserver = cfg.nameserver,
@@ -428,12 +432,21 @@ class DnsViewModel @Inject constructor(
     }
 
     fun applyScannedDnsIp(ip: String) {
+        val currentEngine = uiState.value.settings.engineType
+        val matchedPresetId = IranPresetsCatalog.findMatchingDnsPreset("$ip:53")?.id.orEmpty()
         viewModelScope.launch {
             preferencesRepo.updateDnsSettings {
-                it.copy(mode = DnsTunnelMode.UDP, resolverAddress = "$ip:53", secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(ip))
+                it.copy(
+                    mode = DnsTunnelMode.UDP,
+                    selectedPresetId = matchedPresetId,
+                    resolverAddress = "$ip:53",
+                    secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(ip),
+                )
             }
-            preferencesRepo.updateGamingSettings {
-                it.copy(selectedDnsIp = ip)
+            if (currentEngine == DnsEngineType.DNS_CHANGER) {
+                preferencesRepo.updateGamingSettings {
+                    it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(ip))
+                }
             }
             runtimeFlags.value = runtimeFlags.value.copy(probeStatus = "Applied clean DNS $ip:53")
         }

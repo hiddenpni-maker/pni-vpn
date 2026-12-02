@@ -14,6 +14,7 @@ import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.MhrSettings
 import ir.pnifox.core.model.OneTapPreset
@@ -252,7 +253,7 @@ class NativeProcessManager @Inject constructor(
         GamingMode.DNS_ANTI_SANCTION -> {
             onStageUpdate("Starting Anti-Sanction Gaming DNS...", "در حال فعال‌سازی DNS ضدتحریم گیم...")
             val gamingApp = appSettings.copy(bypassIranEnabled = gaming.bypassIranGameTraffic)
-            val primaryIp = gaming.selectedDnsIp.ifBlank { "10.202.10.10" }
+            val primaryIp = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp)
             val dnsStub = DnsTunnelSettings().copy(
                 engineType = DnsEngineType.DNS_CHANGER,
                 mode = ir.pnifox.core.model.DnsTunnelMode.UDP,
@@ -269,7 +270,7 @@ class NativeProcessManager @Inject constructor(
                 bindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1",
                 fragmentChunkSize = gaming.desyncChunkLen,
                 fragmentDelayMs = 2L,
-                preferCleanDns = gaming.selectedDnsIp.substringBefore(':').ifBlank { "1.1.1.1" },
+                preferCleanDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp, fallback = "1.1.1.1"),
                 protectTcpSocket = activeSocketProtector,
                 protectUdpSocket = activeDatagramProtector,
                 onLog = { msg -> logs.append("DPI-Desync", LogLevel.INFO, msg) },
@@ -292,9 +293,10 @@ class NativeProcessManager @Inject constructor(
                 onStageUpdate("Preparing WARP gaming identity...", "در حال آماده‌سازی هویت گیمینگ WARP...")
                 ensureMasqueIdentityIfMissing(aetherSettings)
             }
-            val gamingDnsIp = gaming.selectedDnsIp.substringBefore(':').trim()
-                .takeIf { it.count { c -> c == '.' } == 3 }
-                ?: appSettings.localDns.ifBlank { "1.1.1.1" }
+            val gamingDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(
+                gaming.selectedDnsIp,
+                fallback = appSettings.localDns.ifBlank { "1.1.1.1" },
+            )
             val gamingApp = appSettings.copy(
                 mtu = gaming.udpMtu,
                 localDns = gamingDnsIp,

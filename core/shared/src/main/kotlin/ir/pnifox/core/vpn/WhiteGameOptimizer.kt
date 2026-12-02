@@ -1,5 +1,6 @@
 package ir.pnifox.core.vpn
 
+import ir.pnifox.core.model.IranPresetsCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -158,7 +159,13 @@ object WhiteGameOptimizer {
     private val sinkholePrefixes = listOf("10.10.34.", "10.10.35.", "10.10.36.", "127.0.0.")
 
     private fun parseHostAndPort(raw: String, defaultPort: Int): Pair<String, Int> {
-        val cleaned = raw.trim().removePrefix("udp://").removePrefix("tls://")
+        val cleaned = raw.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("quic://")
+            .removePrefix("tls://")
+            .removePrefix("udp://")
+            .removePrefix("tcp://")
         if (cleaned.startsWith("[")) {
             val end = cleaned.indexOf(']')
             if (end > 0) {
@@ -188,6 +195,41 @@ object WhiteGameOptimizer {
     private fun computeJitterMs(samples: List<Int>): Int? {
         if (samples.size < 2) return null
         return samples.zipWithNext { a, b -> abs(b - a) }.average().toInt()
+    }
+
+    /**
+     * Fast parallel UDP Port-53 ping scoped strictly to the provided preset [addresses]
+     * (rejects sinkhole/poisoned `10.10.34.x` replies without scanning unrelated resolvers).
+     */
+    suspend fun pingPresetResolvers(
+        addresses: List<String>,
+        probeDomain: String = "auth.riotgames.com",
+        timeoutMs: Int = 1800,
+    ): Map<String, Int?> = withContext(Dispatchers.IO) {
+        val targets = addresses
+            .mapNotNull { raw ->
+                val (host, port) = parseHostAndPort(raw, 53)
+                if (IranPresetsCatalog.isValidIpv4(host)) host to port else null
+            }
+            .distinctBy { it.first }
+        val sem = Semaphore(8)
+        coroutineScope {
+            targets.map { (ip, port) ->
+                async {
+                    sem.withPermit {
+                        val out = DnsWireCodec.sendUdpDnsQuery(
+                            resolverIp = ip,
+                            domain = probeDomain,
+                            qType = DnsWireCodec.QTYPE_A,
+                            port = port,
+                            timeoutMs = timeoutMs,
+                        )
+                        val clean = out.isCleanResolved && !isSinkholeIp(out.firstIpv4.orEmpty())
+                        ip to if (clean) (out.latencyMs ?: 1).coerceAtLeast(1) else null
+                    }
+                }
+            }.awaitAll().toMap()
+        }
     }
 
     suspend fun runDnsSpyScan(

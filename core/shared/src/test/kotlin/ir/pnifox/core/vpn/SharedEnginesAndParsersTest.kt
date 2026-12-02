@@ -60,7 +60,7 @@ class SharedEnginesAndParsersTest {
                 val inp = sock.getInputStream()
                 val buf = ByteArray(1024)
                 val deadline = System.currentTimeMillis() + 3_000L
-                while (receivedOnUpstream.size() < 69 && System.currentTimeMillis() < deadline) {
+                while (receivedOnUpstream.size() < 64 && System.currentTimeMillis() < deadline) {
                     val n = inp.read(buf)
                     if (n <= 0) break
                     receivedOnUpstream.write(buf, 0, n)
@@ -121,8 +121,8 @@ class SharedEnginesAndParsersTest {
             }
             acceptThread.join(3_000)
             val captured = receivedOnUpstream.toByteArray()
-            // Must contain TLS handshake record(s) reconstructed cleanly
-            assertTrue("Expected at least 69 bytes (original + extra 5B record header)", captured.size >= 64)
+            // Pure TCP SNI split preserves exact ClientHello bytes without altering TLS record headers
+            assertEquals("Expected exact 64 ClientHello bytes", 64, captured.size)
             assertEquals(0x16.toByte(), captured[0])
             val (_, tx) = proxy.bytesSnapshot()
             assertTrue("Expected positive tx byte count", tx >= 64L)

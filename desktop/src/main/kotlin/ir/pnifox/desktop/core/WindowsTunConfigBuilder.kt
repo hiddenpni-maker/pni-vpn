@@ -1,6 +1,7 @@
 package ir.pnifox.desktop.core
 
 import ir.pnifox.core.model.AppSettings
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.ParsedRuleKind
 import ir.pnifox.core.model.PnifoxRulesetsCatalog
 import kotlinx.serialization.json.JsonArray
@@ -141,8 +142,14 @@ object WindowsTunConfigBuilder {
         overrideResolver: String? = null,
         secondaryOverrideResolver: String? = null,
     ): String {
+        val rawPrimary = overrideResolver?.ifBlank { null } ?: appSettings.localDns
+        val sanitizedPrimary = if (rawPrimary.trim().equals("quic", ignoreCase = true)) {
+            "10.202.10.10"
+        } else {
+            rawPrimary
+        }
         val resolvedDns = buildSingBoxDnsServer(
-            raw = overrideResolver?.ifBlank { null } ?: appSettings.localDns,
+            raw = sanitizedPrimary,
             detourTag = if (dnsChangerOnly) null else "socks-out",
         )
         val perAppProcs = if (isTunMode && !dnsChangerOnly && appSettings.perAppProxyEnabled) {
@@ -170,11 +177,12 @@ object WindowsTunConfigBuilder {
                 }
             }
             putJsonObject("dns") {
-                val fallbackDirectIp = if (dnsChangerOnly && !secondaryOverrideResolver.isNullOrBlank()) {
-                    secondaryOverrideResolver.trim().substringBefore(':')
+                val rawFallback = if (dnsChangerOnly && !secondaryOverrideResolver.isNullOrBlank()) {
+                    secondaryOverrideResolver
                 } else {
-                    appSettings.antiSanctionDns.trim().substringBefore(':').ifBlank { "178.22.122.100" }
+                    appSettings.antiSanctionDns
                 }
+                val fallbackDirectIp = IranPresetsCatalog.sanitizeGamingDnsIp(rawFallback, fallback = "178.22.122.100")
                 putJsonArray("servers") {
                     add(resolvedDns)
                     add(

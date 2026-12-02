@@ -53,6 +53,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -193,7 +194,7 @@ class MainActivity : ComponentActivity() {
             var showChangelogDialog by remember { mutableStateOf(false) }
 
             val installedVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.8.0" }.getOrDefault("2.8.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.8.4" }.getOrDefault("2.8.4")
             }
 
             LaunchedEffect(loadedSettings?.autoCheckUpdates) {
@@ -287,7 +288,12 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
                                     text = tr(
                                         "Current: $installedVersion -> New: ${upd.versionName}",
@@ -296,7 +302,7 @@ class MainActivity : ComponentActivity() {
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (upd.changelog.isNotBlank()) {
-                                    Text(text = upd.changelog.take(450), style = MaterialTheme.typography.bodySmall)
+                                    Text(text = upd.changelog.take(2500), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         },

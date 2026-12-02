@@ -152,7 +152,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.3",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.4",
 )
 
 private data class RuntimeUiFlags(
@@ -1726,7 +1726,10 @@ class DesktopStateHolder {
                 runCatching {
                     controller.disconnectSync(updateState = false)
                     if (isExe) {
-                        ProcessBuilder(file.absolutePath).start()
+                        WindowsPrivilegeHelper.launchWithElevation(
+                            executablePath = file.absolutePath,
+                            elevate = !WindowsPrivilegeHelper.isAdministrator(),
+                        )
                     } else {
                         val appExe = ProcessHandle.current().info().command().orElse("")
                         val appDir = if (appExe.isNotBlank()) File(appExe).parentFile else null
@@ -1735,7 +1738,7 @@ class DesktopStateHolder {
                             psScript.writeText(
                                 "Start-Sleep -Seconds 2\n" +
                                     "Expand-Archive -Path '${file.absolutePath}' -DestinationPath '${appDir.parentFile?.absolutePath ?: appDir.absolutePath}' -Force\n" +
-                                    "if (Test-Path '$appExe') { Start-Process '$appExe' }\n",
+                                    "if (Test-Path '$appExe') { Start-Process -FilePath '$appExe' -Verb RunAs }\n",
                                 Charsets.UTF_8,
                             )
                             ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()

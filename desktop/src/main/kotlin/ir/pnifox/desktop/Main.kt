@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
@@ -85,6 +87,7 @@ import androidx.compose.ui.window.rememberWindowState
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.TunnelState
+import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.core.WindowsSecurityHelper
 import ir.pnifox.desktop.model.DesktopTab
 import ir.pnifox.desktop.model.WindowsTunnelMode
@@ -104,7 +107,22 @@ import ir.pnifox.desktop.ui.tabs.ScannerDesktopTab
 import ir.pnifox.desktop.ui.tabs.ServersDesktopTab
 import ir.pnifox.desktop.ui.tabs.SettingsDesktopTab
 
-fun main() = application {
+fun main(args: Array<String>) {
+    if (WindowsPrivilegeHelper.isWindows() &&
+        WindowsPrivilegeHelper.isPackagedExe() &&
+        !args.contains("--no-auto-elevate") &&
+        !args.contains("--elevated-attempt") &&
+        !WindowsPrivilegeHelper.isAdministrator()
+    ) {
+        val elevated = WindowsPrivilegeHelper.relaunchAsAdministrator(
+            extraArgs = listOf("--elevated-attempt"),
+            waitForUacDecision = true,
+        )
+        if (elevated.isSuccess) {
+            kotlin.system.exitProcess(0)
+        }
+    }
+    application {
     val holder = remember { DesktopStateHolder() }
     val instanceLock = remember { WindowsSecurityHelper.acquireSingleInstanceLock(holder.store.dataDir) }
     val state by holder.uiState.collectAsState()
@@ -578,7 +596,25 @@ fun main() = application {
                             AlertDialog(
                                 onDismissRequest = { showUpdateChangelog = false },
                                 title = { Text(dtr("Update Available (${activeUpd.latestTag})", "نسخه جدید منتشر شد (${activeUpd.latestTag})")) },
-                                text = { Text("${activeUpd.releaseName}\n${activeUpd.changelog.take(400)}") },
+                                text = {
+                                    Column(
+                                        modifier = Modifier
+                                            .heightIn(max = 360.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = dtr(
+                                                "Installed: v${state.appVersion} -> Latest: ${activeUpd.latestTag}",
+                                                "نسخه فعلی: v${state.appVersion} • نسخه جدید: ${activeUpd.latestTag}",
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (activeUpd.changelog.isNotBlank()) {
+                                            Text(activeUpd.changelog.take(2500), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                },
                                 confirmButton = {
                                     Button(onClick = { showUpdateChangelog = false; holder.downloadAndInstallUpdate(activeUpd) }) {
                                         Text(dtr("Download & Install", "دانلود و نصب"))
@@ -650,6 +686,7 @@ fun main() = application {
                 Unit
             }
         }
+    }
     }
 }
 

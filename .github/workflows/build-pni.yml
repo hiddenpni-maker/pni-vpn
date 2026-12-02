@@ -198,28 +198,15 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Run Desktop & Shared Tests and Build Windows Packages
+      - name: Run Desktop & Shared Tests and Build Distributable
         shell: pwsh
         run: |
-          gradle --no-daemon --stacktrace :core:model:test :core:shared:test :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe
+          gradle --no-daemon --stacktrace :core:model:test :core:shared:test :desktop:test :desktop:createReleaseDistributable
 
-      - name: Prepare Windows Portable Zip and Release Checksums
+      - name: Embed Admin UAC Manifest & Build Cyber-Fox Windows Installer + Portable Zip
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path release-windows | Out-Null
-          $exe = Get-ChildItem "desktop\build\compose\binaries\main-release\exe\*.exe" | Select-Object -First 1
-          if (-not $exe) { throw "Missing EXE installer in desktop\build\compose\binaries\main-release\exe" }
-          Copy-Item $exe.FullName "release-windows\pnifox-windows-x64-setup.exe" -Force
-
-          $appDir = Get-ChildItem "desktop\build\compose\binaries\main-release\app" -Directory | Select-Object -First 1
-          if (-not $appDir) { throw "Missing distributable app folder" }
-          Compress-Archive -Path $appDir.FullName -DestinationPath "release-windows\pnifox-windows-x64-portable.zip" -CompressionLevel Optimal -Force
-
-          Get-FileHash release-windows\* -Algorithm SHA256 | ForEach-Object {
-            "$($_.Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($_.Path))"
-          } | Set-Content -Path "release-windows\SHA256SUMS-windows.txt" -Encoding ASCII
-
-          Get-ChildItem release-windows | Format-Table Name, Length -AutoSize
+          powershell -ExecutionPolicy Bypass -File packaging/windows/build-windows-installer.ps1
 
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4
@@ -262,9 +249,23 @@ jobs:
           path: release-bundle
           merge-multiple: true
 
-      - name: Verify Combined Release Bundle
+      - name: Verify Combined Release Bundle & Version Consistency
         shell: bash
         run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          APP_VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          DESK_VER=$(grep -oE 'packageVersion = "[^"]+"' desktop/build.gradle.kts | head -1 | cut -d'"' -f2)
+          echo "Tag=$TAG_VER Android=$APP_VER Desktop=$DESK_VER"
+          if [ "$APP_VER" != "$TAG_VER" ] || [ "$DESK_VER" != "$TAG_VER" ]; then
+            echo "::error::Version mismatch against tag $GITHUB_REF_NAME (Android=$APP_VER Desktop=$DESK_VER)"
+            exit 1
+          fi
+          FA_VER=$(printf '%s' "$TAG_VER" | tr '0123456789' '۰۱۲۳۴۵۶۷۸۹')
+          TOP_NOTES=$(head -n 8 .github/release-notes.md)
+          if ! printf '%s' "$TOP_NOTES" | grep -qE "$TAG_VER|$FA_VER"; then
+            echo "::error::.github/release-notes.md top header does not match $TAG_VER / $FA_VER"
+            exit 1
+          fi
           ls -lh release-bundle/
           sha256sum release-bundle/* || true
 

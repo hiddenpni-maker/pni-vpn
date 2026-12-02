@@ -407,7 +407,7 @@ object RealSpeedTestEngine {
 
     private fun baseSpeedRequestBuilder(url: String): Request.Builder = Request.Builder()
         .url(url)
-        .header("User-Agent", "pnifox-speedtest/2.8.0")
+        .header("User-Agent", "pnifox-speedtest/2.8.4")
         .header("Accept-Encoding", "identity")
         .header("Cache-Control", "no-cache, no-store")
 

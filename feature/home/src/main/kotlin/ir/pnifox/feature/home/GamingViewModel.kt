@@ -272,7 +272,7 @@ class GamingViewModel @Inject constructor(
             val best = WhiteGameOptimizer.findBestGamingDns(res)
             val note = if (best != null) {
                 preferencesRepo.updateGamingSettings { it.copy(selectedDnsIp = best.resolver.ip) }
-                logRingBuffer.append("WhiteGame", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
+                logRingBuffer.append("GamingDNS", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
                 "Applied best DNS: ${best.resolver.nameEn} (${best.resolver.ip}) • ${best.latencyMs}ms"
             } else {
                 "No clean direct Gaming DNS unlocked TLS — enable DPI Desync or MASQUE UDP."

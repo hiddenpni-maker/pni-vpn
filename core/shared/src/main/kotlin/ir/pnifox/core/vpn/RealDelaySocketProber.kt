@@ -18,6 +18,7 @@ object RealDelaySocketProber {
         val tlsOk: Boolean,
         val httpStatus: Int? = null,
         val errorDetail: String? = null,
+        val handshakeRttMs: Int? = null,
     ) {
         val isGeoBlocked: Boolean get() = httpStatus == 403 || httpStatus == 451
     }
@@ -122,10 +123,12 @@ object RealDelaySocketProber {
             val params = tls.sslParameters
             params.serverNames = listOf(SNIHostName(sniHost))
             tls.sslParameters = params
+            val hsStartNs = System.nanoTime()
             tls.startHandshake()
+            val hsRttMs = ((System.nanoTime() - hsStartNs) / 1_000_000L).toInt().coerceAtLeast(1)
 
             if (!checkHttpStatus) {
-                return@use TlsSniCheckResult(tlsOk = true)
+                return@use TlsSniCheckResult(tlsOk = true, handshakeRttMs = hsRttMs)
             }
             val httpStatus = runCatching {
                 val httpReq = "HEAD $path HTTP/1.1\r\nHost: $sniHost\r\nUser-Agent: pnifox/2.8\r\nConnection: close\r\n\r\n"
@@ -134,7 +137,7 @@ object RealDelaySocketProber {
                 val line = tls.inputStream.bufferedReader().readLine() ?: return@runCatching null
                 line.split(' ').getOrNull(1)?.toIntOrNull()
             }.getOrNull()
-            TlsSniCheckResult(tlsOk = true, httpStatus = httpStatus)
+            TlsSniCheckResult(tlsOk = true, httpStatus = httpStatus, handshakeRttMs = hsRttMs)
         }
     }.getOrElse { err ->
         TlsSniCheckResult(tlsOk = false, httpStatus = null, errorDetail = err.message ?: "TLS/DPI error")

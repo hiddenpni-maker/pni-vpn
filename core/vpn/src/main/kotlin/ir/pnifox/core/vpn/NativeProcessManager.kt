@@ -309,7 +309,28 @@ class NativeProcessManager @Inject constructor(
                 masqueTransport = if (gaming.preferQuicV2H3) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
                 quicV2Enabled = gaming.preferQuicV2H3,
             )
-            startAetherDaemon(gamingApp, gamingAether, onStageUpdate, onEndpointDiscovered)
+            val primaryErr = startAetherDaemon(
+                appSettings = gamingApp,
+                aether = gamingAether,
+                onStageUpdate = onStageUpdate,
+                onEndpointDiscovered = onEndpointDiscovered,
+                bindTimeoutOverrideMs = if (gaming.preferQuicV2H3) 15_000L else null,
+            )
+            if (primaryErr != null && gaming.preferQuicV2H3) {
+                logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 15s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
+                onStageUpdate(
+                    "QUIC UDP blocked — switching to fast MASQUE HTTP/2...",
+                    "پورت UDP بسته بود — سوییچ خودکار روی MASQUE HTTP/2...",
+                )
+                val fallbackH2 = argBuilder.isolatedWarpAetherSettings(
+                    base = aetherSettings,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    quicV2Enabled = false,
+                )
+                startAetherDaemon(gamingApp, fallbackH2, onStageUpdate, onEndpointDiscovered)
+            } else {
+                primaryErr
+            }
         }
         GamingMode.CUSTOM_SERVER -> {
             if (activeProfile == null) {
@@ -341,6 +362,7 @@ class NativeProcessManager @Inject constructor(
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
         onCdnPlanSucceeded: (cdnSet: String, ips: String, sni: String) -> Unit = { _, _, _ -> },
         forceFreshScan: Boolean = false,
+        bindTimeoutOverrideMs: Long? = null,
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
         val exe = File(nativeDir, "libaether.so")
@@ -404,6 +426,7 @@ class NativeProcessManager @Inject constructor(
         val hasCachedIp = effectiveAether.endpointIp.isNotBlank() || effectiveAether.lastScannedEndpointIp.isNotBlank()
         val usingCachedAttempt = !forceFreshScan && hasCachedIp
         val timeoutMs = when {
+            bindTimeoutOverrideMs != null -> bindTimeoutOverrideMs
             usingCachedAttempt -> 26_000L // Fail-fast on stale cached IP instead of waiting 120s
             usePsiphon || useTor -> 120_000L
             else -> 120_000L
@@ -469,7 +492,7 @@ class NativeProcessManager @Inject constructor(
         }
 
         // Auto-fallback to fresh scan if a cached endpoint timed out or failed validation
-        if (firstErr != null && usingCachedAttempt && (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)) {
+        if (firstErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null && (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)) {
             onStageUpdate("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
             logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; retrying with fresh scan...")
             stopAll()

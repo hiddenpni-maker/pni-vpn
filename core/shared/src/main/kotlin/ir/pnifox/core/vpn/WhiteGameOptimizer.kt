@@ -183,6 +183,14 @@ object WhiteGameOptimizer {
         return cleaned.substringBefore('/') to defaultPort
     }
 
+    private fun isLoopbackOrPrivateIpv4(ip: String): Boolean {
+        val parts = ip.trim().split('.')
+        if (parts.size != 4) return ip == "::1" || ip.equals("localhost", ignoreCase = true)
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 100 && b in 64..127)
+    }
+
     private fun isIpv4Literal(host: String): Boolean {
         val parts = host.trim().split('.')
         return parts.size == 4 && parts.all { p -> p.toIntOrNull()?.let { it in 0..255 } == true }
@@ -644,8 +652,66 @@ object WhiteGameOptimizer {
             val rtt = RealDelaySocketProber.probeTcp1xRtt(resolvedIp, game.probePort, timeoutMs)
             if (rtt != null) tcpRtts += rtt
         }
+        val rawAvg = if (tcpRtts.isNotEmpty()) tcpRtts.average().toInt().coerceAtLeast(1) else null
+
+        // When a local TUN adapter (e.g. WinTUN sing-box in DNS-only mode) terminates TCP SYN locally,
+        // Socket.connect() completes in 1-5ms even for international servers. Measure real TLS handshake RTT instead.
+        val likelyLocalTunTcp = game.probePort == 443 &&
+            !isLoopbackOrPrivateIpv4(resolvedIp) &&
+            rawAvg != null &&
+            rawAvg <= 5
+
+        if (likelyLocalTunTcp) {
+            val tlsRtts = mutableListOf<Int>()
+            var lastTlsErr: String? = null
+            repeat(sampleCount) { idx ->
+                if (idx > 0) delay(25L)
+                val tlsRes = RealDelaySocketProber.probeTlsSniReachability(
+                    resolvedIp = resolvedIp,
+                    sniHost = game.probeHost,
+                    port = game.probePort,
+                    timeoutMs = minOf(2500, timeoutMs),
+                    checkHttpStatus = false,
+                )
+                if (tlsRes.tlsOk && tlsRes.handshakeRttMs != null) {
+                    tlsRtts += tlsRes.handshakeRttMs
+                } else {
+                    lastTlsErr = tlsRes.errorDetail
+                }
+            }
+            val tlsLossPct = (((sampleCount - tlsRtts.size) * 100) / sampleCount).coerceIn(0, 100)
+            val tlsAvg = if (tlsRtts.isNotEmpty()) tlsRtts.average().toInt().coerceAtLeast(1) else null
+            val tlsMin = tlsRtts.minOrNull()
+            val tlsJitter = computeJitterMs(tlsRtts)
+            val tlsGood = tlsAvg != null && tlsLossPct == 0 && tlsAvg <= game.targetPingMs.coerceAtMost(145) && (tlsJitter ?: 0) <= 35
+            val noteEn = if (tlsAvg != null) {
+                "$resolvedIp (TUN TLS) • min ${tlsMin}ms / avg ${tlsAvg}ms${tlsJitter?.let { " ±${it}ms" } ?: ""}"
+            } else {
+                "TLS/Sanction blocked via TUN ($resolvedIp${lastTlsErr?.let { " • $it" } ?: ""}) — need VPN/Relay"
+            }
+            val noteFa = if (tlsAvg != null) {
+                "$resolvedIp (تایید واقعی TLS) • حداقل ${tlsMin}ms / میانگین ${tlsAvg}ms${tlsJitter?.let { " ±${it}ms" } ?: ""}"
+            } else {
+                "TLS/تحریم بسته است ($resolvedIp) — نیاز به تونل"
+            }
+            return GameLivePingResult(
+                game = game,
+                latencyMs = tlsAvg,
+                lossPct = tlsLossPct,
+                isGoodForGaming = tlsGood,
+                minPingMs = tlsMin,
+                jitterMs = tlsJitter,
+                resolvedIp = resolvedIp,
+                routeLabel = routeLabel,
+                methodLabel = "TLS RTT (TUN)",
+                sanctionBlocked = tlsAvg == null,
+                statusNoteEn = noteEn,
+                statusNoteFa = noteFa,
+            )
+        }
+
         val lossPct = (((sampleCount - tcpRtts.size) * 100) / sampleCount).coerceIn(0, 100)
-        val avg = if (tcpRtts.isNotEmpty()) tcpRtts.average().toInt().coerceAtLeast(1) else null
+        val avg = rawAvg
         val min = tcpRtts.minOrNull()
         val jitter = computeJitterMs(tcpRtts)
 
@@ -747,20 +813,31 @@ object WhiteGameOptimizer {
                             RealDelaySocketProber.probeTlsSniReachability(resolvedIp, host, 443, timeoutMs = timeoutMs, checkHttpStatus = false)
                         } else null
                         val tlsOk = tlsRes?.tlsOk == true
+                        val effectiveLatencyMs = if (
+                            tcpMs != null &&
+                            tcpMs <= 5 &&
+                            !isLoopbackOrPrivateIpv4(resolvedIp) &&
+                            tlsRes?.handshakeRttMs != null
+                        ) {
+                            tlsRes.handshakeRttMs
+                        } else {
+                            tcpMs
+                        }
                         ActiveGamingDnsCheckItem(
                             serviceName = name,
                             host = host,
                             resolvedIp = resolvedIp,
-                            latencyMs = tcpMs,
+                            latencyMs = effectiveLatencyMs,
                             isHijacked = hijacked,
-                            isReachable = !hijacked && tcpMs != null && tlsOk,
+                            isReachable = !hijacked && effectiveLatencyMs != null && tlsOk,
                             tlsVerified = tlsOk,
                             detailNote = when {
                                 resolvedIp.isBlank() -> "DNS failed"
                                 hijacked -> "Sinkhole $resolvedIp"
-                                tcpMs == null -> "TCP timeout ($resolvedIp)"
+                                effectiveLatencyMs == null -> "TCP timeout ($resolvedIp)"
                                 !tlsOk -> "TLS/Sanction reset (${tlsRes?.errorDetail ?: "RST"})"
-                                else -> "TCP ${tcpMs}ms + TLS ✓"
+                                effectiveLatencyMs != tcpMs -> "TLS ${effectiveLatencyMs}ms (TUN) ✓"
+                                else -> "TCP ${effectiveLatencyMs}ms + TLS ✓"
                             },
                         )
                     }

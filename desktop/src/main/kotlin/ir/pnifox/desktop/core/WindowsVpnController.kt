@@ -359,7 +359,7 @@ class WindowsVpnController(
                                 startLocalDesync(gaming.copy(selectedDnsIp = cleanDesyncDns), internalSocksPort)
                             }
                             GamingMode.AETHER_UDP_QUIC -> {
-                                activeEndpointLabel = "Gaming QUIC v2 • WARP"
+                                activeEndpointLabel = if (gaming.preferQuicV2H3) "Gaming QUIC v2 • WARP" else "Gaming MASQUE H2 • WARP"
                                 val gamingDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(
                                     gaming.selectedDnsIp,
                                     fallback = app.localDns.ifBlank { "1.1.1.1" },
@@ -376,7 +376,7 @@ class WindowsVpnController(
                                     mtu = gaming.udpMtu,
                                     bypassIranEnabled = gaming.bypassIranGameTraffic,
                                 )
-                                startAether(
+                                val primaryErr = startAether(
                                     app = tunedApp,
                                     aether = tuned,
                                     coreSocksPort = internalSocksPort,
@@ -385,10 +385,45 @@ class WindowsVpnController(
                                     },
                                     onDiscovered = { ip, port ->
                                         bypassIps += ip
-                                        activeEndpointLabel = "Gaming QUIC • $ip:$port"
+                                        activeEndpointLabel = "Gaming WARP • $ip:$port"
                                     },
                                     onLastLine = { lastLogLine = it },
+                                    bindTimeoutOverrideMs = if (gaming.preferQuicV2H3) 15_000L else null,
                                 )
+                                if (primaryErr != null && gaming.preferQuicV2H3) {
+                                    logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 15s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
+                                    if (_tunnelState.value is TunnelState.Connecting) {
+                                        _tunnelState.value = TunnelState.Connecting(
+                                            section,
+                                            "QUIC UDP blocked — switching to fast MASQUE HTTP/2...",
+                                            "پورت UDP بسته بود — سوییچ خودکار روی MASQUE HTTP/2...",
+                                            "127.0.0.1:$gatewaySocksPort",
+                                        )
+                                    }
+                                    runCatching { coreProcess?.destroyForcibly() }
+                                    coreProcess = null
+                                    activeEndpointLabel = "Gaming MASQUE H2 • WARP"
+                                    val fallbackH2 = argBuilder.isolatedWarpAetherSettings(
+                                        base = aether,
+                                        masqueTransport = MasqueTransport.HTTP2,
+                                        quicV2Enabled = false,
+                                    )
+                                    startAether(
+                                        app = tunedApp,
+                                        aether = fallbackH2,
+                                        coreSocksPort = internalSocksPort,
+                                        onStage = { en, fa ->
+                                            if (_tunnelState.value is TunnelState.Connecting) _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                        },
+                                        onDiscovered = { ip, port ->
+                                            bypassIps += ip
+                                            activeEndpointLabel = "Gaming WARP H2 • $ip:$port"
+                                        },
+                                        onLastLine = { lastLogLine = it },
+                                    )
+                                } else {
+                                    primaryErr
+                                }
                             }
                             GamingMode.CUSTOM_SERVER -> {
                                 val p = profile!!
@@ -603,6 +638,7 @@ class WindowsVpnController(
         onLastLine: (String) -> Unit,
         onExitInfo: (String, String) -> Unit = { _, _ -> },
         forceFreshScan: Boolean = false,
+        bindTimeoutOverrideMs: Long? = null,
     ): ConnectionError? {
         val bin = coreLocator.binaryFile("aether.exe")
         if (!bin.exists()) {
@@ -758,7 +794,7 @@ class WindowsVpnController(
             }
         }
 
-        val bindTimeout = if (usingCachedAttempt) 26_000L else 90_000L
+        val bindTimeout = bindTimeoutOverrideMs ?: if (usingCachedAttempt) 26_000L else 90_000L
         val bindErr = awaitSocksReady("AETHER", proc, coreSocksPort, timeoutMs = bindTimeout)
         val effectiveErr: ConnectionError? = when {
             cachedFailedEarly.get() -> ConnectionError.HandshakeTimeout("Cached endpoint failed validation early. $latestLine")
@@ -791,7 +827,7 @@ class WindowsVpnController(
             else -> null
         }
 
-        if (effectiveErr != null && usingCachedAttempt) {
+        if (effectiveErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null) {
             onStage("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
             logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast on Windows; retrying with fresh scan...")
             runCatching { proc.destroyForcibly() }

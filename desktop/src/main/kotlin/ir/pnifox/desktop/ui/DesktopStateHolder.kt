@@ -153,7 +153,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.7",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.8",
 )
 
 private data class RuntimeUiFlags(
@@ -1462,7 +1462,7 @@ class DesktopStateHolder {
             val best = ir.pnifox.core.vpn.WhiteGameOptimizer.findBestGamingDns(res)
             val note = if (best != null) {
                 store.updateGamingSettings { it.copy(selectedDnsIp = best.resolver.ip) }
-                logs.append("WhiteGame", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
+                logs.append("GamingDNS", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
                 "Applied best DNS: ${best.resolver.nameEn} (${best.resolver.ip}) • ${best.latencyMs}ms"
             } else {
                 "No clean direct Gaming DNS unlocked TLS — enable DPI Desync or MASQUE UDP."

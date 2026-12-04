@@ -114,6 +114,55 @@ class BugFixesAndFeaturesTest {
     }
 
     @Test
+    fun `update downloader resumes partial file via HTTP Range and skips re-download when verified`() = runBlocking {
+        val payload = ByteArray(16_384) { ((it * 31) and 0xFF).toByte() }
+        val splitAt = 6_000
+        val digest = MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
+        var rangeHits = 0
+        var totalHits = 0
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/resume.apk") { ex ->
+            totalHits++
+            val range = ex.requestHeaders.getFirst("Range")
+            if (range != null && range.startsWith("bytes=")) {
+                rangeHits++
+                val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+                val slice = payload.copyOfRange(start, payload.size)
+                ex.responseHeaders.add("Content-Range", "bytes $start-${payload.size - 1}/${payload.size}")
+                ex.sendResponseHeaders(206, slice.size.toLong())
+                ex.responseBody.use { it.write(slice) }
+            } else {
+                ex.sendResponseHeaders(200, payload.size.toLong())
+                ex.responseBody.use { it.write(payload) }
+            }
+        }
+        server.start()
+        val tmpDir = Files.createTempDirectory("pnifox-resume-test").toFile()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/resume.apk"
+            val dest = File(tmpDir, "pnifox-2.9.0.apk")
+            val part = File(tmpDir, "pnifox-2.9.0.apk.part")
+            part.writeBytes(payload.copyOfRange(0, splitAt))
+
+            val checker = AppUpdateChecker()
+            val res = checker.downloadAsset(url, dest, expectedSha256 = digest)
+            assertTrue(res.isSuccess)
+            assertEquals(1, rangeHits)
+            assertEquals(payload.size.toLong(), dest.length())
+            assertFalse(part.exists())
+
+            // Calling again on an already-verified file must skip network completely
+            val hitsBefore = totalHits
+            val res2 = checker.downloadAsset(url, dest, expectedSha256 = digest)
+            assertTrue(res2.isSuccess)
+            assertEquals(hitsBefore, totalHits)
+        } finally {
+            server.stop(0)
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `vless reality skips xtls-rprx-vision on non-tcp transports`() {
         val base = ProxyProfile(
             id = "p1",

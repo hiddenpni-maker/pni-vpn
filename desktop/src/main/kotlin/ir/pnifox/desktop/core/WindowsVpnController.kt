@@ -504,11 +504,16 @@ class WindowsVpnController(
                     // ensures HTTP/SOCKS5 parity (fixes Psiphon/DNSTT HTTP routing) AND live speed telemetry + rulesets!
                     val sbExe = coreLocator.binaryFile("sing-box.exe")
                     val wintun = coreLocator.binaryFile("wintun.dll")
-                    if (!sbExe.exists() || (tunMode == WindowsTunnelMode.TUN_WINTUN && !wintun.exists())) {
+                    val needWintun = WindowsPrivilegeHelper.isWindows() && tunMode == WindowsTunnelMode.TUN_WINTUN
+                    if (!sbExe.exists() || (needWintun && !wintun.exists())) {
                         disconnectSync(updateState = false)
                         _tunnelState.value = TunnelState.Error(
                             section,
-                            ConnectionError.MissingBinary("sing-box.exe / wintun.dll", sbExe.absolutePath, "Run scripts/fetch-windows-cores.ps1"),
+                            ConnectionError.MissingBinary(
+                                if (WindowsPrivilegeHelper.isWindows()) "sing-box.exe / wintun.dll" else "sing-box",
+                                sbExe.absolutePath,
+                                if (WindowsPrivilegeHelper.isWindows()) "Run scripts/fetch-windows-cores.ps1" else "Run scripts/fetch-linux-cores.sh",
+                            ),
                         )
                         return@withLock
                     }
@@ -552,23 +557,34 @@ class WindowsVpnController(
                         .redirectErrorStream(true)
                         .start()
                     gatewayProcess = gwProc
-                    val gwTag = if (tunMode == WindowsTunnelMode.TUN_WINTUN) "WinTUN" else "WinGateway"
+                    val isWinOs = WindowsPrivilegeHelper.isWindows()
+                    val gwTag = if (tunMode == WindowsTunnelMode.TUN_WINTUN) (if (isWinOs) "WinTUN" else "LinuxTUN") else (if (isWinOs) "WinGateway" else "LinuxGateway")
                     pumpProcessOutput(gwTag, gwProc) { lastLogLine = it }
 
                     if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         delay(700L)
                         if (!gwProc.isAlive) {
                             disconnectSync(updateState = false)
+                            val tunErrHint = if (isWinOs) {
+                                "Windows Wintun failed to start (run as Administrator). $lastLogLine"
+                            } else {
+                                "Linux TUN failed to start (run with sudo -E or root privileges). $lastLogLine"
+                            }
                             _tunnelState.value = TunnelState.Error(
                                 section,
-                                ConnectionError.ProcessExited(-1, "Windows Wintun failed to start (run as Administrator). $lastLogLine"),
+                                ConnectionError.ProcessExited(-1, tunErrHint),
                             )
                             return@withLock
                         }
                         activeSocksGatewayPort = internalSocksPort
-                        logs.append("WinTUN", LogLevel.INFO, "Wintun adapter 'pnifox-tun' active for all Windows apps & games.")
+                        logs.append(
+                            gwTag,
+                            LogLevel.INFO,
+                            if (isWinOs) "Wintun adapter 'pnifox-tun' active for all Windows apps & games."
+                            else "Linux TUN interface 'pnifox-tun' active for all system apps & games.",
+                        )
                     } else {
-                        val gwErr = awaitSocksReady("WinGateway", gwProc, gatewaySocksPort, timeoutMs = 8_000L)
+                        val gwErr = awaitSocksReady(gwTag, gwProc, gatewaySocksPort, timeoutMs = 8_000L)
                         if (gwErr != null) {
                             disconnectSync(updateState = false)
                             _tunnelState.value = TunnelState.Error(section, gwErr)
@@ -577,9 +593,9 @@ class WindowsVpnController(
                         activeHttpGatewayPort = gatewayHttpPort
                         activeSocksGatewayPort = gatewaySocksPort
                         systemProxy.apply(httpPort = gatewayHttpPort, bypassIran = app.bypassIranEnabled).onFailure { ex ->
-                            logs.append("SystemProxy", LogLevel.WARN, "Registry proxy apply note: ${ex.message}")
+                            logs.append("SystemProxy", LogLevel.WARN, "System proxy apply note: ${ex.message}")
                         }.onSuccess {
-                            logs.append("SystemProxy", LogLevel.INFO, "Windows System Proxy set to 127.0.0.1:$gatewayHttpPort (SOCKS5 :$gatewaySocksPort)")
+                            logs.append("SystemProxy", LogLevel.INFO, "${if (isWinOs) "Windows" else "Desktop"} System Proxy set to 127.0.0.1:$gatewayHttpPort (SOCKS5 :$gatewaySocksPort)")
                         }
                     }
 
@@ -588,7 +604,7 @@ class WindowsVpnController(
 
                 val exposedSocksPort = if (isMhrProxyOnly || tunMode == WindowsTunnelMode.TUN_WINTUN) internalSocksPort else gatewaySocksPort
                 val activeDnsLabel = if (section == ActiveSectionEngine.GAMING) persisted.gamingSettings.selectedDnsIp else app.localDns.ifBlank { "1.1.1.1" }
-                val modeStr = if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) "Wintun VPN" else "System Proxy"
+                val modeStr = if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) (if (WindowsPrivilegeHelper.isWindows()) "Wintun VPN" else "Linux TUN") else "System Proxy"
                 val netSummary = "$modeStr • DNS $activeDnsLabel" + if (app.bypassIranEnabled) " • Bypass IR" else ""
                 val connected = TunnelState.Connected(
                     section = section,
@@ -716,7 +732,7 @@ class WindowsVpnController(
         }
         val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
         val curPath = pb.environment()["PATH"].orEmpty()
-        pb.environment()["PATH"] = "${bin.parentFile.absolutePath};$curPath"
+        pb.environment()["PATH"] = "${bin.parentFile.absolutePath}${File.pathSeparator}$curPath"
         val proc = pb.start()
         coreProcess = proc
 
@@ -937,7 +953,7 @@ class WindowsVpnController(
             val cmd = listOf(bin.absolutePath) + args
             val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
             val curPath = pb.environment()["PATH"].orEmpty()
-            pb.environment()["PATH"] = "${bin.parentFile.absolutePath};$curPath"
+            pb.environment()["PATH"] = "${bin.parentFile.absolutePath}${File.pathSeparator}$curPath"
             val proc = pb.start()
             coreProcess = proc
 
@@ -1432,7 +1448,7 @@ class WindowsVpnController(
                 logs.append("MHR-CA", LogLevel.INFO, output.ifBlank { "CA cert installer finished (code ${proc.exitValue()})" })
                 if (proc.exitValue() != 0) error("CA install exited with code ${proc.exitValue()}")
                 _isMhrCaInstalled.value = queryMhrCaInstalled()
-                "MITM CA Certificate installed in Windows Trust Store ✓"
+                if (WindowsPrivilegeHelper.isWindows()) "MITM CA Certificate installed in Windows Trust Store ✓" else "MITM CA Certificate installed in system trust store ✓"
             }
         }
     }
@@ -1455,10 +1471,12 @@ class WindowsVpnController(
                   Where-Object { ${'$'}_.Subject -match 'MasterHttpRelay|mhrv' -or ${'$'}_.FriendlyName -match 'MasterHttpRelay|mhrv' } |
                   ForEach-Object { Remove-Item -Path ${'$'}_.PSPath -Force -ErrorAction SilentlyContinue }
             """.trimIndent()
-            ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", psRemove)
-                .redirectErrorStream(true)
-                .start()
-                .waitFor(8, TimeUnit.SECONDS)
+            if (WindowsPrivilegeHelper.isWindows()) {
+                ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", psRemove)
+                    .redirectErrorStream(true)
+                    .start()
+                    .waitFor(8, TimeUnit.SECONDS)
+            }
 
             // Clean any leftover CA folders
             File(store.mhrDir, "ca").deleteRecursively()
@@ -1471,11 +1489,12 @@ class WindowsVpnController(
                 error("Certificate still present in Machine Store — retry after Restart as Administrator.")
             }
             logs.append("MHR-CA", LogLevel.INFO, "Removed MHR MITM CA certificate and local ca/ keypair cleanly.")
-            "MITM CA Certificate removed cleanly from Windows Trust Store ✓"
+            if (WindowsPrivilegeHelper.isWindows()) "MITM CA Certificate removed cleanly from Windows Trust Store ✓" else "MITM CA Certificate removed cleanly ✓"
         }
     }
 
     private fun queryMhrCaInstalled(): Boolean = runCatching {
+        if (!WindowsPrivilegeHelper.isWindows()) return@runCatching File(store.mhrDir, "ca").exists()
         val psCheck = """
             ${'$'}found = Get-ChildItem -Path Cert:\CurrentUser\Root, Cert:\LocalMachine\Root -ErrorAction SilentlyContinue |
               Where-Object { ${'$'}_.Subject -match 'MasterHttpRelay|mhrv' -or ${'$'}_.FriendlyName -match 'MasterHttpRelay|mhrv' } |
@@ -1852,7 +1871,7 @@ class WindowsVpnController(
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
                 val cmd = ph.info().command().orElse("").lowercase()
-                if (cmd.endsWith("firefox-vpn-core.exe")) {
+                if (cmd.endsWith("firefox-vpn-core.exe") || cmd.endsWith("/firefox-vpn-core")) {
                     runCatching { ph.destroyForcibly() }
                 }
             }
@@ -1928,7 +1947,7 @@ class WindowsVpnController(
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
                 val cmd = ph.info().command().orElse("").lowercase()
-                if (cmd.endsWith("psiphon-tunnel-core.exe")) {
+                if (cmd.endsWith("psiphon-tunnel-core.exe") || cmd.endsWith("/psiphon-tunnel-core")) {
                     runCatching { ph.destroyForcibly() }
                 }
             }

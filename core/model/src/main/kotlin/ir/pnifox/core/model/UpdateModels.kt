@@ -21,6 +21,13 @@ data class AppUpdateInfo(
     val windowsExeAssetName: String = "",
     val windowsZipAssetName: String = "",
     val windowsSha256SumsUrl: String? = null,
+    val linuxDebDownloadUrl: String? = null,
+    val linuxDebSizeBytes: Long = 0L,
+    val linuxDebAssetName: String = "",
+    val linuxTarDownloadUrl: String? = null,
+    val linuxTarSizeBytes: Long = 0L,
+    val linuxTarAssetName: String = "",
+    val linuxSha256SumsUrl: String? = null,
 )
 
 sealed interface UpdateCheckState {

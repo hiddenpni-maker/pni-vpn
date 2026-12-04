@@ -107,6 +107,13 @@ class AppUpdateChecker {
         var winZipUrl: String? = null
         var winZipName = ""
         var winZipSize = 0L
+        var linuxSumsUrl: String? = null
+        var linuxDebUrl: String? = null
+        var linuxDebName = ""
+        var linuxDebSize = 0L
+        var linuxTarUrl: String? = null
+        var linuxTarName = ""
+        var linuxTarSize = 0L
 
         assets?.forEach { el ->
             val asset = el as? JsonObject ?: return@forEach
@@ -133,6 +140,19 @@ class AppUpdateChecker {
                     winZipName = name
                     winZipSize = sz
                 }
+                name.equals("SHA256SUMS-linux.txt", ignoreCase = true) && !dlUrl.isNullOrBlank() -> {
+                    linuxSumsUrl = dlUrl
+                }
+                linuxDebUrl == null && name.endsWith(".deb", ignoreCase = true) -> {
+                    linuxDebUrl = dlUrl
+                    linuxDebName = name
+                    linuxDebSize = sz
+                }
+                linuxTarUrl == null && (name.endsWith(".tar.gz", ignoreCase = true) || name.endsWith(".tgz", ignoreCase = true)) && name.contains("linux", ignoreCase = true) -> {
+                    linuxTarUrl = dlUrl
+                    linuxTarName = name
+                    linuxTarSize = sz
+                }
             }
         }
 
@@ -157,6 +177,13 @@ class AppUpdateChecker {
             windowsExeAssetName = winExeName,
             windowsZipAssetName = winZipName,
             windowsSha256SumsUrl = winSumsUrl,
+            linuxDebDownloadUrl = linuxDebUrl,
+            linuxDebSizeBytes = linuxDebSize,
+            linuxDebAssetName = linuxDebName,
+            linuxTarDownloadUrl = linuxTarUrl,
+            linuxTarSizeBytes = linuxTarSize,
+            linuxTarAssetName = linuxTarName,
+            linuxSha256SumsUrl = linuxSumsUrl,
         )
         return UpdateCheckState.UpdateAvailable(info = info, currentVersion = currentVersionName)
     }
@@ -188,48 +215,125 @@ class AppUpdateChecker {
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): Result<java.io.File> = withContext(Dispatchers.IO) {
         runCatching {
-            val dlClient = buildDownloadClient(socksPort, readTimeoutSec = 60L)
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "pnifox-updater/2.7")
-                .build()
             destFile.parentFile?.mkdirs()
             val tmpFile = java.io.File(destFile.parentFile, "${destFile.name}.part")
-            dlClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}: ${resp.message}")
-                val body = resp.body ?: error("Empty download response")
-                val total = body.contentLength()
-                var downloaded = 0L
-                var lastEmit = 0L
-                body.byteStream().use { input ->
-                    tmpFile.outputStream().use { output ->
-                        val buf = ByteArray(32 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                            downloaded += n
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
-                                lastEmit = now
-                                onProgress(downloaded, total)
+            val metaFile = java.io.File(destFile.parentFile, "${destFile.name}.part.url")
+
+            // 1. Fast-path: if final file already exists and matches expected SHA-256, reuse it immediately!
+            if (destFile.exists() && destFile.isFile && destFile.length() > 0L) {
+                if (!expectedSha256.isNullOrBlank()) {
+                    val existingHash = runCatching { sha256Hex(destFile) }.getOrNull()
+                    if (existingHash.equals(expectedSha256.trim(), ignoreCase = true)) {
+                        val sz = destFile.length()
+                        onProgress(sz, sz)
+                        runCatching { tmpFile.delete() }
+                        runCatching { metaFile.delete() }
+                        return@runCatching destFile
+                    } else {
+                        runCatching { destFile.delete() }
+                    }
+                }
+            }
+
+            // 2. Check existing partial download (.part) and verify it belongs to the same URL
+            var existingBytes = if (tmpFile.exists() && tmpFile.isFile) tmpFile.length() else 0L
+            if (existingBytes > 0L && metaFile.exists()) {
+                val prevUrl = runCatching { metaFile.readText(Charsets.UTF_8).trim() }.getOrNull()
+                if (!prevUrl.isNullOrBlank() && prevUrl != url.trim()) {
+                    runCatching { tmpFile.delete() }
+                    existingBytes = 0L
+                }
+            }
+            runCatching { metaFile.writeText(url.trim(), Charsets.UTF_8) }
+
+            val dlClient = buildDownloadClient(socksPort, readTimeoutSec = 60L)
+            var attempt = 0
+            while (true) {
+                attempt++
+                if (existingBytes > 0L) {
+                    onProgress(existingBytes, -1L)
+                }
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "pnifox-updater/2.9")
+                if (existingBytes > 0L) {
+                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                }
+                dlClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.code == 416 && existingBytes > 0L) {
+                        // Range Not Satisfiable: partial file may already be complete or remote size changed
+                        if (!expectedSha256.isNullOrBlank()) {
+                            val actual = runCatching { sha256Hex(tmpFile) }.getOrNull()
+                            if (actual.equals(expectedSha256.trim(), ignoreCase = true)) {
+                                if (destFile.exists()) destFile.delete()
+                                if (!tmpFile.renameTo(destFile)) {
+                                    tmpFile.copyTo(destFile, overwrite = true)
+                                    tmpFile.delete()
+                                }
+                                runCatching { metaFile.delete() }
+                                onProgress(destFile.length(), destFile.length())
+                                return@runCatching destFile
+                            }
+                        }
+                        if (attempt < 2) {
+                            runCatching { tmpFile.delete() }
+                            existingBytes = 0L
+                            return@use
+                        }
+                        error("HTTP 416: Range Not Satisfiable")
+                    }
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}: ${resp.message}")
+                    val body = resp.body ?: error("Empty download response")
+                    val isPartial = resp.code == 206 && existingBytes > 0L
+                    val contentRangeTotal = resp.header("Content-Range")
+                        ?.substringAfter('/', "")
+                        ?.trim()
+                        ?.toLongOrNull()
+                    val bodyLen = body.contentLength()
+                    val total = when {
+                        contentRangeTotal != null && contentRangeTotal > 0L -> contentRangeTotal
+                        isPartial && bodyLen > 0L -> existingBytes + bodyLen
+                        bodyLen > 0L -> bodyLen
+                        else -> -1L
+                    }
+                    var downloaded = if (isPartial) existingBytes else 0L
+                    var lastEmit = 0L
+                    if (downloaded > 0L && total > 0L) {
+                        onProgress(downloaded, total)
+                    }
+                    body.byteStream().use { input ->
+                        java.io.FileOutputStream(tmpFile, isPartial).use { output ->
+                            val buf = ByteArray(32 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                downloaded += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
+                                    lastEmit = now
+                                    onProgress(downloaded, total)
+                                }
                             }
                         }
                     }
-                }
-                if (!expectedSha256.isNullOrBlank()) {
-                    val actual = sha256Hex(tmpFile)
-                    if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
-                        runCatching { tmpFile.delete() }
-                        error("SHA-256 verification failed for ${destFile.name}")
+                    if (!expectedSha256.isNullOrBlank()) {
+                        val actual = sha256Hex(tmpFile)
+                        if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
+                            runCatching { tmpFile.delete() }
+                            runCatching { metaFile.delete() }
+                            error("SHA-256 verification failed for ${destFile.name}")
+                        }
                     }
+                    if (destFile.exists()) destFile.delete()
+                    if (!tmpFile.renameTo(destFile)) {
+                        tmpFile.copyTo(destFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                    runCatching { metaFile.delete() }
+                    onProgress(downloaded, if (total > 0L) total else downloaded)
+                    return@runCatching destFile
                 }
-                if (destFile.exists()) destFile.delete()
-                if (!tmpFile.renameTo(destFile)) {
-                    tmpFile.copyTo(destFile, overwrite = true)
-                    tmpFile.delete()
-                }
-                onProgress(downloaded, if (total > 0L) total else downloaded)
             }
             destFile
         }

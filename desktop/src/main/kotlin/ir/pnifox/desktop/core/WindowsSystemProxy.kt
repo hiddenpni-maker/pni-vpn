@@ -29,6 +29,11 @@ class WindowsSystemProxy(
     }
 
     fun apply(httpPort: Int, bypassIran: Boolean): Result<Unit> = runCatching {
+        if (!WindowsPrivilegeHelper.isWindows()) {
+            applyLinuxProxy(httpPort, bypassIran)
+            isApplied = true
+            return@runCatching
+        }
         stateDir.mkdirs()
         if (!backupFile.exists()) {
             val backup = ProxyBackupState(
@@ -54,6 +59,11 @@ class WindowsSystemProxy(
     }
 
     fun restore(): Boolean {
+        if (!WindowsPrivilegeHelper.isWindows()) {
+            restoreLinuxProxy()
+            isApplied = false
+            return true
+        }
         val hadBackup = backupFile.exists()
         val res = runCatching {
             val backup = if (hadBackup) {
@@ -123,6 +133,31 @@ class WindowsSystemProxy(
             ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script)
                 .start()
                 .waitFor(5, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun applyLinuxProxy(httpPort: Int, bypassIran: Boolean) {
+        val ignore = buildList {
+            add("'localhost'")
+            add("'127.0.0.0/8'")
+            add("'::1'")
+            add("'10.0.0.0/8'")
+            add("'192.168.0.0/16'")
+            if (bypassIran) add("'*.ir'")
+        }.joinToString(", ", "[", "]")
+        runCatching {
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy", "mode", "manual").start().waitFor(3, TimeUnit.SECONDS)
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.http", "host", "127.0.0.1").start().waitFor(3, TimeUnit.SECONDS)
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.http", "port", httpPort.toString()).start().waitFor(3, TimeUnit.SECONDS)
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.https", "host", "127.0.0.1").start().waitFor(3, TimeUnit.SECONDS)
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.https", "port", httpPort.toString()).start().waitFor(3, TimeUnit.SECONDS)
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", ignore).start().waitFor(3, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun restoreLinuxProxy() {
+        runCatching {
+            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy", "mode", "none").start().waitFor(3, TimeUnit.SECONDS)
         }
     }
 

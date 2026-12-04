@@ -30,7 +30,33 @@ enum class WindowsTunnelMode(
         labelFa = "حالت VPN کامل / TUN (مناسب گیم)",
         descEn = "Captures ALL Windows system & game traffic via Wintun adapter (requires Administrator).",
         descFa = "عبور تمام ترافیک ویندوز و بازی‌ها از کارت شبکه مجازی Wintun (نیازمند Run as Admin).",
-    ),
+    );
+
+    fun displayLabel(isFa: Boolean, isWindows: Boolean): String = when (this) {
+        SYSTEM_PROXY -> if (isFa) {
+            if (isWindows) labelFa else "پروکسی سیستم (بدون نیاز به روت)"
+        } else {
+            if (isWindows) labelEn else "System Proxy (No Root)"
+        }
+        TUN_WINTUN -> if (isFa) {
+            if (isWindows) labelFa else "حالت VPN کامل / Linux TUN (مناسب کل سیستم و گیم)"
+        } else {
+            if (isWindows) labelEn else "Full VPN / Linux TUN Mode (Root)"
+        }
+    }
+
+    fun displayDesc(isFa: Boolean, isWindows: Boolean): String = when (this) {
+        SYSTEM_PROXY -> if (isFa) {
+            if (isWindows) descFa else "تنظیم پروکسی دسکتاپ (GNOME/KDE) و پورت محلی SOCKS5/HTTP بدون نیاز به دسترسی روت."
+        } else {
+            if (isWindows) descEn else "Sets desktop HTTP/SOCKS proxy (GNOME/KDE) and local ports without root privileges."
+        }
+        TUN_WINTUN -> if (isFa) {
+            if (isWindows) descFa else "عبور تمام ترافیک سیستم، مرورگرها و بازی‌های لینوکس از اینترفیس مجازی TUN (نیازمند اجرای sudo / root)."
+        } else {
+            if (isWindows) descEn else "Captures ALL Linux system, browser & game traffic via virtual TUN interface (requires root / sudo)."
+        }
+    }
 }
 
 enum class DesktopTab(

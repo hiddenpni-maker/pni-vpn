@@ -23,6 +23,10 @@ object WindowsSecurityHelper {
      */
     fun hardenDirectoryAcl(dir: File) {
         if (!dir.exists()) dir.mkdirs()
+        if (!WindowsPrivilegeHelper.isWindows()) {
+            runCatching { ProcessBuilder("chmod", "700", dir.absolutePath).start().waitFor(3, TimeUnit.SECONDS) }
+            return
+        }
         val username = System.getenv("USERNAME")?.takeIf { it.isNotBlank() } ?: return
         val domain = System.getenv("USERDOMAIN")?.takeIf { it.isNotBlank() }
         val principal = if (domain != null) "$domain\\$username" else username
@@ -124,8 +128,12 @@ object WindowsSecurityHelper {
             }
         }.getOrDefault(false)
         if (!opened) {
-            // Safe fallback on Windows (especially under elevated Admin tokens where Desktop.browse may fail)
-            ProcessBuilder("explorer.exe", trimmed).start()
+            if (WindowsPrivilegeHelper.isWindows()) {
+                // Safe fallback on Windows (especially under elevated Admin tokens where Desktop.browse may fail)
+                ProcessBuilder("explorer.exe", trimmed).start()
+            } else {
+                ProcessBuilder("xdg-open", trimmed).start()
+            }
         }
         Unit
     }

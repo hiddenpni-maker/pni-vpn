@@ -62,6 +62,23 @@ object PnifoxRulesetsCatalog {
         "sb24.com",
         "bankmellat.com",
         "mellatbank.com",
+        "bankpasargad.com",
+        "samanbank.com",
+        "zarinpal.com",
+        "snapp.cab",
+        "snapp.market",
+        "snapp.site",
+        "tapsi.cab",
+        "mrbilit.com",
+        "downloadha.com",
+        "yasdl.com",
+        "sarzamindownload.com",
+        "virgool.io",
+        "quera.org",
+        "faradars.org",
+        "maktabkhooneh.org",
+        "arvancloud.com",
+        "parspack.com",
     )
 
     val adBlockDomains: List<String> = listOf(

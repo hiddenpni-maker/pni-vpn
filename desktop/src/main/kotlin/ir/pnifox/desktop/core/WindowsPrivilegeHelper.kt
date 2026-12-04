@@ -8,6 +8,9 @@ object WindowsPrivilegeHelper {
     fun isWindows(): Boolean =
         System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)
 
+    fun isLinux(): Boolean =
+        System.getProperty("os.name").orEmpty().contains("Linux", ignoreCase = true)
+
     fun isPackagedExePath(commandPath: String): Boolean =
         commandPath.trim().endsWith("pnifox.exe", ignoreCase = true)
 
@@ -15,10 +18,16 @@ object WindowsPrivilegeHelper {
         isPackagedExePath(ProcessHandle.current().info().command().orElse(""))
 
     /**
-     * Locale-independent check using `whoami /groups` SID `S-1-5-32-544` (Built-in Administrators)
-     * plus `Enabled group` / `SE_GROUP_ENABLED`. Works on Windows 10 & Windows 11 in all UI languages.
+     * Locale-independent check: on Windows uses `whoami /groups` SID `S-1-5-32-544`;
+     * on Linux checks root UID (`id -u == 0`).
      */
     fun isAdministrator(): Boolean = runCatching {
+        if (!isWindows()) {
+            val proc = ProcessBuilder("id", "-u").redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
+            proc.waitFor(3, TimeUnit.SECONDS)
+            return@runCatching out == "0"
+        }
         val proc = ProcessBuilder("whoami", "/groups")
             .redirectErrorStream(true)
             .start()
@@ -67,6 +76,24 @@ object WindowsPrivilegeHelper {
         val existingArgs = info.arguments().orElse(emptyArray()).toList()
         val args = (existingArgs + extraArgs).distinct()
         val workDir = File(System.getProperty("user.dir")).absolutePath
+        if (!isWindows()) {
+            val envArgs = buildList {
+                add("pkexec")
+                add("env")
+                System.getenv("DISPLAY")?.takeIf { it.isNotBlank() }?.let { add("DISPLAY=$it") }
+                System.getenv("XAUTHORITY")?.takeIf { it.isNotBlank() }?.let { add("XAUTHORITY=$it") }
+                add(cmd)
+                addAll(args)
+            }
+            val proc = ProcessBuilder(envArgs).directory(File(workDir)).start()
+            if (waitForUacDecision) {
+                val finished = proc.waitFor(60, TimeUnit.SECONDS)
+                if (!finished || proc.exitValue() != 0) {
+                    error("Polkit elevation prompt was declined or did not complete")
+                }
+            }
+            return@runCatching Unit
+        }
         val psCommand = buildRunAsPowerShellCommand(executablePath = cmd, args = args, workingDirectory = workDir)
 
         val proc = ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", psCommand)

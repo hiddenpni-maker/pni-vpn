@@ -31,13 +31,20 @@ object AndroidInAppUpdater {
             onState(UpdateDownloadState.Error("فایل APK در این ریلیز پیدا نشد"))
             return
         }
-        onState(UpdateDownloadState.Downloading(0f, 0L, info.apkSizeBytes))
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // Remove old cached APKs to keep storage clean
-        updatesDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".apk")) runCatching { f.delete() }
-        }
         val destFile = File(updatesDir, "pnifox-${info.versionName}.apk")
+        val partFile = File(updatesDir, "${destFile.name}.part")
+        // Remove only older versions so the current version's partial/complete download can resume
+        updatesDir.listFiles()?.forEach { f ->
+            if (f.isFile && !f.name.startsWith(destFile.name)) runCatching { f.delete() }
+        }
+        val resumedBytes = when {
+            destFile.exists() -> destFile.length()
+            partFile.exists() -> partFile.length()
+            else -> 0L
+        }
+        val initFrac = if (info.apkSizeBytes > 0L) (resumedBytes.toFloat() / info.apkSizeBytes.toFloat()).coerceIn(0f, 1f) else 0f
+        onState(UpdateDownloadState.Downloading(initFrac, resumedBytes, info.apkSizeBytes))
         val checker = AppUpdateChecker()
         val expectedSha256 = checker.fetchExpectedSha256(
             sumsUrl = info.apkSha256SumsUrl,

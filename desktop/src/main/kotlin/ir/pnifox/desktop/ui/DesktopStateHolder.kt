@@ -153,7 +153,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.8.8",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.0",
 )
 
 private data class RuntimeUiFlags(
@@ -1666,16 +1666,17 @@ class DesktopStateHolder {
     fun buildDiagnosticReport(): String {
         val snap = uiState.value
         val logLines = snap.logs.map { "[${it.timestamp}] ${it.level.name}/${it.tag}: ${it.message}" }
+        val isWin = WindowsPrivilegeHelper.isWindows()
         return ir.pnifox.core.vpn.DiagnosticReportBuilder.build(
-            platform = "Windows ${System.getProperty("os.arch").orEmpty()}",
+            platform = "${if (isWin) "Windows" else "Linux"} ${System.getProperty("os.arch").orEmpty()}",
             appVersion = snap.appVersion,
             tunnelState = snap.tunnelState,
             appSettings = snap.persisted.appSettings,
             binaryStatuses = snap.binaries.map { it.name to it.available },
             recentLogs = logLines,
             extraFields = mapOf(
-                "Windows Mode" to snap.persisted.windowsTunnelMode.name,
-                "Running As Admin" to snap.isAdmin.toString(),
+                "Tunnel Mode" to snap.persisted.windowsTunnelMode.name,
+                "Privileged (Admin/Root)" to snap.isAdmin.toString(),
                 "OS" to "${System.getProperty("os.name").orEmpty()} ${System.getProperty("os.version").orEmpty()}".trim(),
             ),
         )
@@ -1689,30 +1690,68 @@ class DesktopStateHolder {
 
     fun downloadAndInstallUpdate(info: AppUpdateInfo) {
         if (flags.value.updateDownloadState is UpdateDownloadState.Downloading) return
-        val exeUrl = info.windowsExeDownloadUrl
-        val zipUrl = info.windowsZipDownloadUrl
-        val targetUrl = exeUrl ?: zipUrl
-        if (targetUrl.isNullOrBlank()) {
-            flags.value = flags.value.copy(updateDownloadState = UpdateDownloadState.Error("فایل نصبی ویندوز در این ریلیز پیدا نشد"))
-            return
+        val isWin = WindowsPrivilegeHelper.isWindows()
+        val hasDpkg = !isWin && File("/usr/bin/dpkg").exists()
+        val targetUrl: String?
+        val targetAssetName: String
+        val expectedBytes: Long
+        val sumsUrl: String?
+        val ext: String
+        var isExe = false
+        var isDeb = false
+
+        if (isWin) {
+            val exeUrl = info.windowsExeDownloadUrl
+            val zipUrl = info.windowsZipDownloadUrl
+            targetUrl = exeUrl ?: zipUrl
+            if (targetUrl.isNullOrBlank()) {
+                flags.value = flags.value.copy(updateDownloadState = UpdateDownloadState.Error("فایل نصبی ویندوز در این ریلیز پیدا نشد"))
+                return
+            }
+            isExe = exeUrl != null
+            targetAssetName = if (isExe) info.windowsExeAssetName else info.windowsZipAssetName
+            expectedBytes = if (isExe) info.windowsExeSizeBytes else info.windowsZipSizeBytes
+            sumsUrl = info.windowsSha256SumsUrl
+            ext = if (isExe) "exe" else "zip"
+        } else {
+            val debUrl = info.linuxDebDownloadUrl
+            val tarUrl = info.linuxTarDownloadUrl
+            targetUrl = if (hasDpkg && !debUrl.isNullOrBlank()) debUrl else (tarUrl ?: debUrl)
+            if (targetUrl.isNullOrBlank()) {
+                flags.value = flags.value.copy(updateDownloadState = UpdateDownloadState.Error("فایل نصبی لینوکس در این ریلیز پیدا نشد"))
+                return
+            }
+            isDeb = targetUrl == debUrl && !debUrl.isNullOrBlank()
+            targetAssetName = if (isDeb) info.linuxDebAssetName else info.linuxTarAssetName
+            expectedBytes = if (isDeb) info.linuxDebSizeBytes else info.linuxTarSizeBytes
+            sumsUrl = info.linuxSha256SumsUrl
+            ext = if (isDeb) "deb" else "tar.gz"
         }
-        val isExe = exeUrl != null
-        val targetAssetName = if (isExe) info.windowsExeAssetName else info.windowsZipAssetName
-        val expectedBytes = if (isExe) info.windowsExeSizeBytes else info.windowsZipSizeBytes
+
         val connected = controller.tunnelState.value as? TunnelState.Connected
         val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
         updateDownloadJob?.cancel()
         updateDownloadJob = scope.launch {
-            flags.value = flags.value.copy(
-                updateDownloadState = UpdateDownloadState.Downloading(0f, 0L, expectedBytes),
-                statusBanner = "در حال دانلود نسخه ${info.latestTag}...",
-            )
-            val tmpDir = File(System.getProperty("java.io.tmpdir"), "pnifox-updates").apply { mkdirs() }
-            val ext = if (isExe) "exe" else "zip"
+            val tmpDir = File(store.dataDir, "updates").apply { mkdirs() }
             val dest = File(tmpDir, "pnifox-update-${info.versionName}.$ext")
+            val partFile = File(tmpDir, "${dest.name}.part")
+            // Clean only older versions; keep current version's .part or completed file for resume
+            tmpDir.listFiles()?.forEach { f ->
+                if (f.isFile && !f.name.startsWith(dest.name) && f.name != "apply-update.ps1") runCatching { f.delete() }
+            }
+            val resumedBytes = when {
+                dest.exists() -> dest.length()
+                partFile.exists() -> partFile.length()
+                else -> 0L
+            }
+            val initFrac = if (expectedBytes > 0L) (resumedBytes.toFloat() / expectedBytes.toFloat()).coerceIn(0f, 1f) else 0f
+            flags.value = flags.value.copy(
+                updateDownloadState = UpdateDownloadState.Downloading(initFrac, resumedBytes, expectedBytes),
+                statusBanner = if (resumedBytes > 0L) "ادامه دانلود نسخه ${info.latestTag}..." else "در حال دانلود نسخه ${info.latestTag}...",
+            )
             val checker = AppUpdateChecker()
             val expectedSha256 = checker.fetchExpectedSha256(
-                sumsUrl = info.windowsSha256SumsUrl,
+                sumsUrl = sumsUrl,
                 assetName = targetAssetName,
                 socksPort = socksPort,
             )
@@ -1732,33 +1771,44 @@ class DesktopStateHolder {
             res.onSuccess { file ->
                 flags.value = flags.value.copy(
                     updateDownloadState = UpdateDownloadState.ReadyToInstall(file.absolutePath),
-                    statusBanner = "دانلود کامل شد! در حال اجرای نصب‌کننده...",
+                    statusBanner = if (isWin) "دانلود کامل شد! در حال اجرای نصب‌کننده..." else "دانلود نسخه جدید کامل شد ✓ (${file.absolutePath})",
                 )
                 runCatching {
-                    controller.disconnectSync(updateState = false)
-                    if (isExe) {
-                        WindowsPrivilegeHelper.launchWithElevation(
-                            executablePath = file.absolutePath,
-                            elevate = !WindowsPrivilegeHelper.isAdministrator(),
-                        )
-                    } else {
-                        val appExe = ProcessHandle.current().info().command().orElse("")
-                        val appDir = if (appExe.isNotBlank()) File(appExe).parentFile else null
-                        if (appDir != null && appDir.exists()) {
-                            val psScript = File(tmpDir, "apply-update.ps1")
-                            psScript.writeText(
-                                "Start-Sleep -Seconds 2\n" +
-                                    "Expand-Archive -Path '${file.absolutePath}' -DestinationPath '${appDir.parentFile?.absolutePath ?: appDir.absolutePath}' -Force\n" +
-                                    "if (Test-Path '$appExe') { Start-Process -FilePath '$appExe' -Verb RunAs }\n",
-                                Charsets.UTF_8,
+                    if (isWin) {
+                        controller.disconnectSync(updateState = false)
+                        if (isExe) {
+                            WindowsPrivilegeHelper.launchWithElevation(
+                                executablePath = file.absolutePath,
+                                elevate = !WindowsPrivilegeHelper.isAdministrator(),
                             )
-                            ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()
                         } else {
-                            ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
+                            val appExe = ProcessHandle.current().info().command().orElse("")
+                            val appDir = if (appExe.isNotBlank()) File(appExe).parentFile else null
+                            if (appDir != null && appDir.exists()) {
+                                val psScript = File(tmpDir, "apply-update.ps1")
+                                psScript.writeText(
+                                    "Start-Sleep -Seconds 2\n" +
+                                        "Expand-Archive -Path '${file.absolutePath}' -DestinationPath '${appDir.parentFile?.absolutePath ?: appDir.absolutePath}' -Force\n" +
+                                        "if (Test-Path '$appExe') { Start-Process -FilePath '$appExe' -Verb RunAs }\n",
+                                    Charsets.UTF_8,
+                                )
+                                ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()
+                            } else {
+                                ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
+                            }
+                        }
+                        kotlinx.coroutines.delay(500L)
+                        kotlin.system.exitProcess(0)
+                    } else {
+                        if (isDeb && File("/usr/bin/pkexec").exists() && File("/usr/bin/apt-get").exists()) {
+                            controller.disconnectSync(updateState = false)
+                            ProcessBuilder("pkexec", "apt-get", "install", "-y", file.absolutePath).start()
+                            setBanner("در حال نصب بسته deb... برای نصب دستی: sudo apt install ${file.absolutePath}")
+                        } else {
+                            runCatching { ProcessBuilder("xdg-open", file.parentFile.absolutePath).start() }
+                            setBanner("فایل آپدیت ذخیره شد: ${file.absolutePath}")
                         }
                     }
-                    kotlinx.coroutines.delay(500L)
-                    kotlin.system.exitProcess(0)
                 }.onFailure { err ->
                     flags.value = flags.value.copy(
                         updateDownloadState = UpdateDownloadState.Error("خطا در اجرای نصب: ${err.message}"),
@@ -1786,7 +1836,7 @@ class DesktopStateHolder {
                     it.copy(
                         daemonReady = false,
                         isLoading = false,
-                        bannerMessage = "هسته firefox-vpn-core.exe در پوشه باینری‌ها پیدا نشد.",
+                        bannerMessage = "هسته ${if (WindowsPrivilegeHelper.isWindows()) "firefox-vpn-core.exe" else "firefox-vpn-core"} در پوشه باینری‌ها پیدا نشد.",
                         bannerIsError = true,
                     )
                 }

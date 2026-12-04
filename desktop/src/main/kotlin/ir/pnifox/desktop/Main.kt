@@ -156,8 +156,9 @@ fun main(args: Array<String>) {
     }
 
     val isTunnelActive = state.tunnelState is TunnelState.Connected || state.tunnelState is TunnelState.Connecting
+    val isTrayAvailable = remember { runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false) }
 
-    if (activeTrayIcon != null) {
+    if (isTrayAvailable && activeTrayIcon != null) {
         Tray(
             icon = activeTrayIcon,
             tooltip = when (state.tunnelState) {
@@ -190,7 +191,7 @@ fun main(args: Array<String>) {
     Window(
         visible = windowVisible,
         onCloseRequest = {
-            if (isTunnelActive) {
+            if (isTunnelActive && isTrayAvailable) {
                 // Keep tunnel alive in system tray when active; otherwise exit cleanly
                 windowVisible = false
             } else {
@@ -198,7 +199,7 @@ fun main(args: Array<String>) {
                 exitApplication()
             }
         },
-        title = "pnifox — Windows VPN & Anti-Sanction Client",
+        title = if (WindowsPrivilegeHelper.isWindows()) "pnifox — Windows VPN & Anti-Sanction Client" else "pnifox — Linux VPN & Anti-Sanction Client",
         icon = logoPainter,
         state = rememberWindowState(width = 1120.dp, height = 760.dp),
     ) {
@@ -358,7 +359,7 @@ fun main(args: Array<String>) {
                                     val modeText = if (app.activeSection == ActiveSectionEngine.MHR && state.persisted.mhrSettings.proxyOnly) {
                                         dtr("MHR Proxy Only", "فقط پروکسی MHR")
                                     } else {
-                                        if (app.language == AppLanguage.PERSIAN) state.persisted.windowsTunnelMode.labelFa else state.persisted.windowsTunnelMode.labelEn
+                                        state.persisted.windowsTunnelMode.displayLabel(app.language == AppLanguage.PERSIAN, WindowsPrivilegeHelper.isWindows())
                                     }
                                     Text(
                                         text = modeText,
@@ -665,8 +666,8 @@ fun main(args: Array<String>) {
                     text = {
                         Text(
                             dtr(
-                                "Join $url for latest Windows & Android updates, configs, and guides.",
-                                "برای دریافت آخرین آپدیت‌های ویندوز و اندروید و کانفیگ‌های جدید در کانال ما عضو شوید:\n$url",
+                                "Join $url for latest Windows, Linux & Android updates, configs, and guides.",
+                                "برای دریافت آخرین آپدیت‌های ویندوز، لینوکس و اندروید و کانفیگ‌های جدید در کانال ما عضو شوید:\n$url",
                             ),
                         )
                     },

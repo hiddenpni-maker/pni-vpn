@@ -5,23 +5,38 @@ import java.io.File
 
 class WindowsCoreLocator {
 
+    private fun platformSubdir(): String =
+        if (WindowsPrivilegeHelper.isWindows()) "windows-x64" else "linux-x64"
+
+    private fun normalizeBinaryName(fileName: String): String =
+        if (WindowsPrivilegeHelper.isWindows()) fileName else fileName.removeSuffix(".exe")
+
     fun resolveCoresDirectory(): File {
+        val sub = platformSubdir()
+        val xrayName = normalizeBinaryName("xray.exe")
+        val aetherName = normalizeBinaryName("aether.exe")
         val candidates = buildList {
             System.getProperty("compose.application.resources.dir")?.takeIf { it.isNotBlank() }?.let {
                 add(File(it))
-                add(File(it, "windows-x64"))
+                add(File(it, sub))
             }
             val userDir = File(System.getProperty("user.dir"))
-            add(File(userDir, "cores/windows-x64"))
-            add(File(userDir, "desktop/cores/windows-x64"))
+            add(File(userDir, "cores/$sub"))
+            add(File(userDir, "desktop/cores/$sub"))
             add(File(userDir, "app/resources"))
             add(File(userDir, "resources"))
         }
-        return candidates.firstOrNull { File(it, "xray.exe").exists() || File(it, "aether.exe").exists() }
+        return candidates.firstOrNull { File(it, xrayName).exists() || File(it, aetherName).exists() }
             ?: candidates.first()
     }
 
-    fun binaryFile(fileName: String): File = File(resolveCoresDirectory(), fileName)
+    fun binaryFile(fileName: String): File {
+        val f = File(resolveCoresDirectory(), normalizeBinaryName(fileName))
+        if (!WindowsPrivilegeHelper.isWindows() && f.exists() && !f.canExecute()) {
+            runCatching { f.setExecutable(true) }
+        }
+        return f
+    }
 
     fun assetsDir(): File = File(resolveCoresDirectory(), "assets")
 
@@ -53,18 +68,21 @@ class WindowsCoreLocator {
 
     fun inspectAll(): List<WindowsBinaryStatus> {
         val dir = resolveCoresDirectory()
-        val specs = listOf(
-            "aether.exe" to "AETHER Core (MASQUE / WARP / WG-in-MASQUE)",
-            "xray.exe" to "Xray-core (VLESS / Reality / VMess / Trojan / MASQUE JSON)",
-            "sing-box.exe" to "Sing-box + Wintun (Hysteria2 / WireGuard / SSH / TUN)",
-            "mhrv-rs.exe" to "MasterHttpRelay Engine (Apps Script / SNI Front)",
-            "firefox-vpn-core.exe" to "Firefox VPN Core (Mozilla 50GB/mo Fastly HTTP/2-3)",
-            "dnstt-client.exe" to "DNSTT / SlowDNS Client (UDP / DoH / DoT)",
-            "psiphon-tunnel-core.exe" to "Psiphon Anti-Sanction Exit",
-            "tor.exe" to "Tor Network Binary",
-            "lyrebird.exe" to "Tor obfs4 Pluggable Transport",
-            "wintun.dll" to "Wintun Windows Layer-3 TUN Driver",
-        )
+        val isWin = WindowsPrivilegeHelper.isWindows()
+        val specs = buildList {
+            add(normalizeBinaryName("aether.exe") to "AETHER Core (MASQUE / WARP / WG-in-MASQUE)")
+            add(normalizeBinaryName("xray.exe") to "Xray-core (VLESS / Reality / VMess / Trojan / MASQUE JSON)")
+            add(normalizeBinaryName("sing-box.exe") to if (isWin) "Sing-box + Wintun (Hysteria2 / WireGuard / SSH / TUN)" else "Sing-box + Linux TUN (Hysteria2 / WireGuard / SSH / TUN)")
+            add(normalizeBinaryName("mhrv-rs.exe") to "MasterHttpRelay Engine (Apps Script / SNI Front)")
+            add(normalizeBinaryName("firefox-vpn-core.exe") to "Firefox VPN Core (Mozilla 50GB/mo Fastly HTTP/2-3)")
+            add(normalizeBinaryName("dnstt-client.exe") to "DNSTT / SlowDNS Client (UDP / DoH / DoT)")
+            add(normalizeBinaryName("psiphon-tunnel-core.exe") to "Psiphon Anti-Sanction Exit")
+            add(normalizeBinaryName("tor.exe") to "Tor Network Binary")
+            add(normalizeBinaryName("lyrebird.exe") to "Tor obfs4 Pluggable Transport")
+            if (isWin) {
+                add("wintun.dll" to "Wintun Windows Layer-3 TUN Driver")
+            }
+        }
         return specs.map { (name, role) ->
             val f = File(dir, name)
             WindowsBinaryStatus(

@@ -349,6 +349,17 @@ object WindowsTunConfigBuilder {
             "pnifox.exe",
             "java.exe",
             "javaw.exe",
+            "aether",
+            "xray",
+            "sing-box",
+            "mhrv-rs",
+            "dnstt-client",
+            "tor",
+            "psiphon-tunnel-core",
+            "firefox-vpn-core",
+            "lyrebird",
+            "pnifox",
+            "java",
         )
         rules += buildJsonObject {
             putJsonArray("process_name") { processBypass.forEach { add(JsonPrimitive(it)) } }

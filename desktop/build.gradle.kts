@@ -32,9 +32,9 @@ compose.desktop {
         }
 
         nativeDistributions {
-            targetFormats(TargetFormat.Exe, TargetFormat.Msi)
+            targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "pnifox"
-            packageVersion = "2.8.8"
+            packageVersion = "2.9.0"
             description = "pnifox — Multi-Engine Censorship Circumvention Client (AETHER, Xray, Sing-box, MHR, DNSTT)"
             vendor = "pnifox"
             includeAllModules = true
@@ -51,6 +51,17 @@ compose.desktop {
                 val ico = project.file("src/main/resources/pnifox_icon.ico")
                 if (ico.exists()) {
                     iconFile.set(ico)
+                }
+            }
+
+            linux {
+                packageName = "pnifox"
+                menuGroup = "Network"
+                appCategory = "Network"
+                shortcut = true
+                val png = project.file("src/main/resources/pnifox_logo.png")
+                if (png.exists()) {
+                    iconFile.set(png)
                 }
             }
         }

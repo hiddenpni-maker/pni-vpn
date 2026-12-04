@@ -58,6 +58,7 @@ import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.PnifoxScenarioCatalog
 import ir.pnifox.core.model.ProtocolExplainerCatalog
 import ir.pnifox.core.model.TunnelState
+import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
@@ -338,8 +339,10 @@ fun GamingDesktopTab(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = dtr(
-                            "Note: PC games ignore Windows System Proxy. Switch to WinTUN (Admin) so Anti-Sanction DNS applies to your games.",
-                            "نکته مهم: بازی‌های کامپیوتر از System Proxy رد نمی‌شوند؛ برای اثرگذاری DNS گیم روی بازی‌ها، حتماً حالت WinTUN (اجرا با ادمین) را فعال کنید.",
+                            if (WindowsPrivilegeHelper.isWindows()) "Note: PC games ignore Windows System Proxy. Switch to WinTUN (Admin) so Anti-Sanction DNS applies to your games."
+                            else "Note: PC games ignore Desktop System Proxy. Switch to Linux TUN (root / sudo) so Anti-Sanction DNS applies to your games.",
+                            if (WindowsPrivilegeHelper.isWindows()) "نکته مهم: بازی‌های کامپیوتر از System Proxy رد نمی‌شوند؛ برای اثرگذاری DNS گیم روی بازی‌ها، حتماً حالت WinTUN (اجرا با ادمین) را فعال کنید."
+                            else "نکته مهم: بازی‌ها از System Proxy رد نمی‌شوند؛ برای اثرگذاری DNS گیم روی بازی‌ها، حالت Linux TUN (اجرا با دسترسی روت) را فعال کنید.",
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = DesktopSpatialTokens.Warning,

@@ -111,6 +111,7 @@ import ir.pnifox.core.model.ScanStyle
 import ir.pnifox.core.model.ThemeModePref
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
+import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
@@ -1374,13 +1375,23 @@ fun SettingsDesktopTab(
     var backupPasteInput by remember { mutableStateOf("") }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Windows Connection Mode (System Proxy vs Wintun TUN)
+        // 1. Desktop Connection Mode (System Proxy vs TUN)
         item {
+            val isWin = WindowsPrivilegeHelper.isWindows()
             DesktopCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(dtr("Windows Connection Mode", "نحوه اتصال در ویندوز"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(
+                        if (isWin) dtr("Windows Connection Mode", "نحوه اتصال در ویندوز")
+                        else dtr("Linux Connection Mode", "نحوه اتصال در لینوکس"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
                     DesktopBadgePill(
-                        text = if (state.isAdmin) dtr("Running as Admin ✓", "اجرا با دسترسی ادمین ✓") else dtr("Standard User", "کاربر عادی"),
+                        text = if (state.isAdmin) {
+                            if (isWin) dtr("Running as Admin ✓", "اجرا با دسترسی ادمین ✓")
+                            else dtr("Running as Root ✓", "اجرا با دسترسی روت ✓")
+                        } else dtr("Standard User", "کاربر عادی"),
                         containerColor = if (state.isAdmin) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (state.isAdmin) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1391,13 +1402,13 @@ fun SettingsDesktopTab(
                         FilterChip(
                             selected = state.persisted.windowsTunnelMode == m,
                             onClick = { holder.setWindowsTunnelMode(m) },
-                            label = { Text(if (isFa) m.labelFa else m.labelEn) },
+                            label = { Text(m.displayLabel(isFa, isWin)) },
                         )
                     }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (isFa) state.persisted.windowsTunnelMode.descFa else state.persisted.windowsTunnelMode.descEn,
+                    text = state.persisted.windowsTunnelMode.displayDesc(isFa, isWin),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1406,7 +1417,10 @@ fun SettingsDesktopTab(
                     Button(onClick = { holder.relaunchAsAdmin() }, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.AdminPanelSettings, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(dtr("Restart pnifox as Administrator", "اجرای مجدد به عنوان ادمین"))
+                        Text(
+                            if (isWin) dtr("Restart pnifox as Administrator", "اجرای مجدد به عنوان ادمین")
+                            else dtr("Restart pnifox as Root (pkexec)", "اجرای مجدد با دسترسی روت"),
+                        )
                     }
                 }
             }
@@ -1489,7 +1503,7 @@ fun SettingsDesktopTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text(dtr("Per-App Proxy (WinTUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در WinTUN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(if (WindowsPrivilegeHelper.isWindows()) dtr("Per-App Proxy (WinTUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در WinTUN)") else dtr("Per-App Proxy (Linux TUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در Linux TUN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = {
                         runningProcs = runCatching {
                             ProcessHandle.allProcesses()
@@ -1593,7 +1607,7 @@ fun SettingsDesktopTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.WifiTethering, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text(dtr("Allow LAN / Share Windows VPN to Phone/iPhone", "اشتراک VPN کامپیوتر روی گوشی و آیفون"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(dtr("Allow LAN / Share Desktop VPN to Phone/iPhone", "اشتراک VPN کامپیوتر روی گوشی و آیفون"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = { holder.refreshLanIps() }) { Icon(Icons.Rounded.Refresh, null) }
                 }
                 DesktopSwitchRow(dtr("Allow LAN Connections (0.0.0.0)", "باز کردن پورت روی شبکه محلی (Allow LAN)"), checked = app.allowLan, onCheckedChange = { c -> holder.updateApp { it.copy(allowLan = c) } })
@@ -1629,7 +1643,7 @@ fun SettingsDesktopTab(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.secondary)
                     Text(
-                        text = dtr("Cross-Device Backup (Windows <-> Android)", "بکاپ و انتقال بین ویندوز و اندروید"),
+                        text = if (WindowsPrivilegeHelper.isWindows()) dtr("Cross-Device Backup (Windows <-> Android)", "بکاپ و انتقال بین ویندوز و اندروید") else dtr("Cross-Device Backup (Linux <-> Android)", "بکاپ و انتقال بین لینوکس و اندروید"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
@@ -1896,9 +1910,12 @@ fun SettingsDesktopTab(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = dtr(
+                    text = if (WindowsPrivilegeHelper.isWindows()) dtr(
                         "• User-only NTFS ACLs on %APPDATA%\\pnifox\n• Zero-byte wipe of temporary configs on disconnect\n• Strict 127.0.0.1 bind unless Allow LAN is explicitly enabled\n• Random per-session Bearer secret on internal Clash API\n• Secret redaction in Live Core Logs & strict TLS verification",
                         "• محدودسازی دسترسی پوشه %APPDATA%\\pnifox فقط به کاربر فعلی ویندوز\n• پاکسازی امن فایل‌های موقت تنظیمات هنگام قطع اتصال\n• باز نشدن پورت روی شبکه مگر با روشن کردن صریح Allow LAN\n• توکن تصادفی هر نشست برای کنترلر داخلی\n• سانسور خودکار کلیدها و پسوردها در کنسول لاگ",
+                    ) else dtr(
+                        "• User-only POSIX permissions (chmod 700) on ~/pnifox\n• Zero-byte wipe of temporary configs on disconnect\n• Strict 127.0.0.1 bind unless Allow LAN is explicitly enabled\n• Random per-session Bearer secret on internal Clash API\n• Secret redaction in Live Core Logs & strict TLS verification",
+                        "• محدودسازی دسترسی پوشه ~/pnifox (chmod 700) فقط به کاربر فعلی لینوکس\n• پاکسازی امن فایل‌های موقت تنظیمات هنگام قطع اتصال\n• باز نشدن پورت روی شبکه مگر با روشن کردن صریح Allow LAN\n• توکن تصادفی هر نشست برای کنترلر داخلی\n• سانسور خودکار کلیدها و پسوردها در کنسول لاگ",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1909,7 +1926,7 @@ fun SettingsDesktopTab(
         // 6. Bundled Core Binaries Status
         item {
             DesktopCard {
-                Text(dtr("Windows Native Cores Status", "وضعیت فایل‌های هسته ویندوز"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (WindowsPrivilegeHelper.isWindows()) dtr("Windows Native Cores Status", "وضعیت فایل‌های هسته ویندوز") else dtr("Linux Native Cores Status", "وضعیت فایل‌های هسته لینوکس"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 state.binaries.forEach { bin ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {

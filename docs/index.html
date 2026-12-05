@@ -12,6 +12,15 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Animated Living Background -->
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
   <header class="navbar">
     <div class="container nav-inner">
       <a class="brand" href="index.html">
@@ -20,10 +29,10 @@
         <span class="version-pill" data-latest-version>v2.9.0</span>
       </a>
       <nav class="nav-links">
+        <a href="#showcase" data-fa="نمایش زنده" data-en="Showcase">نمایش زنده</a>
         <a href="#download" data-fa="دانلود" data-en="Download">دانلود</a>
-        <a href="#engines" data-fa="موتورها و امکانات" data-en="Engines">موتورها و امکانات</a>
-        <a href="#setup" data-fa="راهنمای نصب" data-en="Setup Guide">راهنمای نصب</a>
-        <a href="#faq" data-fa="سوالات متداول" data-en="FAQ">سوالات متداول</a>
+        <a href="#engines" data-fa="موتورها" data-en="Engines">موتورها</a>
+        <a href="#setup" data-fa="نصب سریع" data-en="Setup">نصب سریع</a>
         <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
       </nav>
       <div class="nav-actions">
@@ -34,36 +43,98 @@
   </header>
 
   <main>
-    <!-- Hero -->
+    <!-- Hero Split Stage -->
     <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-badge">
+            <span class="pulse-dot"></span>
+            <span data-fa="نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد" data-en="Official Android, Windows & Linux Release">نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد</span>
+          </div>
+          <h1>
+            <span data-fa="همه موتورهای رفع فیلتر،" data-en="Every Anti-Censorship Engine,">همه موتورهای رفع فیلتر،</span><br />
+            <span class="gradient-text" data-fa="در یک اپلیکیشن واحد." data-en="Inside One Unified App.">در یک اپلیکیشن واحد.</span>
+          </h1>
+          <p class="hero-sub" data-fa="به‌جای نصب چندین برنامه پراکنده، pnifox تمام ابزارهای AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، رله MHR و اسکنر IP تمیز را با رابط کاربری یکپارچه در اختیار شما می‌گذارد." data-en="Skip juggling six separate apps. pnifox unites AETHER, Xray, Sing-box, Gaming Optimizer, Firefox VPN, DNSTT, MHR Relay, and a Clean IP Scanner into one fast open-source client.">
+            به‌جای نصب چندین برنامه پراکنده، pnifox تمام ابزارهای AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، رله MHR و اسکنر IP تمیز را با رابط کاربری یکپارچه در اختیار شما می‌گذارد.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#download">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span data-fa="دانلود مستقیم آخرین نسخه" data-en="Download Latest Release">دانلود مستقیم آخرین نسخه</span>
+            </a>
+            <a class="btn btn-outline" href="https://t.me/otaqe_pni" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+              <span data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</span>
+            </a>
+            <a class="btn btn-outline" href="https://github.com/hiddenpni-maker/pni-vpn" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+          <div class="trust-strip">
+            <div class="trust-item"><span class="pulse-dot"></span><span data-fa="متن‌باز GPL-3.0" data-en="Open-Source GPL-3.0">متن‌باز GPL-3.0</span></div>
+            <div class="trust-item"><span data-fa="بدون تبلیغات و ثبت‌نام" data-en="Zero Ads / No Sign-Up">بدون تبلیغات و ثبت‌نام</span></div>
+            <div class="trust-item"><span data-fa="تأیید اصالت SHA-256" data-en="SHA-256 Verified">تأیید اصالت SHA-256</span></div>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-frame">
+            <div class="hero-frame-inner">
+              <img src="assets/hero-cyberfox.jpg" alt="pnifox Cyber-Fox 3D Artwork" />
+            </div>
+          </div>
+          <div class="float-chip top-chip">
+            <span class="pulse-dot"></span>
+            <span>Android • Windows • Linux x64</span>
+          </div>
+          <div class="float-chip bottom-chip">
+            <span data-fa="۸ موتور بومی • آپدیت قابل ادامه" data-en="8 Native Cores • Resumable Updates">۸ موتور بومی • آپدیت قابل ادامه</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive 3D Showcase Carousel -->
+    <section id="showcase" class="section reveal">
       <div class="container">
-        <div class="hero-badge">
-          <span class="dot-green"></span>
-          <span data-fa="نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد — ۱۰۰٪ رایگان و متن‌باز" data-en="Official Android, Windows & Linux Release — 100% Free & Open Source">نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد — ۱۰۰٪ رایگان و متن‌باز</span>
+        <div class="section-header">
+          <h2 data-fa="اکوسیستم pnifox از نزدیک" data-en="Explore the pnifox Ecosystem">اکوسیستم pnifox از نزدیک</h2>
+          <p data-fa="روی هر بخش کلیک کنید تا قابلیت‌های کلیدی و معماری چندموتوره pnifox را ببینید." data-en="Switch between modules to explore pnifox's unified multi-engine architecture.">
+            روی هر بخش کلیک کنید تا قابلیت‌های کلیدی و معماری چندموتوره pnifox را ببینید.
+          </p>
         </div>
-        <h1>
-          <span data-fa="همه ابزارهای رفع فیلتر و ضدتحریم،" data-en="Every Anti-Censorship & Gaming Engine,">همه ابزارهای رفع فیلتر و ضدتحریم،</span><br />
-          <em style="font-style: normal;" data-fa="در یک اپلیکیشن واحد." data-en="Inside One Unified App.">در یک اپلیکیشن واحد.</em>
-        </h1>
-        <p class="hero-sub" data-fa="به‌جای نصب چندین برنامه پراکنده، با pnifox به AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، MHR و اسکنر IP تمیز روی اندروید، ویندوز و لینوکس در یک محیط سریع و امن دسترسی داشته باشید." data-en="Instead of juggling separate apps, pnifox unites AETHER, Xray, Sing-box, Gaming Optimizer, Firefox VPN, DNSTT, MHR Relay, and a Clean IP Scanner across Android, Windows, and Linux.">
-          به‌جای نصب چندین برنامه پراکنده، با pnifox به AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، MHR و اسکنر IP تمیز روی اندروید، ویندوز و لینوکس در یک محیط سریع و امن دسترسی داشته باشید.
-        </p>
-        <div class="hero-cta">
-          <a class="btn btn-primary" href="#download" data-fa="دانلود مستقیم آخرین نسخه" data-en="Download Latest Release">دانلود مستقیم آخرین نسخه</a>
-          <a class="btn btn-outline" href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام (@otaqe_pni)" data-en="Telegram Channel (@otaqe_pni)">کانال تلگرام (@otaqe_pni)</a>
-          <a class="btn btn-outline" href="https://github.com/hiddenpni-maker/pni-vpn" target="_blank" rel="noopener" data-fa="سورس‌کد در گیت‌هاب" data-en="GitHub Source Code">سورس‌کد در گیت‌هاب</a>
-        </div>
-        <div class="trust-strip">
-          <div class="trust-item"><span class="dot-green"></span><span data-fa="متن‌باز تحت لایسنس GPL-3.0" data-en="Open-Source GPL-3.0">متن‌باز تحت لایسنس GPL-3.0</span></div>
-          <div class="trust-item"><span class="dot-green"></span><span data-fa="بدون تبلیغات و بدون ثبت‌نام" data-en="Zero Ads, Zero Sign-Up">بدون تبلیغات و بدون ثبت‌نام</span></div>
-          <div class="trust-item"><span class="dot-green"></span><span data-fa="بررسی اصالت SHA-256" data-en="Verified SHA-256 Builds">بررسی اصالت SHA-256</span></div>
-          <div class="trust-item"><span class="dot-green"></span><span data-fa="آپدیت خودکار قابل ادامه" data-en="Resumable Auto-Updates">آپدیت خودکار قابل ادامه</span></div>
+
+        <div id="showcase-shell" class="showcase-shell spotlight-card">
+          <div class="showcase-media">
+            <img class="showcase-slide-img active" src="assets/showcase-nexus.jpg" alt="pnifox Multi-Engine Core Nexus" />
+            <img class="showcase-slide-img" src="assets/showcase-gaming.jpg" alt="pnifox Gaming Latency Optimizer" />
+            <img class="showcase-slide-img" src="assets/hero-cyberfox.jpg" alt="pnifox Cross-Platform Client" />
+            <div id="sc-tag" class="showcase-overlay-tag">8 CORES • ONE UNIFIED APP</div>
+          </div>
+
+          <div class="showcase-info">
+            <div class="showcase-pills">
+              <button class="sc-pill active" type="button" data-fa="موتورهای چندگانه" data-en="Multi-Engine">موتورهای چندگانه</button>
+              <button class="sc-pill" type="button" data-fa="بهینه‌ساز گیمینگ" data-en="Gaming">بهینه‌ساز گیمینگ</button>
+              <button class="sc-pill" type="button" data-fa="۳ سیستم‌عامل" data-en="3 Platforms">۳ سیستم‌عامل</button>
+            </div>
+            <h3 id="sc-title" style="font-size:1.38rem;font-weight:900;line-height:1.35;">۸ موتور تخصصی، بدون شلوغی و نصب چند برنامه</h3>
+            <p id="sc-desc" style="color:var(--muted);font-size:0.93rem;"></p>
+            <ul id="sc-bullets" class="showcase-bullets"></ul>
+            <div class="showcase-controls">
+              <button id="sc-prev" class="btn btn-outline btn-sm" type="button" aria-label="Previous">‹</button>
+              <button id="sc-next" class="btn btn-outline btn-sm" type="button" aria-label="Next">›</button>
+              <a class="btn btn-primary btn-sm" href="#download" data-fa="دریافت رایگان" data-en="Get Free">دریافت رایگان</a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- Download Hub -->
-    <section id="download" class="section">
+    <section id="download" class="section reveal">
       <div class="container">
         <div class="section-header">
           <h2 data-fa="دانلود رسمی آخرین نسخه" data-en="Official Downloads">دانلود رسمی آخرین نسخه</h2>
@@ -72,11 +143,13 @@
           </p>
         </div>
 
-        <div class="card">
-          <div class="tabs" data-tab-group="dl">
-            <button class="tab-btn active" type="button" data-tab="android" data-fa="اندروید (Android)" data-en="Android (APK)">اندروید (Android)</button>
-            <button class="tab-btn" type="button" data-tab="windows" data-fa="ویندوز (Windows x64)" data-en="Windows (x64)">ویندوز (Windows x64)</button>
-            <button class="tab-btn" type="button" data-tab="linux" data-fa="لینوکس (Linux x64)" data-en="Linux (x64)">لینوکس (Linux x64)</button>
+        <div class="spotlight-card card-pad">
+          <div class="tabs-wrap">
+            <div class="tabs" data-tab-group="dl">
+              <button class="tab-btn active" type="button" data-tab="android" data-fa="اندروید (Android)" data-en="Android (APK)">اندروید (Android)</button>
+              <button class="tab-btn" type="button" data-tab="windows" data-fa="ویندوز (Windows x64)" data-en="Windows (x64)">ویندوز (Windows x64)</button>
+              <button class="tab-btn" type="button" data-tab="linux" data-fa="لینوکس (Linux x64)" data-en="Linux (x64)">لینوکس (Linux x64)</button>
+            </div>
           </div>
 
           <!-- Android Panel -->
@@ -102,7 +175,7 @@
                     <span class="dl-title">Universal APK</span>
                     <span class="badge badge-green" data-fa="همه دستگاه‌ها" data-en="All Devices">همه دستگاه‌ها</span>
                   </div>
-                  <p class="dl-desc" data-fa="اگر معماری گوشی خود را نمی‌دانید، این نسخه روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود." data-en="Works on every Android phone, tablet, and emulator if unsure of architecture.">اگر معماری گوشی خود را نمی‌دانید، این نسخه روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود.</p>
+                  <p class="dl-desc" data-fa="اگر معماری گوشی خود را نمی‌دانید، روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود." data-en="Works on every Android phone, tablet, and emulator if unsure of architecture.">اگر معماری گوشی خود را نمی‌دانید، روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود.</p>
                 </div>
                 <div>
                   <div class="dl-meta"><span>pnifox-universal.apk</span><span data-asset-size="pnifox-universal.apk"></span></div>
@@ -208,60 +281,60 @@
     </section>
 
     <!-- All-in-One Engines -->
-    <section id="engines" class="section">
+    <section id="engines" class="section reveal">
       <div class="container">
         <div class="section-header">
           <h2 data-fa="۸ موتور تخصصی در یک برنامه واحد" data-en="8 Specialized Engines in One App">۸ موتور تخصصی در یک برنامه واحد</h2>
-          <p data-fa="دیگر نیازی نیست بین چندین اپلیکیشن مختلف جابه‌جا شوید؛ هر شرایط شبکه‌ای که باشد، ابزار مناسبش آماده است." data-en="No matter how restrictive the network is, the right circumvention tool is one tap away.">
-            دیگر نیازی نیست بین چندین اپلیکیشن مختلف جابه‌جا شوید؛ هر شرایط شبکه‌ای که باشد، ابزار مناسبش آماده است.
+          <p data-fa="هر شرایط شبکه‌ای که پیش بیاید، ابزار دقیق و مناسبش با یک کلیک در دسترس است." data-en="No matter how restrictive the network becomes, the right circumvention core is one tap away.">
+            هر شرایط شبکه‌ای که پیش بیاید، ابزار دقیق و مناسبش با یک کلیک در دسترس است.
           </p>
         </div>
 
         <div class="grid-4">
-          <div class="feature-card">
-            <div class="feature-icon">🦊</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></div>
             <h3 data-fa="هاب رفع فیلتر AETHER" data-en="AETHER Unblock Hub">هاب رفع فیلتر AETHER</h3>
-            <p data-fa="اتصال هوشمند MASQUE، WARP، WireGuard-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر." data-en="Smart MASQUE, WARP, WG-in-MASQUE, Psiphon, and Tor obfs4 with automatic best-path routing.">اتصال هوشمند MASQUE، WARP، WireGuard-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر.</p>
+            <p data-fa="اتصال هوشمند MASQUE، WARP، WG-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر." data-en="Smart MASQUE, WARP, WG-in-MASQUE, Psiphon, and Tor obfs4 with automatic best-path routing.">اتصال هوشمند MASQUE، WARP، WG-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">⚡</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
             <h3 data-fa="Xray-core و Sing-box" data-en="Xray-core & Sing-box">Xray-core و Sing-box</h3>
-            <p data-fa="پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و لینک‌های اشتراک (Subscription)." data-en="Full support for VLESS Reality, VMess, Trojan, Hysteria2, WireGuard, SSH, and subscriptions.">پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و لینک‌های اشتراک (Subscription).</p>
+            <p data-fa="پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و سابسکریپشن." data-en="Full support for VLESS Reality, VMess, Trojan, Hysteria2, WireGuard, SSH, and subscriptions.">پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و سابسکریپشن.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">🎮</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4m-2-2v4"/><circle cx="16.5" cy="10.5" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg></div>
             <h3 data-fa="بهینه‌ساز گیمینگ" data-en="Gaming Optimizer">بهینه‌ساز گیمینگ</h3>
-            <p data-fa="ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3 به H2 و سنجش واقعی پینگ TLS." data-en="Local TCP SNI DPI Desync, Anti-Sanction DNS, Gaming WARP with H3-to-H2 fallback, and real TLS ping.">ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3 به H2 و سنجش واقعی پینگ TLS.</p>
+            <p data-fa="ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3→H2 و پینگ واقعی TLS." data-en="Local TCP SNI DPI Desync, Anti-Sanction DNS, Gaming WARP with H3-to-H2 fallback, and real TLS ping.">ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3→H2 و پینگ واقعی TLS.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">🌐</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
             <h3 data-fa="Firefox VPN (موزیلا)" data-en="Firefox VPN (Mozilla)">Firefox VPN (موزیلا)</h3>
-            <p data-fa="۵۰ گیگابایت ترافیک رایگان ماهانه روی زیرساخت Fastly HTTP/2 و HTTP/3 با مدیریت چنداکانته." data-en="50 GB/mo free per Mozilla account over Fastly HTTP/2 & HTTP/3 with automatic multi-account rotation.">۵۰ گیگابایت ترافیک رایگان ماهانه روی زیرساخت Fastly HTTP/2 و HTTP/3 با مدیریت چنداکانته.</p>
+            <p data-fa="۵۰ گیگابایت ترافیک رایگان ماهانه روی زیرساخت Fastly HTTP/2 و HTTP/3 با مدیریت چنداکانته." data-en="50 GB/mo free per Mozilla account over Fastly HTTP/2 & HTTP/3 with multi-account rotation.">۵۰ گیگابایت ترافیک رایگان ماهانه روی زیرساخت Fastly HTTP/2 و HTTP/3 با مدیریت چنداکانته.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">📡</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg></div>
             <h3 data-fa="تونل DNS و نجات در نت ملی" data-en="DNSTT & Blackout Rescue">تونل DNS و نجات در نت ملی</h3>
             <p data-fa="تونل DNSTT چندفرکانسه روی پورت ۵۳، اسکنر رزالورهای تمیز و ابزار مدیریت پراکسی تلگرام." data-en="Multi-channel DNSTT over Port 53, clean resolver scanner, and Telegram proxy toolkit.">تونل DNSTT چندفرکانسه روی پورت ۵۳، اسکنر رزالورهای تمیز و ابزار مدیریت پراکسی تلگرام.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">🔁</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></div>
             <h3 data-fa="رله MHR (Apps Script)" data-en="MHR HTTP Relay">رله MHR (Apps Script)</h3>
             <p data-fa="عبور ترافیک از رله HTTP و SNI Fronting برای شرایطی که پروتکل‌های معمول مسدود شده‌اند." data-en="HTTP Relay via Google Apps Script and SNI fronting when standard VPN protocols are blocked.">عبور ترافیک از رله HTTP و SNI Fronting برای شرایطی که پروتکل‌های معمول مسدود شده‌اند.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">🔍</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
             <h3 data-fa="اسکنر IP تمیز و اسپیدتست" data-en="Clean IP Scanner & Speedtest">اسکنر IP تمیز و اسپیدتست</h3>
             <p data-fa="پیدا کردن سریع‌ترین آی‌پی‌های تمیز کلودفلر همراه با تست سرعت واقعی چنداستریمه داخل تانل." data-en="Find low-latency Cloudflare IPs and run multi-stream real speedtests inside the VPN tunnel.">پیدا کردن سریع‌ترین آی‌پی‌های تمیز کلودفلر همراه با تست سرعت واقعی چنداستریمه داخل تانل.</p>
           </div>
 
-          <div class="feature-card">
-            <div class="feature-icon">🛡️</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
             <h3 data-fa="بایپس ایران و آپدیت قابل ادامه" data-en="Iran Bypass & Resumable Updates">بایپس ایران و آپدیت قابل ادامه</h3>
             <p data-fa="عبور مستقیم سایت‌های ایرانی و بانکی بدون قطع VPN + دانلود آپدیت قابل ادامه حتی پس از بستن برنامه." data-en="Direct routing for domestic/banking sites plus HTTP Range resumable in-app updates.">عبور مستقیم سایت‌های ایرانی و بانکی بدون قطع VPN + دانلود آپدیت قابل ادامه حتی پس از بستن برنامه.</p>
           </div>
@@ -270,18 +343,20 @@
     </section>
 
     <!-- Quick Setup Guide -->
-    <section id="setup" class="section">
+    <section id="setup" class="section reveal">
       <div class="container">
         <div class="section-header">
           <h2 data-fa="راهنمای سریع نصب و اجرا" data-en="Quick Setup Guide">راهنمای سریع نصب و اجرا</h2>
           <p data-fa="در کمتر از یک دقیقه pnifox را روی دستگاه خود نصب و اجرا کنید." data-en="Install and run pnifox cleanly on your platform in under a minute.">در کمتر از یک دقیقه pnifox را روی دستگاه خود نصب و اجرا کنید.</p>
         </div>
 
-        <div class="card">
-          <div class="tabs" data-tab-group="guide">
-            <button class="tab-btn active" type="button" data-tab="g-linux" data-fa="لینوکس (.deb)" data-en="Linux (.deb)">لینوکس (.deb)</button>
-            <button class="tab-btn" type="button" data-tab="g-windows" data-fa="ویندوز (WinTUN)" data-en="Windows (WinTUN)">ویندوز (WinTUN)</button>
-            <button class="tab-btn" type="button" data-tab="g-android" data-fa="اندروید (Play Protect)" data-en="Android (Play Protect)">اندروید (Play Protect)</button>
+        <div class="spotlight-card card-pad">
+          <div class="tabs-wrap">
+            <div class="tabs" data-tab-group="guide">
+              <button class="tab-btn active" type="button" data-tab="g-linux" data-fa="لینوکس (.deb)" data-en="Linux (.deb)">لینوکس (.deb)</button>
+              <button class="tab-btn" type="button" data-tab="g-windows" data-fa="ویندوز (WinTUN)" data-en="Windows (WinTUN)">ویندوز (WinTUN)</button>
+              <button class="tab-btn" type="button" data-tab="g-android" data-fa="اندروید (Play Protect)" data-en="Android (Play Protect)">اندروید (Play Protect)</button>
+            </div>
           </div>
 
           <div class="tab-panel active" data-panel-group="guide" data-panel="g-linux">
@@ -324,7 +399,7 @@ sudo apt update && sudo apt install -y ./pnifox-linux-x64.deb</code>
     </section>
 
     <!-- FAQ -->
-    <section id="faq" class="section">
+    <section id="faq" class="section reveal">
       <div class="container">
         <div class="section-header">
           <h2 data-fa="سوالات متداول" data-en="Frequently Asked Questions">سوالات متداول</h2>
@@ -364,11 +439,11 @@ sudo apt update && sudo apt install -y ./pnifox-linux-x64.deb</code>
     </section>
 
     <!-- Donate CTA Banner -->
-    <section class="section">
+    <section class="section reveal">
       <div class="container">
         <div class="donate-banner">
           <div>
-            <h2 style="font-size:1.55rem;margin-bottom:6px;" data-fa="حفظ دسترسی آزاد با همراهی شما" data-en="Keep pnifox Free & Independent">حفظ دسترسی آزاد با همراهی شما</h2>
+            <h2 style="font-size:1.58rem;margin-bottom:6px;" data-fa="حفظ دسترسی آزاد با همراهی شما" data-en="Keep pnifox Free & Independent">حفظ دسترسی آزاد با همراهی شما</h2>
             <p style="color:#cbd5e1;max-width:620px;" data-fa="اگر pnifox برای شما مفید بوده، می‌توانید با حمایت رمزارزی (BEP-20، TRC-20 یا Monero) به تأمین هزینه سرورهای تست و ادامه توسعه کمک کنید." data-en="If pnifox helps you stay connected, optional crypto donations (BEP-20, TRC-20, or Monero) support testing infrastructure and ongoing development.">
               اگر pnifox برای شما مفید بوده، می‌توانید با حمایت رمزارزی (BEP-20، TRC-20 یا Monero) به تأمین هزینه سرورهای تست و ادامه توسعه کمک کنید.
             </p>

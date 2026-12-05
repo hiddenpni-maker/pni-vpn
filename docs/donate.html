@@ -13,6 +13,15 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body>
+  <!-- Animated Living Background -->
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
   <header class="navbar">
     <div class="container nav-inner">
       <a class="brand" href="index.html">
@@ -21,9 +30,9 @@
         <span class="version-pill" data-latest-version>v2.9.0</span>
       </a>
       <nav class="nav-links">
+        <a href="index.html#showcase" data-fa="نمایش زنده" data-en="Showcase">نمایش زنده</a>
         <a href="index.html#download" data-fa="دانلود" data-en="Download">دانلود</a>
-        <a href="index.html#engines" data-fa="موتورها و امکانات" data-en="Engines">موتورها و امکانات</a>
-        <a href="index.html#setup" data-fa="راهنمای نصب" data-en="Setup Guide">راهنمای نصب</a>
+        <a href="index.html#engines" data-fa="موتورها" data-en="Engines">موتورها</a>
         <a href="donate.html" class="active" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
       </nav>
       <div class="nav-actions">
@@ -34,28 +43,28 @@
   </header>
 
   <main>
-    <section class="hero" style="padding-bottom:28px;">
+    <section class="hero" style="padding-bottom:28px;text-align:center;">
       <div class="container">
-        <div class="hero-badge" style="background:var(--emerald-soft);border-color:rgba(16,185,129,0.4);color:var(--emerald);">
-          <span class="dot-green"></span>
+        <div class="hero-badge" style="background:var(--emerald-soft);border-color:rgba(16,185,129,0.45);color:var(--emerald);">
+          <span class="pulse-dot"></span>
           <span data-fa="حمایت کاملاً داوطلبانه و ناشناس (بدون ثبت‌نام)" data-en="100% Optional, Direct & Anonymous Crypto Support">حمایت کاملاً داوطلبانه و ناشناس (بدون ثبت‌نام)</span>
         </div>
         <h1>
           <span data-fa="حفظ دسترسی آزاد به اینترنت" data-en="Help Keep Open Access">حفظ دسترسی آزاد به اینترنت</span><br />
-          <em style="font-style:normal;" data-fa="با همراهی شما" data-en="Alive & Free">با همراهی شما</em>
+          <span class="gradient-text" data-fa="با همراهی شما" data-en="Alive & Free">با همراهی شما</span>
         </h1>
-        <p class="hero-sub" data-fa="تمام نسخه‌های pnifox برای اندروید، ویندوز و لینوکس به‌صورت ۱۰۰٪ رایگان و متن‌باز منتشر می‌شوند. حمایت‌های شما صرف هزینه سرورهای تست، ترافیک، ابزارهای توسعه و نگهداری مداوم پروژه می‌شود." data-en="Every version of pnifox for Android, Windows, and Linux is 100% free and open-source. Your support covers testing servers, bandwidth, and ongoing cross-platform maintenance.">
+        <p class="hero-sub" style="margin:0 auto;" data-fa="تمام نسخه‌های pnifox برای اندروید، ویندوز و لینوکس به‌صورت ۱۰۰٪ رایگان و متن‌باز منتشر می‌شوند. حمایت‌های شما صرف هزینه سرورهای تست، ترافیک، ابزارهای توسعه و نگهداری مداوم پروژه می‌شود." data-en="Every version of pnifox for Android, Windows, and Linux is 100% free and open-source. Your support covers testing servers, bandwidth, and ongoing cross-platform maintenance.">
           تمام نسخه‌های pnifox برای اندروید، ویندوز و لینوکس به‌صورت ۱۰۰٪ رایگان و متن‌باز منتشر می‌شوند. حمایت‌های شما صرف هزینه سرورهای تست، ترافیک، ابزارهای توسعه و نگهداری مداوم پروژه می‌شود.
         </p>
       </div>
     </section>
 
     <!-- Direct Crypto Wallets -->
-    <section class="section" style="padding-top:12px;">
+    <section class="section reveal" style="padding-top:12px;">
       <div class="container">
         <div class="wallet-grid">
           <!-- USDT BEP-20 -->
-          <div class="wallet-card highlight">
+          <div class="spotlight-card wallet-card highlight">
             <div class="dl-top">
               <strong style="font-size:1.08rem;" data-fa="تتر (USDT) — شبکه BEP-20" data-en="Tether (USDT) — BEP-20">تتر (USDT) — شبکه BEP-20</strong>
               <span class="badge badge-green">BEP-20 (BSC)</span>
@@ -67,7 +76,7 @@
           </div>
 
           <!-- USDT / TRX TRC-20 -->
-          <div class="wallet-card">
+          <div class="spotlight-card wallet-card">
             <div class="dl-top">
               <strong style="font-size:1.08rem;" data-fa="تتر (USDT) / ترون (TRX)" data-en="Tether (USDT) / TRON (TRX)">تتر (USDT) / ترون (TRX)</strong>
               <span class="badge">TRON (TRC-20)</span>
@@ -79,7 +88,7 @@
           </div>
 
           <!-- Monero XMR -->
-          <div class="wallet-card">
+          <div class="spotlight-card wallet-card">
             <div class="dl-top">
               <strong style="font-size:1.08rem;" data-fa="مونرو (Monero XMR)" data-en="Monero (XMR) — Privacy">مونرو (Monero XMR)</strong>
               <span class="badge badge-amber">Monero Mainnet</span>
@@ -94,21 +103,21 @@
     </section>
 
     <!-- Transparency -->
-    <section class="section">
+    <section class="section reveal">
       <div class="container">
         <div class="grid-4">
-          <div class="feature-card">
-            <div class="feature-icon">🖥️</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
             <h3 data-fa="تأمین هزینه سرورها و تست" data-en="Testing Servers & Bandwidth">تأمین هزینه سرورها و تست</h3>
             <p data-fa="تست مداوم پروتکل‌ها، رزالورها و سازگاری روی شبکه‌های مختلف و سیستم‌عامل‌های اندروید، ویندوز و لینوکس." data-en="Continuous testing of protocols, resolvers, and builds across Android, Windows, and Linux.">تست مداوم پروتکل‌ها، رزالورها و سازگاری روی شبکه‌های مختلف و سیستم‌عامل‌های اندروید، ویندوز و لینوکس.</p>
           </div>
-          <div class="feature-card">
-            <div class="feature-icon">⚙️</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
             <h3 data-fa="توسعه فعال و به‌روزرسانی سریع" data-en="Active Development">توسعه فعال و به‌روزرسانی سریع</h3>
             <p data-fa="به‌روز نگه‌داشتن هسته‌های AETHER، Xray، Sing-box و ارائه سریع راهکارها هنگام تغییر روش‌های فیلترینگ." data-en="Keeping AETHER, Xray, Sing-box, and anti-censorship strategies up to date quickly.">به‌روز نگه‌داشتن هسته‌های AETHER، Xray، Sing-box و ارائه سریع راهکارها هنگام تغییر روش‌های فیلترینگ.</p>
           </div>
-          <div class="feature-card">
-            <div class="feature-icon">🔒</div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
             <h3 data-fa="کمک شفاف و بدون ردیابی" data-en="Zero Tracking & No KYC">کمک شفاف و بدون ردیابی</h3>
             <p data-fa="واریزها مستقیم از کیف‌پول شما به کیف‌پول پروژه انجام می‌شود؛ هیچ اطلاعات هویتی یا ایمیلی ذخیره نمی‌شود." data-en="Transfers go directly wallet-to-wallet with zero registration, emails, or personal tracking.">واریزها مستقیم از کیف‌پول شما به کیف‌پول پروژه انجام می‌شود؛ هیچ اطلاعات هویتی یا ایمیلی ذخیره نمی‌شود.</p>
           </div>
@@ -117,7 +126,7 @@
     </section>
 
     <!-- Donation FAQ -->
-    <section class="section">
+    <section class="section reveal">
       <div class="container">
         <div class="section-header">
           <h2 data-fa="پرسش‌های متداول درباره حمایت مالی" data-en="Donation FAQ">پرسش‌های متداول درباره حمایت مالی</h2>

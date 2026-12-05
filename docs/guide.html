@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>آموزش موشن‌گرافیکی و راهنمای کامل اتصال pnifox</title>
+  <meta name="description" content="آموزش تصویری، ساده و قدم‌به‌قدم تمام ۸ موتور و روش اتصال pnifox همراه با انیمیشن مسیر ترافیک، مزیت‌ها، معایب و جدول مقایسه سریع." />
+  <link rel="icon" type="image/png" href="assets/pnifox_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Animated Living Background -->
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/pnifox_logo.png" alt="pnifox logo" />
+        <span>pnifox</span>
+        <span class="version-pill" data-latest-version>v2.9.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" class="active" data-fa="آموزش کامل" data-en="Visual Guide">آموزش کامل</a>
+        <a href="index.html#download" data-fa="دانلود" data-en="Download">دانلود</a>
+        <a href="index.html#projects" data-fa="پروژه‌های دیگر" data-en="More Apps">پروژه‌های دیگر</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button">EN</button>
+        <a class="btn btn-primary btn-sm" href="index.html#download" data-fa="دانلود pnifox" data-en="Download">دانلود pnifox</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" style="padding-bottom:26px;text-align:center;">
+      <div class="container">
+        <div class="hero-badge">
+          <span class="pulse-dot"></span>
+          <span data-fa="آکادمی تصویری و موشن‌گرافیکی pnifox" data-en="Interactive Motion-Graphic pnifox Academy">آکادمی تصویری و موشن‌گرافیکی pnifox</span>
+        </div>
+        <h1>
+          <span data-fa="تک‌تک موتورها و روش‌های اتصال،" data-en="Every Connection Mode Explained,">تک‌تک موتورها و روش‌های اتصال،</span><br />
+          <span class="gradient-text" data-fa="ساده، شفاف و موشن‌گرافیکی." data-en="Visually & Step-by-Step.">ساده، شفاف و موشن‌گرافیکی.</span>
+        </h1>
+        <p class="hero-sub" style="margin:0 auto;" data-fa="روی هر بخش کلیک کنید تا انیمیشن زنده مسیر عبور اینترنت، مزیت‌ها، معایب واقعی، زمان مناسب استفاده و مراحل دقیق اتصال را ببینید." data-en="Select any module below to watch its animated packet-flow diagram, real pros & cons, ideal scenarios, and step-by-step setup.">
+          روی هر بخش کلیک کنید تا انیمیشن زنده مسیر عبور اینترنت، مزیت‌ها، معایب واقعی، زمان مناسب استفاده و مراحل دقیق اتصال را ببینید.
+        </p>
+      </div>
+    </section>
+
+    <!-- Interactive 8-Module Motion-Graphic Studio -->
+    <section class="section reveal" style="padding-top:8px;">
+      <div class="container">
+        <div id="module-nav" class="module-nav" role="tablist" aria-label="pnifox Modules">
+          <button class="module-pill active" type="button" data-mod="aether"><span class="mod-dot"></span><span data-fa="۱. هاب AETHER" data-en="1. AETHER Hub">۱. هاب AETHER</span></button>
+          <button class="module-pill" type="button" data-mod="gaming"><span class="mod-dot"></span><span data-fa="۲. بهینه‌ساز گیمینگ" data-en="2. Gaming Optimizer">۲. بهینه‌ساز گیمینگ</span></button>
+          <button class="module-pill" type="button" data-mod="personal"><span class="mod-dot"></span><span data-fa="۳. سرور شخصی و ساب" data-en="3. Personal & Subs">۳. سرور شخصی و ساب</span></button>
+          <button class="module-pill" type="button" data-mod="firefox"><span class="mod-dot"></span><span data-fa="۴. Firefox VPN" data-en="4. Firefox VPN">۴. Firefox VPN</span></button>
+          <button class="module-pill" type="button" data-mod="dnstt"><span class="mod-dot"></span><span data-fa="۵. DNSTT (نت ملی)" data-en="5. DNSTT Rescue">۵. DNSTT (نت ملی)</span></button>
+          <button class="module-pill" type="button" data-mod="mhr"><span class="mod-dot"></span><span data-fa="۶. رله MHR" data-en="6. MHR Relay">۶. رله MHR</span></button>
+          <button class="module-pill" type="button" data-mod="desktop"><span class="mod-dot"></span><span data-fa="۷. Proxy در برابر TUN" data-en="7. Proxy vs TUN">۷. Proxy در برابر TUN</span></button>
+          <button class="module-pill" type="button" data-mod="utilities"><span class="mod-dot"></span><span data-fa="۸. ابزارهای هوشمند" data-en="8. Smart Tools">۸. ابزارهای هوشمند</span></button>
+        </div>
+
+        <div class="spotlight-card academy-stage">
+          <!-- Animated Motion-Graphic Flow Stage -->
+          <div class="mg-canvas-box">
+            <div class="mg-canvas-header">
+              <strong id="mg-title" style="font-size:1.25rem;">هاب رفع فیلتر AETHER</strong>
+              <span id="mg-tag" class="mg-live-tag">MASQUE • WARP • PSIPHON • TOR</span>
+            </div>
+            <div id="mg-svg-wrap"></div>
+          </div>
+
+          <!-- Summary & Score Meters -->
+          <div class="mg-summary-grid">
+            <div>
+              <span class="badge" id="mg-bestfor-badge" style="margin-bottom:10px;display:inline-block;">مناسب استفاده روزمره و اتصال سریع</span>
+              <p id="mg-desc" style="color:#cbd5e1;font-size:0.96rem;margin-bottom:12px;"></p>
+              <p id="mg-when" style="color:var(--muted);font-size:0.9rem;"></p>
+            </div>
+            <div class="mg-meters" id="mg-meters"></div>
+          </div>
+
+          <!-- Pros & Cons -->
+          <div class="procon-grid">
+            <div class="pro-card">
+              <h4 data-fa="مزیت‌های اصلی (Pros)" data-en="Key Advantages (Pros)">مزیت‌های اصلی (Pros)</h4>
+              <ul id="mg-pros"></ul>
+            </div>
+            <div class="con-card">
+              <h4 data-fa="معایب و محدودیت‌ها (Cons)" data-en="Limitations & Trade-offs (Cons)">معایب و محدودیت‌ها (Cons)</h4>
+              <ul id="mg-cons"></ul>
+            </div>
+          </div>
+
+          <!-- Step-by-Step Guide -->
+          <div class="mg-steps-box">
+            <h4 data-fa="مراحل قدم‌به‌قدم اتصال و استفاده" data-en="Step-by-Step Connection Guide">مراحل قدم‌به‌قدم اتصال و استفاده</h4>
+            <ol id="mg-steps" class="mg-steps-ol"></ol>
+          </div>
+
+          <!-- Pro Tip -->
+          <div id="mg-tip" class="tip-banner"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Decision Matrix -->
+    <section id="matrix" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="کدوم حالت برای من بهتره؟ (جدول تصمیم سریع)" data-en="Which Mode Should I Pick? (Quick Matrix)">کدوم حالت برای من بهتره؟ (جدول تصمیم سریع)</h2>
+          <p data-fa="بسته به کاری که الان می‌خواهید انجام دهید، سریع‌ترین و پایدارترین حالت را انتخاب کنید." data-en="Match your current network condition and goal to the best pnifox engine in seconds.">
+            بسته به کاری که الان می‌خواهید انجام دهید، سریع‌ترین و پایدارترین حالت را انتخاب کنید.
+          </p>
+        </div>
+
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th data-fa="حالت / موتور" data-en="Mode / Engine">حالت / موتور</th>
+                <th data-fa="بهترین کاربرد" data-en="Best For">بهترین کاربرد</th>
+                <th data-fa="سرعت" data-en="Speed">سرعت</th>
+                <th data-fa="مقاومت در اختلال شدید" data-en="Heavy Censorship">مقاومت در اختلال شدید</th>
+                <th data-fa="نیاز به سرور شخصی" data-en="Needs Own Server">نیاز به سرور شخصی</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>AETHER Hub</strong></td>
+                <td data-fa="استفاده روزمره، تلگرام، وب‌گردی بدون کانفیگ" data-en="Daily browsing & messaging with zero config">استفاده روزمره، تلگرام، وب‌گردی بدون کانفیگ</td>
+                <td><span class="badge badge-green" data-fa="خیلی خوب" data-en="Very Good">خیلی خوب</span></td>
+                <td><span class="badge badge-green" data-fa="بالا (خودکار)" data-en="High (Auto)">بالا (خودکار)</span></td>
+                <td data-fa="خیر (رایگان)" data-en="No (Free)">خیر (رایگان)</td>
+              </tr>
+              <tr>
+                <td><strong>Gaming Optimizer</strong></td>
+                <td data-fa="بازی آنلاین PC/موبایل/کنسول، پینگ پایین، ضدتحریم" data-en="Online PC/Mobile/Console gaming & low ping">بازی آنلاین PC/موبایل/کنسول، پینگ پایین، ضدتحریم</td>
+                <td><span class="badge badge-green" data-fa="عالی (کمترین پینگ)" data-en="Lowest Ping">عالی (کمترین پینگ)</span></td>
+                <td><span class="badge badge-amber" data-fa="متوسط (تخصصی بازی)" data-en="Medium (Gaming)">متوسط (تخصصی بازی)</span></td>
+                <td data-fa="اختیاری" data-en="Optional">اختیاری</td>
+              </tr>
+              <tr>
+                <td><strong>Personal (Xray/Sing-box)</strong></td>
+                <td data-fa="حداکثر سرعت دانلود، یوتیوب 4K و استریم پایدار" data-en="Max download speed, 4K YouTube & streaming">حداکثر سرعت دانلود، یوتیوب 4K و استریم پایدار</td>
+                <td><span class="badge badge-green" data-fa="حداکثر سرعت" data-en="Max Speed">حداکثر سرعت</span></td>
+                <td><span class="badge badge-green" data-fa="بسیار بالا (Reality)" data-en="Very High (Reality)">بسیار بالا (Reality)</span></td>
+                <td data-fa="بله (لینک/ساب)" data-en="Yes (Config/Sub)">بله (لینک/ساب)</td>
+              </tr>
+              <tr>
+                <td><strong>Firefox VPN</strong></td>
+                <td data-fa="۵۰ گیگ رایگان ماهانه روی زیرساخت سریع Fastly" data-en="50 GB/mo free on Fastly HTTP/2-3 edge">۵۰ گیگ رایگان ماهانه روی زیرساخت سریع Fastly</td>
+                <td><span class="badge badge-green" data-fa="سریع (Fastly)" data-en="Fast (Fastly)">سریع (Fastly)</span></td>
+                <td><span class="badge badge-amber" data-fa="خوب (HTTP/2-3)" data-en="Good (HTTP/2-3)">خوب (HTTP/2-3)</span></td>
+                <td data-fa="فقط اکانت رایگان موزیلا" data-en="Free Mozilla Account">فقط اکانت رایگان موزیلا</td>
+              </tr>
+              <tr>
+                <td><strong>DNSTT (Port 53)</strong></td>
+                <td data-fa="شرایط اضطراری و نت ملی (ارسال پیام و متن)" data-en="Emergency blackouts & strict whitelists">شرایط اضطراری و نت ملی (ارسال پیام و متن)</td>
+                <td><span class="badge badge-amber" data-fa="پایین (اضطراری)" data-en="Low (Rescue)">پایین (اضطراری)</span></td>
+                <td><span class="badge badge-green" data-fa="حداکثری (نجات)" data-en="Maximum (Rescue)">حداکثری (نجات)</span></td>
+                <td data-fa="پشتیبانی از سرور عمومی/شخصی" data-en="Public / Custom">پشتیبانی از سرور عمومی/شخصی</td>
+              </tr>
+              <tr>
+                <td><strong>MHR Relay</strong></td>
+                <td data-fa="عبور از فیلترینگ شدید با Google Apps Script" data-en="Bypass strict firewalls via Apps Script HTTP">عبور از فیلترینگ شدید با Google Apps Script</td>
+                <td><span class="badge badge-amber" data-fa="متوسط" data-en="Moderate">متوسط</span></td>
+                <td><span class="badge badge-green" data-fa="بسیار بالا (SNI)" data-en="Very High (SNI)">بسیار بالا (SNI)</span></td>
+                <td data-fa="بله (اسکریپت رایگان گوگل)" data-en="Free Google Script">بله (اسکریپت رایگان گوگل)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="section reveal">
+      <div class="container">
+        <div class="donate-banner">
+          <div>
+            <h2 style="font-size:1.5rem;margin-bottom:6px;" data-fa="آماده تست روی گوشی یا کامپیوتر هستید؟" data-en="Ready to Try pnifox on Your Device?">آماده تست روی گوشی یا کامپیوتر هستید؟</h2>
+            <p style="color:#cbd5e1;max-width:620px;" data-fa="آخرین نسخه رسمی اندروید، ویندوز و لینوکس را رایگان دانلود کنید یا در کانال تلگرام سوالات خود را بپرسید." data-en="Download the latest official build for Android, Windows, or Linux, or join our Telegram channel for help.">
+              آخرین نسخه رسمی اندروید، ویندوز و لینوکس را رایگان دانلود کنید یا در کانال تلگرام سوالات خود را بپرسید.
+            </p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <a class="btn btn-primary" href="index.html#download" data-fa="رفتن به بخش دانلود" data-en="Go to Downloads">رفتن به بخش دانلود</a>
+            <a class="btn btn-emerald" href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام @otaqe_pni" data-en="Telegram @otaqe_pni">کانال تلگرام @otaqe_pni</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <strong style="color:var(--text);">pnifox</strong> — <span data-fa="آزاد، متن‌باز (GPL-3.0) و بدون ردیابی" data-en="Free, Open-Source (GPL-3.0) & Zero-Tracking">آزاد، متن‌باز (GPL-3.0) و بدون ردیابی</span>
+      </div>
+      <div class="footer-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" data-fa="آموزش کامل" data-en="Visual Guide">آموزش کامل</a>
+        <a href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</a>
+        <a href="https://github.com/hiddenpni-maker/pni-vpn" target="_blank" rel="noopener">GitHub</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+  <script src="guide.js"></script>
+</body>
+</html>

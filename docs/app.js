@@ -350,8 +350,50 @@
     });
   }
 
+  async function hydrateSiblingProjects() {
+    const repos = ["hiddenpni-maker/fox-planner", "hiddenpni-maker/bebineem-app"];
+    for (const r of repos) {
+      try {
+        const [metaRes, relRes] = await Promise.all([
+          fetch(`https://api.github.com/repos/${r}`, { headers: { Accept: "application/vnd.github+json" } }),
+          fetch(`https://api.github.com/repos/${r}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } }),
+        ]);
+        if (metaRes.ok) {
+          const meta = await metaRes.json();
+          const descEl = document.querySelector(`[data-repo-desc="${r}"]`);
+          if (descEl && meta.description) {
+            descEl.setAttribute("data-en", meta.description);
+            if (document.documentElement.lang === "en") descEl.textContent = meta.description;
+          }
+        }
+        if (relRes.ok) {
+          const rel = await relRes.json();
+          const verEl = document.querySelector(`[data-repo-ver="${r}"]`);
+          if (verEl && rel.tag_name) verEl.textContent = rel.tag_name;
+        }
+      } catch (_) {}
+    }
+  }
+
+
+  // Project card sub-tabs (Fox Planner & Bebineem)
+  document.querySelectorAll("[data-ptab-group]").forEach((group) => {
+    const g = group.getAttribute("data-ptab-group");
+    const btns = group.querySelectorAll("[data-ptab]");
+    btns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-ptab");
+        btns.forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(`[data-ppane-group="${g}"]`).forEach((p) => {
+          p.classList.toggle("active", p.getAttribute("data-ppane") === target);
+        });
+      });
+    });
+  });
+
   initShowcase();
   hydrateLatestRelease();
+  hydrateSiblingProjects();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", renderDonationQrs);
   } else {

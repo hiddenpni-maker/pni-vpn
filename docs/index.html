@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>pnifox — کلاینت همه‌کاره و متن‌باز رفع فیلتر و ضدتحریم</title>
+  <meta name="description" content="pnifox: کلاینت رایگان و متن‌باز (GPL-3.0) برای اندروید، ویندوز و لینوکس با ۸ موتور همزمان: AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، MHR و DNSTT." />
+  <link rel="icon" type="image/png" href="assets/pnifox_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/pnifox_logo.png" alt="pnifox logo" />
+        <span>pnifox</span>
+        <span class="version-pill" data-latest-version>v2.9.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#download" data-fa="دانلود" data-en="Download">دانلود</a>
+        <a href="#engines" data-fa="موتورها و امکانات" data-en="Engines">موتورها و امکانات</a>
+        <a href="#setup" data-fa="راهنمای نصب" data-en="Setup Guide">راهنمای نصب</a>
+        <a href="#faq" data-fa="سوالات متداول" data-en="FAQ">سوالات متداول</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button">EN</button>
+        <a class="btn btn-emerald btn-sm" href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge">
+          <span class="dot-green"></span>
+          <span data-fa="نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد — ۱۰۰٪ رایگان و متن‌باز" data-en="Official Android, Windows & Linux Release — 100% Free & Open Source">نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد — ۱۰۰٪ رایگان و متن‌باز</span>
+        </div>
+        <h1>
+          <span data-fa="همه ابزارهای رفع فیلتر و ضدتحریم،" data-en="Every Anti-Censorship & Gaming Engine,">همه ابزارهای رفع فیلتر و ضدتحریم،</span><br />
+          <em style="font-style: normal;" data-fa="در یک اپلیکیشن واحد." data-en="Inside One Unified App.">در یک اپلیکیشن واحد.</em>
+        </h1>
+        <p class="hero-sub" data-fa="به‌جای نصب چندین برنامه پراکنده، با pnifox به AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، MHR و اسکنر IP تمیز روی اندروید، ویندوز و لینوکس در یک محیط سریع و امن دسترسی داشته باشید." data-en="Instead of juggling separate apps, pnifox unites AETHER, Xray, Sing-box, Gaming Optimizer, Firefox VPN, DNSTT, MHR Relay, and a Clean IP Scanner across Android, Windows, and Linux.">
+          به‌جای نصب چندین برنامه پراکنده، با pnifox به AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، MHR و اسکنر IP تمیز روی اندروید، ویندوز و لینوکس در یک محیط سریع و امن دسترسی داشته باشید.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#download" data-fa="دانلود مستقیم آخرین نسخه" data-en="Download Latest Release">دانلود مستقیم آخرین نسخه</a>
+          <a class="btn btn-outline" href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام (@otaqe_pni)" data-en="Telegram Channel (@otaqe_pni)">کانال تلگرام (@otaqe_pni)</a>
+          <a class="btn btn-outline" href="https://github.com/hiddenpni-maker/pni-vpn" target="_blank" rel="noopener" data-fa="سورس‌کد در گیت‌هاب" data-en="GitHub Source Code">سورس‌کد در گیت‌هاب</a>
+        </div>
+        <div class="trust-strip">
+          <div class="trust-item"><span class="dot-green"></span><span data-fa="متن‌باز تحت لایسنس GPL-3.0" data-en="Open-Source GPL-3.0">متن‌باز تحت لایسنس GPL-3.0</span></div>
+          <div class="trust-item"><span class="dot-green"></span><span data-fa="بدون تبلیغات و بدون ثبت‌نام" data-en="Zero Ads, Zero Sign-Up">بدون تبلیغات و بدون ثبت‌نام</span></div>
+          <div class="trust-item"><span class="dot-green"></span><span data-fa="بررسی اصالت SHA-256" data-en="Verified SHA-256 Builds">بررسی اصالت SHA-256</span></div>
+          <div class="trust-item"><span class="dot-green"></span><span data-fa="آپدیت خودکار قابل ادامه" data-en="Resumable Auto-Updates">آپدیت خودکار قابل ادامه</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Hub -->
+    <section id="download" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="دانلود رسمی آخرین نسخه" data-en="Official Downloads">دانلود رسمی آخرین نسخه</h2>
+          <p data-fa="لینک‌ها به‌صورت خودکار به آخرین ریلیز رسمی در GitHub Releases متصل هستند." data-en="All links automatically point to the latest official GitHub Release artifacts.">
+            لینک‌ها به‌صورت خودکار به آخرین ریلیز رسمی در GitHub Releases متصل هستند.
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="tabs" data-tab-group="dl">
+            <button class="tab-btn active" type="button" data-tab="android" data-fa="اندروید (Android)" data-en="Android (APK)">اندروید (Android)</button>
+            <button class="tab-btn" type="button" data-tab="windows" data-fa="ویندوز (Windows x64)" data-en="Windows (x64)">ویندوز (Windows x64)</button>
+            <button class="tab-btn" type="button" data-tab="linux" data-fa="لینوکس (Linux x64)" data-en="Linux (x64)">لینوکس (Linux x64)</button>
+          </div>
+
+          <!-- Android Panel -->
+          <div class="tab-panel active" data-panel-group="dl" data-panel="android">
+            <div class="dl-grid">
+              <div class="dl-box recommended">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">ARM64 (arm64-v8a)</span>
+                    <span class="badge" data-fa="پیشنهادی" data-en="Recommended">پیشنهادی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="مناسب تقریباً تمام گوشی‌های اندرویدی جدید (۶۴ بیتی) با کمترین حجم." data-en="Best choice for almost all modern 64-bit Android smartphones.">مناسب تقریباً تمام گوشی‌های اندرویدی جدید (۶۴ بیتی) با کمترین حجم.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-arm64-v8a.apk</span><span data-asset-size="pnifox-arm64-v8a.apk"></span></div>
+                  <a class="btn btn-primary" style="width:100%;margin-top:8px;" data-asset="pnifox-arm64-v8a.apk" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود نسخه ARM64" data-en="Download ARM64 APK">دانلود نسخه ARM64</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Universal APK</span>
+                    <span class="badge badge-green" data-fa="همه دستگاه‌ها" data-en="All Devices">همه دستگاه‌ها</span>
+                  </div>
+                  <p class="dl-desc" data-fa="اگر معماری گوشی خود را نمی‌دانید، این نسخه روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود." data-en="Works on every Android phone, tablet, and emulator if unsure of architecture.">اگر معماری گوشی خود را نمی‌دانید، این نسخه روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-universal.apk</span><span data-asset-size="pnifox-universal.apk"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-universal.apk" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود نسخه Universal" data-en="Download Universal APK">دانلود نسخه Universal</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">ARMv7 (32-bit)</span>
+                    <span class="badge badge-amber" data-fa="گوشی‌های قدیمی" data-en="Legacy 32-bit">گوشی‌های قدیمی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="مخصوص گوشی‌های ۳۲ بیتی قدیمی‌تر و برخی اندروید باکس‌ها." data-en="For older 32-bit Android phones and legacy Android TV boxes.">مخصوص گوشی‌های ۳۲ بیتی قدیمی‌تر و برخی اندروید باکس‌ها.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-armeabi-v7a.apk</span><span data-asset-size="pnifox-armeabi-v7a.apk"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-armeabi-v7a.apk" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود نسخه ARMv7" data-en="Download ARMv7 APK">دانلود نسخه ARMv7</a>
+                </div>
+              </div>
+            </div>
+            <div class="sha-row">
+              <span data-fa="تمامی فایل‌ها مستقیماً توسط GitHub Actions بیلد و هش‌گذاری می‌شوند." data-en="All APKs are built and hashed transparently by GitHub Actions.">تمامی فایل‌ها مستقیماً توسط GitHub Actions بیلد و هش‌گذاری می‌شوند.</span>
+              <a class="btn btn-outline btn-sm" data-asset="SHA256SUMS.txt" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest">SHA256SUMS.txt</a>
+            </div>
+          </div>
+
+          <!-- Windows Panel -->
+          <div class="tab-panel" data-panel-group="dl" data-panel="windows">
+            <div class="dl-grid">
+              <div class="dl-box recommended">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Windows Installer (.exe)</span>
+                    <span class="badge" data-fa="پیشنهادی" data-en="Recommended">پیشنهادی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="نصب‌کننده اختصاصی ویندوز ۱۰/۱۱ همراه با اجرای خودکار Admin و تمام هسته‌ها + WinTUN." data-en="Full Windows 10/11 installer with automatic Admin UAC, WinTUN, and all native cores.">نصب‌کننده اختصاصی ویندوز ۱۰/۱۱ همراه با اجرای خودکار Admin و تمام هسته‌ها + WinTUN.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-windows-x64-setup.exe</span><span data-asset-size="pnifox-windows-x64-setup.exe"></span></div>
+                  <a class="btn btn-primary" style="width:100%;margin-top:8px;" data-asset="pnifox-windows-x64-setup.exe" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود فایل نصبی ویندوز" data-en="Download Windows Setup">دانلود فایل نصبی ویندوز</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Windows Portable (.zip)</span>
+                    <span class="badge badge-green" data-fa="بدون نیاز به نصب" data-en="No Install">بدون نیاز به نصب</span>
+                  </div>
+                  <p class="dl-desc" data-fa="نسخه پرتابل فشرده؛ از حالت فشرده خارج کنید و مستقیم اجرا کنید." data-en="Extract and run immediately with no system installation required.">نسخه پرتابل فشرده؛ از حالت فشرده خارج کنید و مستقیم اجرا کنید.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-windows-x64-portable.zip</span><span data-asset-size="pnifox-windows-x64-portable.zip"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-windows-x64-portable.zip" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود نسخه پرتابل" data-en="Download Portable ZIP">دانلود نسخه پرتابل</a>
+                </div>
+              </div>
+            </div>
+            <div class="sha-row">
+              <span data-fa="شامل تمام باینری‌های بومی ویندوز ۶۴ بیتی (نیازی به نصب جداگانه جاوا نیست)." data-en="Bundles JVM runtime and all 64-bit Windows native cores (no Java install needed).">شامل تمام باینری‌های بومی ویندوز ۶۴ بیتی (نیازی به نصب جداگانه جاوا نیست).</span>
+              <a class="btn btn-outline btn-sm" data-asset="SHA256SUMS-windows.txt" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest">SHA256SUMS-windows.txt</a>
+            </div>
+          </div>
+
+          <!-- Linux Panel -->
+          <div class="tab-panel" data-panel-group="dl" data-panel="linux">
+            <div class="dl-grid">
+              <div class="dl-box recommended">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Debian / Ubuntu (.deb)</span>
+                    <span class="badge" data-fa="پیشنهادی" data-en="Recommended">پیشنهادی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="بسته نصبی رسمی برای Ubuntu، Debian، Linux Mint و Pop!_OS همراه با آیکون منو و کل هسته‌ها." data-en="Official package for Ubuntu, Debian, Linux Mint & Pop!_OS with desktop shortcut and all cores.">بسته نصبی رسمی برای Ubuntu، Debian، Linux Mint و Pop!_OS همراه با آیکون منو و کل هسته‌ها.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-linux-x64.deb</span><span data-asset-size="pnifox-linux-x64.deb"></span></div>
+                  <a class="btn btn-primary" style="width:100%;margin-top:8px;" data-asset="pnifox-linux-x64.deb" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود بسته .deb لینوکس" data-en="Download Linux .deb">دانلود بسته .deb لینوکس</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Linux Portable (.tar.gz)</span>
+                    <span class="badge badge-green" data-fa="همه توزیع‌ها" data-en="All Distros">همه توزیع‌ها</span>
+                  </div>
+                  <p class="dl-desc" data-fa="مناسب Arch، Fedora، Manjaro و سایر توزیع‌های لینوکس ۶۴ بیتی." data-en="Works on Arch, Fedora, Manjaro, openSUSE, and any x86_64 Linux distro.">مناسب Arch، Fedora، Manjaro و سایر توزیع‌های لینوکس ۶۴ بیتی.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-linux-x64-portable.tar.gz</span><span data-asset-size="pnifox-linux-x64-portable.tar.gz"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-linux-x64-portable.tar.gz" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest" data-fa="دانلود نسخه پرتابل لینوکس" data-en="Download Portable .tar.gz">دانلود نسخه پرتابل لینوکس</a>
+                </div>
+              </div>
+            </div>
+            <div class="sha-row">
+              <span data-fa="پشتیبانی از Linux TUN (با sudo -E) و پروکسی دسکتاپ GNOME/KDE." data-en="Supports full Linux TUN (via sudo -E) and GNOME/KDE desktop proxy.">پشتیبانی از Linux TUN (با sudo -E) و پروکسی دسکتاپ GNOME/KDE.</span>
+              <a class="btn btn-outline btn-sm" data-asset="SHA256SUMS-linux.txt" href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest">SHA256SUMS-linux.txt</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- All-in-One Engines -->
+    <section id="engines" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="۸ موتور تخصصی در یک برنامه واحد" data-en="8 Specialized Engines in One App">۸ موتور تخصصی در یک برنامه واحد</h2>
+          <p data-fa="دیگر نیازی نیست بین چندین اپلیکیشن مختلف جابه‌جا شوید؛ هر شرایط شبکه‌ای که باشد، ابزار مناسبش آماده است." data-en="No matter how restrictive the network is, the right circumvention tool is one tap away.">
+            دیگر نیازی نیست بین چندین اپلیکیشن مختلف جابه‌جا شوید؛ هر شرایط شبکه‌ای که باشد، ابزار مناسبش آماده است.
+          </p>
+        </div>
+
+        <div class="grid-4">
+          <div class="feature-card">
+            <div class="feature-icon">🦊</div>
+            <h3 data-fa="هاب رفع فیلتر AETHER" data-en="AETHER Unblock Hub">هاب رفع فیلتر AETHER</h3>
+            <p data-fa="اتصال هوشمند MASQUE، WARP، WireGuard-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر." data-en="Smart MASQUE, WARP, WG-in-MASQUE, Psiphon, and Tor obfs4 with automatic best-path routing.">اتصال هوشمند MASQUE، WARP، WireGuard-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3 data-fa="Xray-core و Sing-box" data-en="Xray-core & Sing-box">Xray-core و Sing-box</h3>
+            <p data-fa="پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و لینک‌های اشتراک (Subscription)." data-en="Full support for VLESS Reality, VMess, Trojan, Hysteria2, WireGuard, SSH, and subscriptions.">پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و لینک‌های اشتراک (Subscription).</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🎮</div>
+            <h3 data-fa="بهینه‌ساز گیمینگ" data-en="Gaming Optimizer">بهینه‌ساز گیمینگ</h3>
+            <p data-fa="ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3 به H2 و سنجش واقعی پینگ TLS." data-en="Local TCP SNI DPI Desync, Anti-Sanction DNS, Gaming WARP with H3-to-H2 fallback, and real TLS ping.">ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3 به H2 و سنجش واقعی پینگ TLS.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🌐</div>
+            <h3 data-fa="Firefox VPN (موزیلا)" data-en="Firefox VPN (Mozilla)">Firefox VPN (موزیلا)</h3>
+            <p data-fa="۵۰ گیگابایت ترافیک رایگان ماهانه روی زیرساخت Fastly HTTP/2 و HTTP/3 با مدیریت چنداکانته." data-en="50 GB/mo free per Mozilla account over Fastly HTTP/2 & HTTP/3 with automatic multi-account rotation.">۵۰ گیگابایت ترافیک رایگان ماهانه روی زیرساخت Fastly HTTP/2 و HTTP/3 با مدیریت چنداکانته.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">📡</div>
+            <h3 data-fa="تونل DNS و نجات در نت ملی" data-en="DNSTT & Blackout Rescue">تونل DNS و نجات در نت ملی</h3>
+            <p data-fa="تونل DNSTT چندفرکانسه روی پورت ۵۳، اسکنر رزالورهای تمیز و ابزار مدیریت پراکسی تلگرام." data-en="Multi-channel DNSTT over Port 53, clean resolver scanner, and Telegram proxy toolkit.">تونل DNSTT چندفرکانسه روی پورت ۵۳، اسکنر رزالورهای تمیز و ابزار مدیریت پراکسی تلگرام.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🔁</div>
+            <h3 data-fa="رله MHR (Apps Script)" data-en="MHR HTTP Relay">رله MHR (Apps Script)</h3>
+            <p data-fa="عبور ترافیک از رله HTTP و SNI Fronting برای شرایطی که پروتکل‌های معمول مسدود شده‌اند." data-en="HTTP Relay via Google Apps Script and SNI fronting when standard VPN protocols are blocked.">عبور ترافیک از رله HTTP و SNI Fronting برای شرایطی که پروتکل‌های معمول مسدود شده‌اند.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🔍</div>
+            <h3 data-fa="اسکنر IP تمیز و اسپیدتست" data-en="Clean IP Scanner & Speedtest">اسکنر IP تمیز و اسپیدتست</h3>
+            <p data-fa="پیدا کردن سریع‌ترین آی‌پی‌های تمیز کلودفلر همراه با تست سرعت واقعی چنداستریمه داخل تانل." data-en="Find low-latency Cloudflare IPs and run multi-stream real speedtests inside the VPN tunnel.">پیدا کردن سریع‌ترین آی‌پی‌های تمیز کلودفلر همراه با تست سرعت واقعی چنداستریمه داخل تانل.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🛡️</div>
+            <h3 data-fa="بایپس ایران و آپدیت قابل ادامه" data-en="Iran Bypass & Resumable Updates">بایپس ایران و آپدیت قابل ادامه</h3>
+            <p data-fa="عبور مستقیم سایت‌های ایرانی و بانکی بدون قطع VPN + دانلود آپدیت قابل ادامه حتی پس از بستن برنامه." data-en="Direct routing for domestic/banking sites plus HTTP Range resumable in-app updates.">عبور مستقیم سایت‌های ایرانی و بانکی بدون قطع VPN + دانلود آپدیت قابل ادامه حتی پس از بستن برنامه.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Setup Guide -->
+    <section id="setup" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="راهنمای سریع نصب و اجرا" data-en="Quick Setup Guide">راهنمای سریع نصب و اجرا</h2>
+          <p data-fa="در کمتر از یک دقیقه pnifox را روی دستگاه خود نصب و اجرا کنید." data-en="Install and run pnifox cleanly on your platform in under a minute.">در کمتر از یک دقیقه pnifox را روی دستگاه خود نصب و اجرا کنید.</p>
+        </div>
+
+        <div class="card">
+          <div class="tabs" data-tab-group="guide">
+            <button class="tab-btn active" type="button" data-tab="g-linux" data-fa="لینوکس (.deb)" data-en="Linux (.deb)">لینوکس (.deb)</button>
+            <button class="tab-btn" type="button" data-tab="g-windows" data-fa="ویندوز (WinTUN)" data-en="Windows (WinTUN)">ویندوز (WinTUN)</button>
+            <button class="tab-btn" type="button" data-tab="g-android" data-fa="اندروید (Play Protect)" data-en="Android (Play Protect)">اندروید (Play Protect)</button>
+          </div>
+
+          <div class="tab-panel active" data-panel-group="guide" data-panel="g-linux">
+            <div class="steps-list">
+              <div class="step-item">
+                <strong data-fa="۱. دانلود و نصب با یک دستور در ترمینال (Ubuntu / Debian):" data-en="1. Download & install on Ubuntu / Debian:">۱. دانلود و نصب با یک دستور در ترمینال (Ubuntu / Debian):</strong>
+                <div class="code-block">
+                  <button id="linux-install-copy" class="btn btn-outline btn-sm copy-code-btn" type="button" data-copy='curl -fL "https://github.com/hiddenpni-maker/pni-vpn/releases/download/v2.9.0/pnifox-linux-x64.deb" -o pnifox-linux-x64.deb&#10;sudo apt update && sudo apt install -y ./pnifox-linux-x64.deb'>کپی</button>
+                  <code id="linux-install-cmd">curl -fL "https://github.com/hiddenpni-maker/pni-vpn/releases/download/v2.9.0/pnifox-linux-x64.deb" -o pnifox-linux-x64.deb
+sudo apt update && sudo apt install -y ./pnifox-linux-x64.deb</code>
+                </div>
+              </div>
+              <div class="step-item">
+                <strong data-fa="۲. اجرا در حالت عادی یا Linux TUN کامل (برای کل سیستم و بازی‌ها):" data-en="2. Launch normally or with full Linux TUN (all system traffic):">۲. اجرا در حالت عادی یا Linux TUN کامل (برای کل سیستم و بازی‌ها):</strong>
+                <div class="code-block">
+                  <button class="btn btn-outline btn-sm copy-code-btn" type="button" data-copy="sudo -E /opt/pnifox/bin/pnifox">کپی</button>
+                  <code>sudo -E /opt/pnifox/bin/pnifox</code>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel-group="guide" data-panel="g-windows">
+            <div class="steps-list">
+              <div class="step-item" data-fa="۱. فایل pnifox-windows-x64-setup.exe را اجرا کنید و مراحل نصب را تا پایان دنبال کنید." data-en="1. Run pnifox-windows-x64-setup.exe and complete the quick installer.">۱. فایل pnifox-windows-x64-setup.exe را اجرا کنید و مراحل نصب را تا پایان دنبال کنید.</div>
+              <div class="step-item" data-fa="۲. برنامه به‌صورت خودکار با دسترسی Administrator اجرا می‌شود تا حالت WinTUN (مناسب کل سیستم و بازی‌ها) بدون خطا فعال باشد." data-en="2. pnifox automatically elevates as Administrator so WinTUN mode works out of the box for all apps and games.">۲. برنامه به‌صورت خودکار با دسترسی Administrator اجرا می‌شود تا حالت WinTUN (مناسب کل سیستم و بازی‌ها) بدون خطا فعال باشد.</div>
+              <div class="step-item" data-fa="۳. اگر Windows SmartScreen پیام داد، روی More info و سپس Run anyway بزنید (تمام فایل‌ها با سورس عمومی در GitHub Actions ساخته شده‌اند)." data-en="3. If Windows SmartScreen appears, click More info -> Run anyway (all binaries are transparently built by GitHub Actions).">۳. اگر Windows SmartScreen پیام داد، روی More info و سپس Run anyway بزنید (تمام فایل‌ها با سورس عمومی در GitHub Actions ساخته شده‌اند).</div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel-group="guide" data-panel="g-android">
+            <div class="steps-list">
+              <div class="step-item" data-fa="۱. نسخه ARM64 (یا Universal) را دانلود و روی فایل APK بزنید." data-en="1. Download the ARM64 (or Universal) APK and tap to install.">۱. نسخه ARM64 (یا Universal) را دانلود و روی فایل APK بزنید.</div>
+              <div class="step-item" data-fa="۲. چون برنامه خارج از Google Play نصب می‌شود و از سرویس VPN استفاده می‌کند، ممکن است Google Play Protect پیشنهاد اسکن بدهد؛ روی «اسکن / Scan» یا «نصب به‌هرحال / Install anyway» بزنید." data-en="2. Because the APK is sideloaded outside Google Play and uses VpnService, Google Play Protect may prompt to scan — tap Scan or Install anyway.">۲. چون برنامه خارج از Google Play نصب می‌شود و از سرویس VPN استفاده می‌کند، ممکن است Google Play Protect پیشنهاد اسکن بدهد؛ روی «اسکن / Scan» یا «نصب به‌هرحال / Install anyway» بزنید.</div>
+              <div class="step-item" data-fa="۳. پس از نصب، آپدیت‌های بعدی مستقیم از داخل خود برنامه با قابلیت ادامه دانلود (Resumable) انجام می‌شوند." data-en="3. Future updates download right inside the app with resume support and SHA-256 verification.">۳. پس از نصب، آپدیت‌های بعدی مستقیم از داخل خود برنامه با قابلیت ادامه دانلود (Resumable) انجام می‌شوند.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="سوالات متداول" data-en="Frequently Asked Questions">سوالات متداول</h2>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item open">
+            <button class="faq-q" type="button">
+              <span data-fa="آیا pnifox رایگان است و در آینده پولی می‌شود؟" data-en="Is pnifox free, and will it stay free?">آیا pnifox رایگان است و در آینده پولی می‌شود؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="بله، pnifox کاملاً رایگان و متن‌باز (تحت لایسنس GPL-3.0) است و رایگان خواهد ماند. تمامی فایل‌های اجرایی مستقیماً از کد عمومی روی GitHub Actions ساخته می‌شوند." data-en="Yes, pnifox is 100% free and open-source under GNU GPL-3.0. All releases are built transparently from public source on GitHub Actions.">
+              بله، pnifox کاملاً رایگان و متن‌باز (تحت لایسنس GPL-3.0) است و رایگان خواهد ماند. تمامی فایل‌های اجرایی مستقیماً از کد عمومی روی GitHub Actions ساخته می‌شوند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="آیا سایت‌های ایرانی و بانکی بدون قطع فیلترشکن باز می‌شوند؟" data-en="Do Iranian domestic and banking websites bypass the VPN?">آیا سایت‌های ایرانی و بانکی بدون قطع فیلترشکن باز می‌شوند؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="بله؛ گزینه «عبور مستقیم سایت‌های ایرانی و بانکی» به‌طور پیش‌فرض روشن است و دامنه‌های .ir و سایت‌های پرکاربرد داخلی غیر .ir را مستقیم و بدون عبور از تونل باز می‌کند." data-en="Yes. Whitelist Iran Sites is enabled by default across Xray, Sing-box, AETHER, and System Proxy so domestic and banking sites connect directly.">
+              بله؛ گزینه «عبور مستقیم سایت‌های ایرانی و بانکی» به‌طور پیش‌فرض روشن است و دامنه‌های .ir و سایت‌های پرکاربرد داخلی غیر .ir را مستقیم و بدون عبور از تونل باز می‌کند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="چرا نسخه آیفون (iOS) منتشر نشده است؟" data-en="Why is there no iOS / iPhone build yet?">چرا نسخه آیفون (iOS) منتشر نشده است؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="اپل اجازه اجرای هسته‌های مستقل کنار هم (مثل Xray، Aether، Tor و DNSTT) را در iOS نمی‌دهد و انتشار ابزار VPN نیازمند اکانت سالانه توسعه‌دهنده اپل و بازنویسی محدود در قالب NetworkExtension است. فعلاً تمرکز کامل روی بهترین کیفیت در اندروید، ویندوز و لینوکس است." data-en="Apple restricts spawning multi-engine binaries on iOS and requires a paid Apple Developer account and strict 50 MB NetworkExtension memory limits. Currently development focuses on Android, Windows, and Linux.">
+              اپل اجازه اجرای هسته‌های مستقل کنار هم (مثل Xray، Aether، Tor و DNSTT) را در iOS نمی‌دهد و انتشار ابزار VPN نیازمند اکانت سالانه توسعه‌دهنده اپل و بازنویسی محدود در قالب NetworkExtension است. فعلاً تمرکز کامل روی بهترین کیفیت در اندروید، ویندوز و لینوکس است.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Donate CTA Banner -->
+    <section class="section">
+      <div class="container">
+        <div class="donate-banner">
+          <div>
+            <h2 style="font-size:1.55rem;margin-bottom:6px;" data-fa="حفظ دسترسی آزاد با همراهی شما" data-en="Keep pnifox Free & Independent">حفظ دسترسی آزاد با همراهی شما</h2>
+            <p style="color:#cbd5e1;max-width:620px;" data-fa="اگر pnifox برای شما مفید بوده، می‌توانید با حمایت رمزارزی (BEP-20، TRC-20 یا Monero) به تأمین هزینه سرورهای تست و ادامه توسعه کمک کنید." data-en="If pnifox helps you stay connected, optional crypto donations (BEP-20, TRC-20, or Monero) support testing infrastructure and ongoing development.">
+              اگر pnifox برای شما مفید بوده، می‌توانید با حمایت رمزارزی (BEP-20، TRC-20 یا Monero) به تأمین هزینه سرورهای تست و ادامه توسعه کمک کنید.
+            </p>
+          </div>
+          <a class="btn btn-emerald" href="donate.html" data-fa="رفتن به صفحه حمایت مالی ←" data-en="Go to Donate Page →">رفتن به صفحه حمایت مالی ←</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <strong style="color:var(--text);">pnifox</strong> — <span data-fa="آزاد، متن‌باز (GPL-3.0) و بدون ردیابی" data-en="Free, Open-Source (GPL-3.0) & Zero-Tracking">آزاد، متن‌باز (GPL-3.0) و بدون ردیابی</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</a>
+        <a href="https://github.com/hiddenpni-maker/pni-vpn" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/hiddenpni-maker/pni-vpn/releases" target="_blank" rel="noopener" data-fa="تمامی نسخه‌ها" data-en="Releases">تمامی نسخه‌ها</a>
+        <a href="https://github.com/hiddenpni-maker/pni-vpn/issues" target="_blank" rel="noopener" data-fa="گزارش باگ" data-en="Report Issue">گزارش باگ</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

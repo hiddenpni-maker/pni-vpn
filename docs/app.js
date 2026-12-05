@@ -391,6 +391,32 @@
     });
   });
 
+  
+  // 10. Mobile hamburger drawer & Home preview step pulse
+  const menuBtn = document.querySelector("[data-menu-toggle]");
+  const mobileDrawer = document.querySelector("[data-mobile-drawer]");
+  if (menuBtn && mobileDrawer) {
+    menuBtn.addEventListener("click", () => {
+      const open = mobileDrawer.classList.toggle("open");
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    mobileDrawer.querySelectorAll("a").forEach((link) => {
+      link.addEventListener("click", () => {
+        mobileDrawer.classList.remove("open");
+        menuBtn.setAttribute("aria-expanded", "false");
+      });
+    });
+  }
+
+  const homeFlowNodes = document.querySelectorAll(".home-flow-node");
+  if (homeFlowNodes.length) {
+    let hfIdx = 0;
+    setInterval(() => {
+      hfIdx = (hfIdx + 1) % homeFlowNodes.length;
+      homeFlowNodes.forEach((n, i) => n.classList.toggle("lit", i === hfIdx));
+    }, 2200);
+  }
+
   initShowcase();
   hydrateLatestRelease();
   hydrateSiblingProjects();

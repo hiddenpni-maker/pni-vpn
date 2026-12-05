@@ -1,2157 +1,2180 @@
 (() => {
   const APPS = {
-  "pnifox": {
-    "modules": [
-      {
-        "id": "aether",
-        "pillFa": "۱. هاب AETHER",
-        "pillEn": "1. AETHER Hub",
-        "tag": "5 PROTOCOLS • 6 PSIPHON CHAINS • TOR • NOIZE • ECH",
-        "accent": "#ff6a1a",
-        "accent2": "#10b981",
-        "titleFa": "هاب رفع فیلتر AETHER (۵ پروتکل + سایفون + Tor + تنظیمات ضدDPI)",
-        "titleEn": "AETHER Unblock Hub (5 Protocols + Psiphon + Tor + Anti-DPI)",
-        "bestForFa": "اتصال رایگان و هوشمند بدون نیاز به خرید سرور، با ده‌ها حالت تخصصی برای هر اپراتور",
-        "bestForEn": "Free zero-server smart connection with granular protocols for every ISP",
-        "descFa": "AETHER فقط یک دکمه ساده نیست؛ یک موتور چندپروتکله است که ۵ روش تونل‌سازی (MASQUE، WireGuard، WG روی MASQUE، دو لایه MASQUE و WARP-in-WARP)، ۶ حالت زنجیره‌سازی سایفون (حتی با فرانتینگ Akamai و Cloudflare)، پل‌های Tor و ابزارهای پیشرفته ضدDPI (Noize، Fragment، ECH و تغییر اثرانگشت TLS) را یک‌جا دارد.",
-        "descEn": "AETHER unites 5 tunnel protocols (MASQUE, WireGuard, WG-over-MASQUE, MASQUE-in-MASQUE, WARP-in-WARP), 6 Psiphon chain/CDN fronting modes, Tor obfs4 bridges, and advanced anti-DPI controls (Noize, Fragment, ECH, TLS Fingerprints).",
-        "whenFa": "چه زمانی استفاده کنم؟ هر وقت سرور شخصی ندارید یا می‌خواهید روی نت همراه و خانگی با یک کلیک (یا با تنظیم دقیق پروتکل) وصل شوید.",
-        "whenEn": "When to use: Anytime you want free, resilient connectivity without renting a VPS.",
-        "meters": [
-          {
-            "fa": "سرعت و پایداری",
-            "en": "Speed & Stability",
-            "val": 88
-          },
-          {
-            "fa": "تنوع حالت‌های ضدسانسور",
-            "en": "Anti-Censorship Variety",
-            "val": 98
-          },
-          {
-            "fa": "مناسب گیمینگ",
-            "en": "Gaming Suitability",
-            "val": 68
-          },
-          {
-            "fa": "سادگی شروع سریع",
-            "en": "Quick-Start Ease",
-            "val": 96
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "MASQUE (HTTP/2 یا HTTP/3)",
-            "nameEn": "MASQUE (H2 / H3)",
-            "tag": "پیشنهادی",
-            "descFa": "سریع‌ترین تونل HTTPS روی پورت ۴۴۳. می‌توانید بین HTTP/2 (روی TCP، مقاوم‌تر در برابر بستن UDP) و HTTP/3 (روی QUIC، سریع‌تر) انتخاب کنید.",
-            "descEn": "Fast HTTPS tunnel on port 443. Toggle between HTTP/2 (TCP, immune to UDP throttling) and HTTP/3 (QUIC, faster).",
-            "whenFa": "اولین انتخاب روی همراه اول، ایرانسل و وای‌فای.",
-            "whenEn": "Default first choice on mobile & Wi-Fi."
-          },
-          {
-            "nameFa": "WG over MASQUE (--gool)",
-            "nameEn": "WG over MASQUE",
-            "tag": "پرتقاضا",
-            "descFa": "وایرگارد را داخل تونل MASQUE می‌پیچد تا هم سرعت وایرگارد را بگیرید و هم از فیلترینگ UDP عبور کنید.",
-            "descEn": "Wraps WireGuard inside MASQUE so UDP filters cannot detect or throttle WireGuard.",
-            "whenFa": "وقتی WireGuard مستقیم یا MASQUE ساده کند می‌شود.",
-            "whenEn": "Use when plain WireGuard or MASQUE is throttled."
-          },
-          {
-            "nameFa": "MASQUE-in-MASQUE و WARP-in-WARP",
-            "nameEn": "Dual-Hop (--mim / --gool-classic)",
-            "tag": "دولایه",
-            "descFa": "دو لایه تونل تو در تو ایجاد می‌کند تا IP خروجی شما عوض شود و ردیابی یا محدودیت IP تک‌لایه دور زده شود.",
-            "descEn": "Nested dual-hop tunnels that rotate your exit IP and bypass single-hop IP restrictions.",
-            "whenFa": "وقتی سایت‌ها به IP معمولی WARP گیر می‌دهند.",
-            "whenEn": "When websites block standard WARP exit IPs."
-          },
-          {
-            "nameFa": "زنجیره‌سازی سایفون (۶ حالت + ۸ CDN)",
-            "nameEn": "Psiphon Chains (6 Modes)",
-            "tag": "Psiphon + CDN",
-            "descFa": "شامل: WARP→سایفون، WARP→فرانتینگ CDN، سایفون مستقل، فرانتینگ Akamai/Cloudflare/Fastly/Bunny/Vercel، سایفون مستقیم و حالت معکوس (سایفون←WARP) + انتخاب کشور خروجی.",
-            "descEn": "Includes WARP→Psiphon, WARP→CDN Fronting, Standalone, Akamai/Cloudflare/Fastly/Vercel CDN Fronting, Direct, and Reverse Psiphon→WARP + exit country picker.",
-            "whenFa": "وقتی می‌خواهید کشور خاصی انتخاب کنید یا روی خطوط سخت فقط CDN باز است.",
-            "whenEn": "When you need a specific country or CDN fronting."
-          },
-          {
-            "nameFa": "پروفایل نویز (Noize) و اثرانگشت TLS",
-            "nameEn": "Noize & TLS Fingerprint",
-            "tag": "ضدDPI",
-            "descFa": "Noize (حالت‌های Off، Light، Firewall، Balanced، GFW، Aggressive) بسته‌های گمراه‌کننده می‌فرستد. TLS Fingerprint اتصال شما را شبیه Chrome، Firefox، Safari یا iOS می‌کند.",
-            "descEn": "Noize profiles (Light/Firewall/Balanced/GFW/Aggressive) confuse DPI; TLS Fingerprint mimics Chrome, Firefox, Safari, iOS, or Android.",
-            "whenFa": "اگر اتصال بعد از چند ثانیه قطع می‌شود، Noize را روی Firewall یا GFW بگذارید.",
-            "whenEn": "If connections drop after seconds, try Firewall or GFW profile."
-          },
-          {
-            "nameFa": "Fragment، ECH، QUIC v2 و Scan Mode",
-            "nameEn": "Fragment, ECH & Scan Mode",
-            "tag": "پیشرفته",
-            "descFa": "Fragment بسته TLS را خرد می‌کند (مثلاً ۸-۱۶ بایت)؛ ECH نام سایت را رمزنگاری می‌کند؛ و Scan Mode (از Turbo سریع تا Ironclad عمیق) بهترین IP تمیز را پیدا می‌کند.",
-            "descEn": "Fragment splits TLS handshakes; ECH encrypts SNI; Scan Mode (Turbo to Ironclad) controls endpoint discovery depth.",
-            "whenFa": "وقتی اپراتور SNI را می‌بندد یا به دنبال پایدارترین IP هستید.",
-            "whenEn": "Use when ISP blocks SNI or drops endpoints."
-          },
-          {
-            "nameFa": "شبکه Tor (با پل‌های obfs4)",
-            "nameEn": "Tor + obfs4 Bridges",
-            "tag": "ناشناس",
-            "descFa": "اتصال امن از طریق شبکه Tor همراه با گزینه «استفاده فوری از پل‌ها» و امکان وارد کردن پل اختصاصی obfs4.",
-            "descEn": "Routes traffic through Tor with Use Bridges Immediately and custom obfs4 bridge lines.",
-            "whenFa": "برای حداکثر ناشناس بودن یا زمانی که سایر مسیرها بسته شده‌اند.",
-            "whenEn": "For maximum anonymity or fallback resilience."
-          }
-        ],
-        "prosFa": [
-          "کاملاً رایگان و بدون نیاز به سرور شخصی",
-          "۵ پروتکل + ۶ حالت سایفون + Tor در یک تب",
-          "تنظیمات کامل ضدDPI (Noize، Fragment، ECH، Fingerprint)",
-          "بایپس خودکار سایت‌های ایرانی و بانکی"
-        ],
-        "prosEn": [
-          "100% free with zero VPS needed",
-          "5 protocols + 6 Psiphon chains + Tor in one tab",
-          "Full anti-DPI suite (Noize, Fragment, ECH, Fingerprint)",
-          "Automatic Iran & banking bypass"
-        ],
-        "consFa": [
-          "در ساعات شلوغی ممکن است از سرور اختصاصی VLESS کندتر باشد",
-          "تغییر هم‌زمان چند تنظیم پیشرفته بدون تست ممکن است سرعت را کم کند"
-        ],
-        "consEn": [
-          "Peak-hour speeds can trail a dedicated private VLESS server",
-          "Enabling too many heavy anti-DPI flags at once can add overhead"
-        ],
-        "stepsFa": [
-          "وارد تب AETHER شوید و پروتکل را روی MASQUE (با HTTP/2) بگذارید.",
-          "دکمه اتصال را بزنید؛ اسکنر Turbo خودش بهترین IP را پیدا و وصل می‌کند.",
-          "اگر وصل نشد یا کند بود، پروتکل را به WG over MASQUE تغییر دهید یا Psiphon (حالت WARP→سایفون یا فرانتینگ CDN) را روشن کنید.",
-          "در تنظیمات پیشرفته می‌توانید Noize را روی Firewall/GFW بگذارید یا Fragment را فعال کنید."
-        ],
-        "stepsEn": [
-          "Open the AETHER tab and start with MASQUE (HTTP/2).",
-          "Tap Connect—Turbo scanner finds a clean endpoint automatically.",
-          "If blocked or slow, switch to WG over MASQUE or enable Psiphon (WARP→Psiphon or CDN Fronting).",
-          "In Advanced AETHER settings, try Noize=Firewall/GFW or toggle Fragment."
-        ],
-        "tipFa": "نکته طلایی: همیشه از ساده‌ترین حالت (MASQUE + HTTP/2) شروع کنید؛ اگر روی نت شما اختلال بود مرحله‌به‌مرحله سراغ WG over MASQUE، فرانتینگ CDN سایفون و Noize=GFW بروید.",
-        "tipEn": "Pro Tip: Always start simple (MASQUE + HTTP/2) and step up to WG over MASQUE, Psiphon CDN Fronting, or Noize=GFW only if your ISP throttles.",
-        "nodesFa": [
-          "دستگاه شما",
-          "Noize / Fragment / TLS",
-          "MASQUE / WG / Psiphon",
-          "اینترنت آزاد"
-        ],
-        "nodesEn": [
-          "Your Device",
-          "Noize / Fragment / TLS",
-          "MASQUE / WG / Psiphon",
-          "Open Internet"
-        ],
-        "flowLabel": "Multi-Protocol AETHER + Anti-DPI"
-      },
-      {
-        "id": "firefox",
-        "pillFa": "۲. Firefox VPN",
-        "pillEn": "2. Firefox VPN",
-        "tag": "FASTLY EDGE • 50GB/MO • H3/H2/H1 • IRANCELL BRIDGE",
-        "accent": "#fb923c",
-        "accent2": "#a855f7",
-        "titleFa": "Firefox VPN (موزیلا + Fastly با تمام حالت‌ها و پل ایرانسل)",
-        "titleEn": "Firefox VPN (Mozilla + Fastly Modes & Auto Bridge)",
-        "bestForFa": "۵۰ گیگ رایگان ماهانه با IP فوق‌العاده تمیز (بدون کپچا) و قابلیت پل خودکار برای خطوط محدود",
-        "bestForEn": "50 GB/mo free clean Fastly IPs + auto Aether bridge for restricted ISPs",
-        "descFa": "این بخش شما را مستقیم به زیرساخت رسمی پروکسی موزیلا روی شبکه Fastly وصل می‌کند. هر اکانت رایگان ۵۰ گیگابایت ترافیک ماهانه دارد (و طبق پروموشن موزیلا تا ۳۱ ژانویه ۲۰۲۷ موقتاً نامحدود است!). تمام مراحل ورود، انتخاب کشور، چرخش چنداکانته، تغییر پروتکل و پل ایرانسل داخل خود pnifox انجام می‌شود.",
-        "descEn": "Connects directly to Mozilla's official Fastly proxy edge. Each free account includes 50 GB/month (promo unlimited until Jan 31, 2027), with built-in login, country pinging, multi-account rotation, protocol switching, and an automatic Aether bridge for restricted lines.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی برای کارهای روزمره، هوش مصنوعی (ChatGPT/Gemini)، ترید یا وب‌گردی به IP خیلی تمیز و پرسرعت رایگان نیاز دارید.",
-        "whenEn": "When to use: When you want ultra-clean, low-captcha IPs for daily browsing, AI tools, and work.",
-        "meters": [
-          {
-            "fa": "سرعت و تمیزی IP",
-            "en": "Speed & Clean IP",
-            "val": 94
-          },
-          {
-            "fa": "مقاومت (با پل Aether)",
-            "en": "Resilience (w/ Bridge)",
-            "val": 88
-          },
-          {
-            "fa": "مناسب گیمینگ",
-            "en": "Gaming Suitability",
-            "val": 60
-          },
-          {
-            "fa": "سادگی استفاده",
-            "en": "Ease of Use",
-            "val": 86
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "ورود مستقیم vs پنل مرورگر جایگزین",
-            "nameEn": "In-App vs Browser Fallback Login",
-            "tag": "ورود",
-            "descFa": "ایمیل و رمز حساب رایگان موزیلا را مستقیم داخل اپ می‌زنید. اگر سیستم ضدربات Fastly کپچا نشان داد، دکمه «ورود جایگزین از طریق پنل مرورگر» مشکل را حل می‌کند.",
-            "descEn": "Sign in right inside pnifox. If Fastly's bot check triggers a captcha, tap 'Fallback: Sign In via Local Browser Panel'.",
-            "whenFa": "فقط یک‌بار برای هر اکانت انجام می‌شود.",
-            "whenEn": "Only needed once per Mozilla account."
-          },
-          {
-            "nameFa": "مدیریت چنداکانته و چرخش خودکار",
-            "nameEn": "Multi-Account Rotation",
-            "tag": "۵۰ گیگ × N",
-            "descFa": "می‌توانید چند اکانت رایگان موزیلا اضافه کنید تا حجم مصرفی هرکدام نمایش داده شود و هنگام پر شدن سهمیه، خودکار روی اکانت بعدی برود.",
-            "descEn": "Add multiple free Mozilla accounts; pnifox tracks quota and rotates automatically.",
-            "whenFa": "برای استفاده سنگین ماهانه بدون قطعی.",
-            "whenEn": "For heavy monthly usage without interruption."
-          },
-          {
-            "nameFa": "۳ پروتکل انتقال (HTTP/3، HTTP/2، HTTP/1.1)",
-            "nameEn": "Transport: H3 / H2 / H1",
-            "tag": "پروتکل",
-            "descFa": "HTTP/3 (QUIC) سریع‌ترین است، HTTP/2 (TCP) برای خطوطی که UDP را محدود می‌کنند پایدارتر است، و HTTP/1.1 گزینه سازگار برای شبکه‌های خیلی سخت است.",
-            "descEn": "HTTP/3 (QUIC) is fastest, HTTP/2 (TCP) avoids UDP throttling, and HTTP/1.1 is the fallback for strict proxies.",
-            "whenFa": "اگر روی H3 پینگ نداد، سریع روی HTTP/2 بگذارید.",
-            "whenEn": "Switch to HTTP/2 if UDP/H3 is throttled."
-          },
-          {
-            "nameFa": "حالت ایرانسل و خطوط محدود (پل خودکار Aether)",
-            "nameEn": "Irancell / Restricted Auto-Bridge",
-            "tag": "حیاتی",
-            "descFa": "اگر بعد از تست پینگ کشورها هیچ کشوری مستقیم جواب نداد، این کلید را روشن کنید تا ترافیک فایرفاکس از داخل پل Aether عبور کند و باز شود!",
-            "descEn": "If country pings time out directly on Irancell or restricted ISPs, toggle this on to bridge Firefox VPN cleanly through Aether.",
-            "whenFa": "وقتی روی ایرانسل یا نت محدود کشورها مستقیم وصل نمی‌شوند.",
-            "whenEn": "Enable whenever direct country ping fails."
-          },
-          {
-            "nameFa": "آی‌پی تمیز Fastly (Edge IP / CIDR)",
-            "nameEn": "Clean Fastly Edge IP",
-            "tag": "اختیاری",
-            "descFa": "در حالت عادی خالی بگذارید؛ اگر IP تمیز اختصاصی Fastly دارید می‌توانید اینجا وارد کنید تا جایگزین IP پیش‌فرض شود و سرعت بیشتر شود.",
-            "descEn": "Leave blank normally; enter a clean Fastly IP/CIDR to override default endpoints for extra speed.",
-            "whenFa": "برای کاربران حرفه‌ای که IP تمیز Fastly اسکن می‌کنند.",
-            "whenEn": "Optional boost if you have a clean Fastly IP."
-          },
-          {
-            "nameFa": "تست پینگ زنده و انتخاب کشور",
-            "nameEn": "Live Country Ping & Picker",
-            "tag": "لوکیشن",
-            "descFa": "همه کشورهای پشتیبانی‌شده را همزمان پینگ می‌گیرد تا سریع‌ترین لوکیشن روی خط خودتان را انتخاب کنید.",
-            "descEn": "Pings all available exit countries simultaneously so you can pick the fastest location.",
-            "whenFa": "قبل از اتصال اول برای پیدا کردن کم‌پینگ‌ترین کشور.",
-            "whenEn": "Run once to pick the fastest country."
-          }
-        ],
-        "prosFa": [
-          "۵۰ گیگ رایگان ماهانه به ازای هر اکانت (و پروموشن نامحدود موقت)",
-          "IP بسیار تمیز شبکه Fastly بدون کپچاهای آزاردهنده",
-          "دارای پل خودکار Aether برای باز شدن روی ایرانسل و خطوط محدود",
-          "انتخاب کشور دلخواه و پشتیبانی از HTTP/3 و HTTP/2"
-        ],
-        "prosEn": [
-          "50 GB/mo free per account (promo unlimited until Jan 2027)",
-          "Ultra-clean Fastly edge IPs with rare captchas",
-          "Built-in Aether auto-bridge for Irancell & restricted ISPs",
-          "Country picker + HTTP/3, HTTP/2, HTTP/1.1 support"
-        ],
-        "consFa": [
-          "نیازمند ساخت یا ورود با اکانت رایگان موزیلا (ایمیل ساده)",
-          "برای بازی‌های آنلاین UDP محور گزینه اول نیست (برای بازی از بخش گیمینگ استفاده کنید)"
-        ],
-        "consEn": [
-          "Requires a free Mozilla account sign-in",
-          "Designed for HTTP/TCP speed rather than UDP online gaming"
-        ],
-        "stepsFa": [
-          "وارد تب Firefox VPN شوید و با ایمیل/رمز حساب رایگان موزیلا وارد شوید (اگر کپچا داد از ورود جایگزین مرورگر استفاده کنید).",
-          "روی تست پینگ کشورها بزنید؛ اگر کشوری مستقیم جواب نداد، کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید.",
-          "در بخش تنظیمات پروتکل، HTTP/2 (یا HTTP/3) و کشور دلخواهتان را انتخاب کنید.",
-          "دکمه اتصال را بزنید و از اینترنت تمیز و پرسرعت لذت ببرید."
-        ],
-        "stepsEn": [
-          "Open Firefox VPN and sign in with your free Mozilla account (use Browser Fallback if bot check appears).",
-          "Ping countries; if none reply directly, toggle 'Irancell & Restricted ISP Mode (Auto Aether Bridge)'.",
-          "Pick HTTP/2 or HTTP/3 and your preferred country.",
-          "Tap Connect and enjoy clean Fastly bandwidth."
-        ],
-        "tipFa": "نکته طلایی: روی خط ایرانسل حتماً «حالت ایرانسل (پل خودکار Aether)» + پروتکل «HTTP/2» را امتحان کنید؛ ترکیب فوق‌العاده پایداری می‌سازد!",
-        "tipEn": "Pro Tip: On Irancell or strict mobile networks, combining 'Auto Aether Bridge' with 'HTTP/2' delivers rock-solid stability!",
-        "nodesFa": [
-          "حساب موزیلا (چنداکانته)",
-          "پل Aether / Fastly IP",
-          "Fastly H2/H3 Edge",
-          "اینترنت تمیز بدون کپچا"
-        ],
-        "nodesEn": [
-          "Mozilla Multi-Account",
-          "Aether Bridge / Edge IP",
-          "Fastly H2/H3 Edge",
-          "Clean Low-Captcha Web"
-        ],
-        "flowLabel": "50GB/mo Fastly • Auto Aether Bridge"
-      },
-      {
-        "id": "gaming",
-        "pillFa": "۳. بهینه‌ساز گیمینگ",
-        "pillEn": "3. Gaming Optimizer",
-        "tag": "4 MODES • DNS SPY • REAL TLS PING • PS5/XBOX",
-        "accent": "#10b981",
-        "accent2": "#38bdf8",
-        "titleFa": "بهینه‌ساز گیمینگ (۴ روش تخصصی + DNS Spy + پینگ واقعی + کنسول)",
-        "titleEn": "Gaming Optimizer (4 Modes + DNS Spy + Real Ping + Consoles)",
-        "bestForFa": "رفع تحریم بازی‌های آنلاین (ولورانت، وارزون، EA، سوپرسل، فورتنایت) با کمترین پینگ واقعی",
-        "bestForEn": "Unlocking sanctioned games (Valorant, CoD, EA, Fortnite) at original ISP ping",
-        "descFa": "بهینه‌ساز گیمینگ pnifox چهار روش از سبک‌ترین (۰ میلی‌ثانیه اضافه پینگ) تا قوی‌ترین (تونل کامل UDP) را کنار اسکنر DNS Spy، تست پینگ واقعی ۱x (با جیتر و Packet Loss) و راهنمای اشتراک با PS5/Xbox در اختیار شما می‌گذارد.",
-        "descEn": "Gaming Optimizer gives you 4 escalating methods—from 0ms Anti-Sanction DNS and Local DPI Desync up to full UDP WARP or private gaming servers—plus DNS Spy, real 1x RTT/jitter/loss probes, and PS5/Xbox sharing.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی بازی ارور تحریم/لاگین می‌دهد، پکت‌لاس دارید، یا می‌خواهید بدون افزایش پینگ بازی کنید.",
-        "whenEn": "When to use: When a game blocks login/matchmaking or you want the lowest possible ping.",
-        "meters": [
-          {
-            "fa": "حفظ پینگ پایین",
-            "en": "Low Ping Preservation",
-            "val": 99
-          },
-          {
-            "fa": "رفع تحریم بازی‌ها",
-            "en": "Game Sanction Unlock",
-            "val": 97
-          },
-          {
-            "fa": "تست پینگ و جیتر واقعی",
-            "en": "Real RTT & Jitter",
-            "val": 98
-          },
-          {
-            "fa": "سازگاری با کنسول",
-            "en": "PS5/Xbox Support",
-            "val": 92
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "۱. DNS گیمینگ ضدتحریم (0ms اضافه پینگ)",
-            "nameEn": "1. Anti-Sanction DNS (0ms)",
-            "tag": "اولین تست",
-            "descFa": "با DNSهای ضدتحریم (Electro، Radar، 403، Shecan، Begzar، DoQ) فقط تحریم لاگین و سرور بازی را باز می‌کند و هیچ پروکسی روی بسته‌های بازی نمی‌اندازد.",
-            "descEn": "Uses Electro/Radar/403/Shecan/Begzar DNS to unlock games with zero proxying overhead.",
-            "whenFa": "اولین گزینه برای Valorant، Warzone، EA و Supercell.",
-            "whenEn": "Always try this first for 0ms extra ping."
-          },
-          {
-            "nameFa": "۲. دورزدن محلی DPI (بدون سرور، پینگ اصلی)",
-            "nameEn": "2. Local DPI Desync",
-            "tag": "ضدDPI محلی",
-            "descFa": "بسته TLS ClientHello را روی خود دستگاه خرد می‌کند (قابل تنظیم در desyncChunkLen و fakeSniHost) بدون عبور از سرور خارجی!",
-            "descEn": "Splits TLS ClientHello locally on-device (configurable chunk length & fake SNI) with zero remote server hop.",
-            "whenFa": "وقتی اپراتور اتصال TLS بازی یا استور را وسط راه قطع می‌کند.",
-            "whenEn": "When ISP drops game/store TLS handshakes."
-          },
-          {
-            "nameFa": "۳. تونل گیمینگ WARP (UDP / QUIC v2)",
-            "nameEn": "3. AETHER Gaming UDP",
-            "tag": "تونل کامل UDP",
-            "descFa": "کل ترافیک UDP بازی را از کم‌جیترترین IP کلودفلر با تنظیم MTU (پیش‌فرض ۱۳۸۰) و سوییچ خودکار ۱۵ ثانیه‌ای H3→H2 عبور می‌دهد.",
-            "descEn": "Full UDP tunneling over low-jitter Cloudflare endpoints with MTU 1380 tuning and 15s H3→H2 failover.",
-            "whenFa": "وقتی پورت بازی، لابی یا ویس‌چت کاملاً فیلتر است.",
-            "whenEn": "When game UDP ports or voice chat are fully blocked."
-          },
-          {
-            "nameFa": "۴. سرور گیمینگ اختصاصی",
-            "nameEn": "4. Low-Ping Personal Server",
-            "tag": "WG / Hy2 / TUIC",
-            "descFa": "کم‌پینگ‌ترین سرور شخصی واردشده در تب سرورها (مخصوصاً WireGuard، Hysteria2، TUIC v5 یا VLESS) را بهینه برای بازی وصل می‌کند.",
-            "descEn": "Routes games through your lowest-latency personal WireGuard, Hysteria2, TUIC v5, or VLESS node.",
-            "whenFa": "اگر سرور اختصاصی نزدیک (مثل امارات/ترکیه/آلمان) دارید.",
-            "whenEn": "When you own a nearby low-ping private VPS."
-          },
-          {
-            "nameFa": "اسکنر DNS Spy (تفاوت رنگ سبز و زرد!)",
-            "nameEn": "DNS Spy (Green vs Amber)",
-            "tag": "مهم",
-            "descFa": "سبز (بازگشایی تحریم ✓ مثل Electro/Radar/Shecan) تحریم بازی را باز می‌کند. زرد (سالم جهانی مثل 1.1.1.1 یا 8.8.8.8) فقط پینگ خام دارد و تحریم بازی (مثل Battle.net) را باز نمی‌کند!",
-            "descEn": "Green ('Sanction Unlock ✓') actually unblocks games. Amber ('Healthy Global' like 1.1.1.1) only shows raw ping and does NOT bypass game sanctions!",
-            "whenFa": "همیشه قبل از اتصال، یک بار DNS Spy بزنید و گزینه سبز انتخاب کنید.",
-            "whenEn": "Always run DNS Spy first and pick a Green entry."
-          },
-          {
-            "nameFa": "بایپس گیم داخلی + تست واقعی بازی‌ها + PS5/Xbox",
-            "nameEn": "Iran Game Bypass & Consoles",
-            "tag": "ابزارها",
-            "descFa": "سرورهای گیم داخل ایران را مستقیم رد می‌کند؛ پینگ ۱x، جیتر (±ms) و Packet Loss واقعی را می‌سنجد؛ و تنظیمات آماده برای اشتراک به PS5 و Xbox دارد.",
-            "descEn": "Bypasses Iranian game servers, measures true 1x RTT/jitter/packet loss, and includes PS5/Xbox setup.",
-            "whenFa": "تیک بایپس گیم داخلی را همیشه روشن نگه دارید.",
-            "whenEn": "Keep Iran Game Bypass on for local servers."
-          }
-        ],
-        "prosFa": [
-          "۰ میلی‌ثانیه اضافه پینگ در حالت‌های DNS ضدتحریم و DPI محلی",
-          "تشخیص واقعی پینگ ۱x، جیتر و Packet Loss (نه پینگ فیک!)",
-          "سوییچ خودکار H3→H2 در WARP Gaming هنگام اختلال UDP",
-          "آموزش و اشتراک مستقیم برای کنسول‌های PS5 و Xbox"
-        ],
-        "prosEn": [
-          "0ms overhead in Anti-Sanction DNS & Local DPI Desync",
-          "Real 1x RTT, jitter & packet loss verification",
-          "Auto H3→H2 failover in WARP Gaming",
-          "Direct PS5 & Xbox console sharing support"
-        ],
-        "consFa": [
-          "حالت DNS ضدتحریم سایت‌های فیلترشده معمولی را باز نمی‌کند (فقط ضدتحریم است)",
-          "در ویندوز و لینوکس برای پوشش کامل بازی‌ها، حالت TUN (Admin / sudo -E) لازم است"
-        ],
-        "consEn": [
-          "Anti-Sanction DNS unlocks sanctions, not full DPI-blocked websites",
-          "Desktop games require WinTUN / Linux TUN mode"
-        ],
-        "stepsFa": [
-          "در دسکتاپ حالت اتصال را روی TUN بگذارید و وارد تب «بهینه‌ساز گیمینگ» شوید.",
-          "ابتدا «اسکن DNS Spy» بزنید و یک DNS سبز (بازگشایی تحریم ✓) انتخاب کنید.",
-          "روش را ابتدا روی «DNS ضدتحریم» بگذارید و دکمه اتصال بالای صفحه را بزنید؛ اگر بازی باز نشد، به ترتیب «دورزدن محلی DPI» و سپس «تونل گیمینگ WARP» را انتخاب کنید.",
-          "دکمه «تست بازی‌ها و سرورها» را بزنید تا پینگ واقعی و Packet Loss را ببینید و وارد بازی شوید."
-        ],
-        "stepsEn": [
-          "Enable TUN mode on desktop and open Gaming Optimizer.",
-          "Run DNS Spy and choose a Green (Sanction Unlock ✓) resolver.",
-          "Start with Anti-Sanction DNS and connect; escalate to Local DPI Desync or WARP UDP only if needed.",
-          "Run 'Test Games & Regions' to verify real RTT and Packet Loss."
-        ],
-        "tipFa": "نکته طلایی: اگر روی 1.1.1.1 بازی ارور تحریم می‌دهد عجیب نیست! حتماً از لیست سبزهای DNS Spy (مثل Electro، Radar یا 403) استفاده کنید.",
-        "tipEn": "Pro Tip: Global resolvers like 1.1.1.1 won't unlock Battle.net or EA—always pick a Green resolver from DNS Spy.",
-        "nodesFa": [
-          "بازی / PS5 / Xbox",
-          "DNS Spy / SNI Desync",
-          "TUN + MTU 1380",
-          "سرور بازی (پینگ اصلی)"
-        ],
-        "nodesEn": [
-          "Game / PS5 / Xbox",
-          "DNS Spy / SNI Desync",
-          "TUN + MTU 1380",
-          "Game Server (Low Ping)"
-        ],
-        "flowLabel": "0ms Anti-Sanction • Real 1x RTT"
-      },
-      {
-        "id": "personal",
-        "pillFa": "۴. سرور شخصی و ساب",
-        "pillEn": "4. Personal & Subs",
-        "tag": "XRAY-CORE • SING-BOX • REALITY • HY2 • WG • SSH",
-        "accent": "#f59e0b",
-        "accent2": "#ff6a1a",
-        "titleFa": "سرورهای شخصی و سابسکریپشن (Xray-core و Sing-box)",
-        "titleEn": "Personal Servers & Subscriptions (Xray & Sing-box)",
-        "bestForFa": "حداکثر سرعت دانلود، استریم 4K و اتصال کاملاً اختصاصی با لینک‌های خودتان",
-        "bestForEn": "Maximum download speed, 4K streaming & dedicated private nodes",
-        "descFa": "اگر کانفیگ شخصی یا لینک سابسکریپشن دارید، pnifox هر دو هسته Xray-core و Sing-box را به‌صورت بومی اجرا می‌کند و تمام پروتکل‌های مدرن را بدون نیاز به اپ جداگانه پوشش می‌دهد.",
-        "descEn": "Import any config URI or subscription URL—pnifox runs native Xray-core and Sing-box side by side for all modern protocols.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی سرور یا سابسکریپشن شخصی دارید و بالاترین سرعت و پایداری ممکن را می‌خواهید.",
-        "whenEn": "When to use: Whenever you have a private server or subscription and want full line-rate bandwidth.",
-        "meters": [
-          {
-            "fa": "حداکثر سرعت واقعی",
-            "en": "Peak Throughput",
-            "val": 99
-          },
-          {
-            "fa": "مقاومت در فیلترینگ",
-            "en": "Anti-DPI Strength",
-            "val": 96
-          },
-          {
-            "fa": "مناسب گیمینگ",
-            "en": "Gaming Ready",
-            "val": 91
-          },
-          {
-            "fa": "سادگی مدیریت ساب",
-            "en": "Subscription UX",
-            "val": 88
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "VLESS Reality / VMess / Trojan",
-            "nameEn": "VLESS Reality / VMess / Trojan",
-            "tag": "Xray-core",
-            "descFa": "بهترین پروتکل‌های ضدDPI روی TCP/gRPC/WebSocket با شبیه‌سازی کامل TLS 1.3 سایت‌های واقعی.",
-            "descEn": "Top anti-DPI protocols over TCP/gRPC/WS with full TLS 1.3 Reality camouflage.",
-            "whenFa": "بهترین انتخاب برای اتصال روزمره پایدار و دانلود سریع.",
-            "whenEn": "Best all-round choice for stability & speed."
-          },
-          {
-            "nameFa": "Hysteria2 / TUIC v5 / WireGuard",
-            "nameEn": "Hysteria2 / TUIC / WireGuard",
-            "tag": "Sing-box",
-            "descFa": "پروتکل‌های فوق‌سریع مبتنی بر QUIC/UDP با تاخیر بسیار کم برای استریم و بازی.",
-            "descEn": "Ultra-fast QUIC/UDP protocols with minimal handshake latency.",
-            "whenFa": "وقتی UDP روی اینترنت شما باز است و حداکثر سرعت می‌خواهید.",
-            "whenEn": "When UDP is open and you want peak speed."
-          },
-          {
-            "nameFa": "مدیریت سابسکریپشن و تست پینگ گروهی",
-            "nameEn": "Subscriptions & Batch Ping",
-            "tag": "هوشمند",
-            "descFa": "لینک سابسکریپشن را اضافه کنید تا همه سرورها خودکار آپدیت شوند و با یک کلیک پینگ واقعی همه گرفته و مرتب شود.",
-            "descEn": "Add subscription URLs for auto-refreshing server lists and one-tap batch real-delay testing.",
-            "whenFa": "برای مدیریت ده‌ها سرور بدون سردرگمی.",
-            "whenEn": "Ideal for managing multiple nodes effortlessly."
-          },
-          {
-            "nameFa": "انتقال فوری با QR کد + بایپس ایران",
-            "nameEn": "QR Transfer & Iran Bypass",
-            "tag": "یکپارچه",
-            "descFa": "کانفیگ را با QR بین گوشی و ویندوز/لینوکس جابه‌جا کنید در حالی که سایت‌های .ir و بانکی مستقیم باز می‌مانند.",
-            "descEn": "Sync configs across phone and desktop via QR while domestic & banking sites stay direct.",
-            "whenFa": "برای هماهنگی سریع بین موبایل و کامپیوتر.",
-            "whenEn": "For instant phone-to-desktop sharing."
-          }
-        ],
-        "prosFa": [
-          "حداکثر سرعت واقعی خط اینترنت شما",
-          "پشتیبانی همزمان از Xray و Sing-box بدون نصب دو برنامه",
-          "آپدیت خودکار سابسکریپشن و تست پینگ گروهی",
-          "بایپس خودکار سایت‌های ایرانی و بانکی"
-        ],
-        "prosEn": [
-          "Full line-rate bandwidth",
-          "Native Xray & Sing-box inside one client",
-          "Auto-updating subscriptions & batch ping",
-          "Automatic Iran & banking bypass"
-        ],
-        "consFa": [
-          "نیازمند داشتن کانفیگ یا سرور شخصی",
-          "سرعت و قطعی به کیفیت سرور ارائه‌دهنده بستگی دارد"
-        ],
-        "consEn": [
-          "Requires your own config or subscription",
-          "Speed depends on your server provider"
-        ],
-        "stepsFa": [
-          "لینک کانفیگ یا سابسکریپشن را کپی کنید.",
-          "در تب سرورها روی «+ افزودن از کلیپ‌بورد» یا اسکن QR بزنید.",
-          "دکمه «تست پینگ همه» را بزنید تا سریع‌ترین سرور سبز شود.",
-          "سرور انتخابی را لمس کنید و دکمه اتصال را بزنید."
-        ],
-        "stepsEn": [
-          "Copy your config link or subscription URL.",
-          "Tap + Import from Clipboard or Scan QR in Servers.",
-          "Run Batch Ping to sort fastest nodes.",
-          "Select the green node and press Connect."
-        ],
-        "tipFa": "نکته طلایی: اگر روی یک پروتکل سرعت افت کرد، از سرورهایی با VLESS Reality (TCP/gRPC) یا Hysteria2 استفاده کنید.",
-        "tipEn": "Pro Tip: VLESS Reality and Hysteria2 consistently offer the best resilience and speed.",
-        "nodesFa": [
-          "کلیپ‌بورد / ساب / QR",
-          "Xray / Sing-box",
-          "VLESS Reality / Hy2",
-          "سرور اختصاصی شما"
-        ],
-        "nodesEn": [
-          "Clipboard / Sub / QR",
-          "Xray / Sing-box",
-          "VLESS Reality / Hy2",
-          "Your Private Server"
-        ],
-        "flowLabel": "Native Xray & Sing-box Full Speed"
-      },
-      {
-        "id": "dnstt",
-        "pillFa": "۵. DNSTT (نت ملی)",
-        "pillEn": "5. DNSTT Rescue",
-        "tag": "PORT 53 DNS TUNNEL • RESOLVER SCANNER • TELEGRAM PROXY",
-        "accent": "#ef4444",
-        "accent2": "#f59e0b",
-        "titleFa": "تونل DNS (DNSTT) و جعبه نجات در شرایط نت ملی",
-        "titleEn": "DNSTT Tunnel & Blackout Rescue Toolkit",
-        "bestForFa": "شرایط بحرانی، قطع سراسری اینترنت بین‌الملل و وقتی فقط پورت ۵۳ باز است",
-        "bestForEn": "Emergency blackouts when only Port-53 DNS survives",
-        "descFa": "وقتی تمام پروتکل‌های عادی بسته می‌شوند، DNSTT ترافیک شما را داخل بسته‌های استاندارد DNS (پورت ۵۳) رمزنگاری و ارسال می‌کند. pnifox اسکنر رزالور ضد‌مسموم‌سازی، حالت چندفرکانسه و مدیر پراکسی تلگرام را هم همراه آن دارد.",
-        "descEn": "Encapsulates encrypted traffic inside Port-53 DNS queries during total blackouts, paired with a poisoning-aware resolver scanner, multi-channel striping, and Telegram proxy tools.",
-        "whenFa": "چه زمانی استفاده کنم؟ فقط در اختلال خیلی شدید یا نت ملی برای باز کردن تلگرام، پیام‌رسان‌ها و خبرها.",
-        "whenEn": "When to use: During extreme blackouts for messaging and text browsing.",
-        "meters": [
-          {
-            "fa": "سرعت (مناسب پیام/متن)",
-            "en": "Speed (Text/Chat)",
-            "val": 34
-          },
-          {
-            "fa": "بقا در نت ملی",
-            "en": "Blackout Survival",
-            "val": 99
-          },
-          {
-            "fa": "مناسب گیمینگ",
-            "en": "Gaming Suitability",
-            "val": 10
-          },
-          {
-            "fa": "آمادگی اضطراری",
-            "en": "Rescue Readiness",
-            "val": 95
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "اسکنر رزالورهای تمیز (تشخیص مسموم‌سازی)",
-            "nameEn": "Clean Resolver Scanner",
-            "tag": "گام اول",
-            "descFa": "رزالورهای پورت ۵۳ اپراتور شما را تست می‌کند و آن‌هایی که ISP مسموم (Poison) کرده حذف می‌کند.",
-            "descEn": "Scans Port-53 resolvers on your ISP and filters out poisoned/hijacked endpoints.",
-            "whenFa": "قبل از اتصال DNSTT و حتی قبل از قطعی نت ذخیره کنید.",
-            "whenEn": "Scan & save ahead of time for your ISP."
-          },
-          {
-            "nameFa": "تونل چندفرکانسه (Multi-Channel)",
-            "nameEn": "Multi-Channel DNSTT",
-            "tag": "پایداری",
-            "descFa": "ترافیک را همزمان بین چند رزالور سالم پخش می‌کند تا قطعی و کندی کمتر شود.",
-            "descEn": "Stripes DNS tunnel traffic across multiple healthy resolvers simultaneously.",
-            "whenFa": "وقتی تک‌رزالور سرعت خیلی پایینی دارد.",
-            "whenEn": "Enable when a single resolver is too slow."
-          },
-          {
-            "nameFa": "مدیریت و تست پراکسی تلگرام",
-            "nameEn": "Telegram Proxy Manager",
-            "tag": "تلگرام",
-            "descFa": "پینگ واقعی پراکسی‌های MTProto تلگرام را می‌سنجد تا در شرایط اضطراری سریع‌ترین پراکسی آماده باشد.",
-            "descEn": "Tests live MTProto Telegram proxies for instant fallback messaging.",
-            "whenFa": "وقتی فقط به باز شدن سریع تلگرام نیاز دارید.",
-            "whenEn": "Quickest way to keep Telegram alive."
-          }
-        ],
-        "prosFa": [
-          "آخرین خط دفاعی روی پورت ۵۳ در نت ملی",
-          "تشخیص خودکار رزالورهای مسموم‌شده توسط ISP",
-          "پشتیبانی از حالت چندفرکانسه و پراکسی تلگرام"
-        ],
-        "prosEn": [
-          "Works over Port 53 when all else fails",
-          "Detects ISP DNS poisoning automatically",
-          "Multi-channel mode + Telegram proxy toolkit"
-        ],
-        "consFa": [
-          "سرعت به ذات DNS محدود است (مناسب متن و پیام، نه ویدیو و دانلود)",
-          "نیاز به ۳۰ ثانیه اسکن اولیه برای یافتن رزالور سالم دارد"
-        ],
-        "consEn": [
-          "Bandwidth is limited by DNS packet size (chat/text only)",
-          "Needs a quick initial resolver scan"
-        ],
-        "stepsFa": [
-          "بخش DNSTT / نت ملی را باز کنید.",
-          "دکمه «اسکن رزالورهای تمیز» را بزنید و ۳۰ ثانیه صبر کنید.",
-          "بهترین رزالورهای سبز را انتخاب (یا حالت چندفرکانسه را روشن) کنید.",
-          "اتصال را بزنید تا پیام‌رسان‌ها و وب سبک باز شوند."
-        ],
-        "stepsEn": [
-          "Open DNSTT / Blackout Rescue.",
-          "Tap Scan Clean Resolvers and wait ~30 seconds.",
-          "Select top green resolvers (or Multi-Channel).",
-          "Press Connect for emergency chat & web access."
-        ],
-        "tipFa": "نکته طلایی: همین امروز که اینترنت وصل است یک بار رزالورهای تمیز نت خودتان را اسکن و ذخیره کنید تا در روز اضطراری معطل نشوید.",
-        "tipEn": "Pro Tip: Scan and save clean resolvers today while online so they're ready offline in an emergency.",
-        "nodesFa": [
-          "دستگاه شما",
-          "اسکنر رزالور ۵۳",
-          "تونل چندفرکانسه DNSTT",
-          "پیام‌رسان و نت آزاد"
-        ],
-        "nodesEn": [
-          "Your Device",
-          "Port-53 Scanner",
-          "Multi-Channel DNSTT",
-          "Open Chat & Web"
-        ],
-        "flowLabel": "Stealth Port-53 Emergency Rescue"
-      },
-      {
-        "id": "mhr",
-        "pillFa": "۶. رله MHR",
-        "pillEn": "6. MHR Relay",
-        "tag": "APPS SCRIPT MITM • DIRECT SNI • FULL TUNNEL (NO CERT)",
-        "accent": "#38bdf8",
-        "accent2": "#10b981",
-        "titleFa": "رله MHR (۳ حالت روی Google Apps Script و SNI Fronting)",
-        "titleEn": "MHR Relay (3 Modes on Google Apps Script & SNI Fronting)",
-        "bestForFa": "عبور رایگان از فایروال‌های سخت روی زیرساخت گوگل با ۲۰٬۰۰۰ درخواست رایگان روزانه",
-        "bestForEn": "Free firewall bypass over Google infrastructure (20,000 daily calls/script)",
-        "descFa": "MHR سه حالت دقیق دارد: حالت «Direct» برای باز کردن script.google.com و ساخت رله شخصی، حالت «Apps Script MITM» برای عبور کامل از DPI با رله شخصی، و حالت «Full Tunnel» که بدون نیاز به نصب گواهی CA کل ترافیک را از CodeFull.gs رد می‌کند!",
-        "descEn": "MHR offers 3 distinct modes: Direct (SNI Front) to bootstrap script.google.com, Apps Script (MITM) for full DPI bypass via your own deployment, and Full Tunnel (CodeFull.gs) requiring zero CA certificate installation.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی پروتکل‌های VPN کاملاً بسته‌اند اما دامنه‌های گوگل (مثل drive/scholar/play.google.com) باز هستند.",
-        "whenEn": "When to use: When standard VPN protocols are blocked but Google HTTPS domains remain reachable.",
-        "meters": [
-          {
-            "fa": "سرعت وب‌گردی و پیام",
-            "en": "Browsing Speed",
-            "val": 70
-          },
-          {
-            "fa": "عبور از فایروال سخت",
-            "en": "Strict Firewall Bypass",
-            "val": 94
-          },
-          {
-            "fa": "مناسب گیمینگ",
-            "en": "Gaming Suitability",
-            "val": 24
-          },
-          {
-            "fa": "رایگان بدون VPS",
-            "en": "Free Without VPS",
-            "val": 100
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "۱. مستقیم — Direct (SNI Front)",
-            "nameEn": "1. Direct (SNI Front)",
-            "tag": "قدم اول ساخت رله",
-            "descFa": "بدون نیاز به رله؛ با SNI Fronting روی دامنه‌های گوگل کمک می‌کند خود سایت script.google.com را باز کنید و اسکریپت شخصی بسازید.",
-            "descEn": "SNI fronting without Apps Script—ideal bootstrap to open script.google.com and deploy your script.",
-            "whenFa": "برای راه‌اندازی اولیه رله شخصی بدون فیلترشکن دیگر.",
-            "whenEn": "Use first to deploy your own Google script."
-          },
-          {
-            "nameFa": "۲. اپس‌اسکریپت — Apps Script (MITM)",
-            "nameEn": "2. Apps Script (MITM)",
-            "tag": "۲۰٬۰۰۰ درخواست/روز",
-            "descFa": "عبور کامل از فیلترینگ از طریق شناسه Deployment شخصی شما در Google Apps Script (نیاز به نصب گواهی CA و Deployment ID).",
-            "descEn": "Full DPI bypass via your personal Google Apps Script Deployment ID (uses local CA cert).",
-            "whenFa": "برای حداکثر سازگاری روی سایت‌های فیلترشده.",
-            "whenEn": "Best compatibility for strict DPI bypass."
-          },
-          {
-            "nameFa": "۳. تونل کامل — Full Tunnel (بدون گواهی CA)",
-            "nameEn": "3. Full Tunnel (No Cert)",
-            "tag": "راحت‌ترین",
-            "descFa": "کل ترافیک را از طریق رله CodeFull.gs به‌صورت سرتاسری عبور می‌دهد بدون اینکه نیاز باشد گواهی CA روی سیستم نصب کنید!",
-            "descEn": "End-to-end tunnel via CodeFull.gs with zero MITM CA certificate required.",
-            "whenFa": "وقتی نمی‌خواهید گواهی CA روی گوشی یا سیستم نصب کنید.",
-            "whenEn": "Best when you prefer zero certificate setup."
-          },
-          {
-            "nameFa": "تستر ۱۳ دامنه SNI گوگل + Parallel Relay",
-            "nameEn": "SNI Pool Tester & Parallel",
-            "tag": "تنظیمات",
-            "descFa": "۱۳ دامنه گوگل (drive، scholar، play، docs و...) را پینگ می‌گیرد تا سریع‌ترین Front Domain را پیدا کند؛ با تنظیم Parallel Relay (پیش‌فرض ۲) و YouTube via Relay.",
-            "descEn": "Tests 13 Google SNI hosts to find the fastest front domain, plus Parallel Relay, Block QUIC/STUN, and Share on LAN.",
-            "whenFa": "اگر سرعت کم بود، تستر SNI را بزنید و دامنه سبز را انتخاب کنید.",
-            "whenEn": "Run SNI Tester whenever throughput drops."
-          }
-        ],
-        "prosFa": [
-          "۱۰۰٪ رایگان روی Google Apps Script (۲۰٬۰۰۰ درخواست روزانه برای هر اسکریپت)",
-          "حالت Full Tunnel بدون نیاز به نصب گواهی CA",
-          "قابلیت اضافه کردن چند اسکریپت همزمان برای افزایش سهمیه و سرعت"
-        ],
-        "prosEn": [
-          "100% free on Google Apps Script (20,000 calls/day per script)",
-          "Full Tunnel mode works without installing a CA cert",
-          "Supports multiple Script IDs for higher quota & speed"
-        ],
-        "consFa": [
-          "مناسب دانلود چندگیگابایتی یا بازی آنلاین نیست",
-          "محدود به سهمیه رایگان روزانه Google Apps Script (قابل افزایش با چند اسکریپت)"
-        ],
-        "consEn": [
-          "Not built for multi-GB downloads or online gaming",
-          "Subject to daily Google Apps Script quota (expandable with multiple IDs)"
-        ],
-        "stepsFa": [
-          "اگر اسکریپت ندارید، حالت Direct را وصل کنید و در script.google.com اسکریپت CodeFull.gs (یا Code.gs) را Deploy کنید.",
-          "لینک Deployment را در بخش MHR پیست کنید (برنامه خودش Deployment ID را استخراج می‌کند).",
-          "حالت Full Tunnel (بدون گواهی) یا Apps Script (MITM) را انتخاب کرده و تستر SNI را بزنید.",
-          "اتصال را بزنید و میزان مصرف روزانه را زنده روی صفحه ببینید."
-        ],
-        "stepsEn": [
-          "Use Direct mode if needed to open script.google.com and deploy CodeFull.gs (or Code.gs).",
-          "Paste the Web App URL into MHR (pnifox extracts the Deployment ID automatically).",
-          "Choose Full Tunnel (No Cert) or Apps Script (MITM) and run SNI Test.",
-          "Press Connect and monitor live daily quota."
-        ],
-        "tipFa": "نکته طلایی: با چند جیمیل ۲ یا ۳ اسکریپت بسازید و همه را در لیست Script IDs وارد کنید تا سهمیه روزانه‌تان به ۶۰٬۰۰۰ درخواست برسد!",
-        "tipEn": "Pro Tip: Add 2–3 Deployment IDs to multiply your daily free quota and parallel speed!",
-        "nodesFa": [
-          "دستگاه شما",
-          "SNI Front (دامنه گوگل)",
-          "Google Apps Script",
-          "اینترنت آزاد"
-        ],
-        "nodesEn": [
-          "Your Device",
-          "Google SNI Front",
-          "Google Apps Script",
-          "Open Internet"
-        ],
-        "flowLabel": "3 Modes • 20k Free Calls/Day"
-      },
-      {
-        "id": "desktop",
-        "pillFa": "۷. Proxy در برابر TUN",
-        "pillEn": "7. Proxy vs TUN",
-        "tag": "SYSTEM PROXY • WINTUN • LINUX TUN",
-        "accent": "#a855f7",
-        "accent2": "#ff6a1a",
-        "titleFa": "تفاوت System Proxy و WinTUN / Linux TUN در ویندوز و لینوکس",
-        "titleEn": "Desktop Modes: System Proxy vs WinTUN / Linux TUN",
-        "bestForFa": "انتخاب درست بین مرورگر تنها (Proxy) یا کل سیستم، بازی‌ها و ترمینال (TUN)",
-        "bestForEn": "Choosing browser-only (Proxy) vs full system, games & CLI (TUN)",
-        "descFa": "بسیاری از کاربران دسکتاپ نمی‌دانند چرا تلگرام یا بازی وصل نمی‌شود در حالی که کروم باز است! تفاوت دقیقاً در انتخاب بین System Proxy و TUN است.",
-        "descEn": "If Chrome works while Steam, games, or Terminal don't, you're in System Proxy mode—switching to WinTUN / Linux TUN captures 100% of system traffic.",
-        "whenFa": "چه زمانی کدام را بزنم؟ فقط مرورگر ← System Proxy. بازی، استیم، دیسکورد، تلگرام و کل سیستم ← TUN.",
-        "whenEn": "When to pick which: Browser-only → System Proxy. Games, Steam, Discord, Terminal → TUN.",
-        "meters": [
-          {
-            "fa": "پوشش کل برنامه‌ها (TUN)",
-            "en": "Full App Coverage (TUN)",
-            "val": 100
-          },
-          {
-            "fa": "سبکی بدون Admin (Proxy)",
-            "en": "No-Admin Ease (Proxy)",
-            "val": 96
-          },
-          {
-            "fa": "مناسب گیمینگ (TUN)",
-            "en": "Gaming Support (TUN)",
-            "val": 99
-          },
-          {
-            "fa": "پاک‌سازی خودکار شبکه",
-            "en": "Clean Disconnect",
-            "val": 98
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "System Proxy (پروکسی سیستم)",
-            "nameEn": "System Proxy",
-            "tag": "سبک و سریع",
-            "descFa": "فقط تنظیمات پروکسی مرورگرها و سیستم‌عامل (ویندوز / GNOME / KDE) را عوض می‌کند؛ نیاز به Admin یا sudo ندارد.",
-            "descEn": "Sets OS proxy for browsers (Windows / GNOME / KDE) without needing admin/root elevation.",
-            "whenFa": "برای وب‌گردی سریع وقتی دسترسی Admin ندارید.",
-            "whenEn": "Quick browser sessions with zero elevation."
-          },
-          {
-            "nameFa": "WinTUN (ویندوز ۱۰ و ۱۱)",
-            "nameEn": "WinTUN (Windows)",
-            "tag": "کل سیستم",
-            "descFa": "کارت شبکه مجازی لایه ۳ می‌سازد و تمام بازی‌ها، UDP، استیم، دیسکورد و نرم‌افزارها را کامل عبور می‌دهد (در نسخه Setup.exe خودکار Admin باز می‌شود).",
-            "descEn": "Creates a Layer-3 virtual NIC capturing all games, UDP, Steam, Discord & apps (auto-elevates in Setup.exe).",
-            "whenFa": "برای گیمینگ، تلگرام دسکتاپ و کار حرفه‌ای روی ویندوز.",
-            "whenEn": "Recommended daily mode on Windows."
-          },
-          {
-            "nameFa": "Linux TUN (اوبونتو، دبیان، آرچ...)",
-            "nameEn": "Linux TUN",
-            "tag": "sudo -E",
-            "descFa": "با دستور sudo -E /opt/pnifox/bin/pnifox کارت شبکه TUN لینوکس را فعال می‌کند و خودش فرآیندهای داخلی هسته را بایپس می‌کند تا لوپ نشود.",
-            "descEn": "Run with sudo -E /opt/pnifox/bin/pnifox for full Linux TUN with automatic core process bypass.",
-            "whenFa": "برای کل سیستم، داکر، ترمینال و بازی در لینوکس.",
-            "whenEn": "Full system, Docker, CLI & games on Linux."
-          }
-        ],
-        "prosFa": [
-          "حالت TUN تمام بازی‌ها، UDP و ترمینال را بی‌نقص پوشش می‌دهد",
-          "حالت System Proxy بدون نیاز به Admin/sudo کار می‌کند",
-          "بایپس سایت‌های ایرانی در هر دو حالت فعال است"
-        ],
-        "prosEn": [
-          "TUN captures 100% of games, UDP & CLI tools",
-          "System Proxy requires zero admin privileges",
-          "Iran bypass works in both modes"
-        ],
-        "consFa": [
-          "System Proxy روی بازی‌های آنلاین و بسیاری از ابزارهای ترمینال اثر ندارد",
-          "Linux TUN نیازمند اجرای برنامه با sudo -E است"
-        ],
-        "consEn": [
-          "System Proxy skips most games & CLI apps",
-          "Linux TUN requires launching via sudo -E"
-        ],
-        "stepsFa": [
-          "از نوار بالای pnifox دسکتاپ، سوییچ بین Proxy و TUN را انتخاب کنید.",
-          "در ویندوز برای TUN بهتر است نسخه Setup.exe را نصب کنید تا دسترسی Admin خودکار باشد.",
-          "در لینوکس برای TUN ترمینال را باز کرده و دستور sudo -E /opt/pnifox/bin/pnifox را بزنید.",
-          "پس از اتمام کار، با زدن Disconnect تمام تنظیمات شبکه سیستم خودکار به حالت عادی برمی‌گردد."
-        ],
-        "stepsEn": [
-          "Toggle Proxy / TUN at the top of pnifox Desktop.",
-          "On Windows, use Setup.exe for automatic UAC & WinTUN.",
-          "On Linux, run sudo -E /opt/pnifox/bin/pnifox for TUN.",
-          "Click Disconnect to cleanly restore OS network state."
-        ],
-        "tipFa": "نکته طلایی: اگر در لینوکس فقط مرورگر می‌خواهید از منوی برنامه‌ها باز کنید (System Proxy)، ولی برای کل سیستم همیشه sudo -E بزنید.",
-        "tipEn": "Pro Tip: Launch from the Linux app menu for quick System Proxy, or via sudo -E for full-system TUN.",
-        "nodesFa": [
-          "مرورگر / بازی / ترمینال",
-          "انتخاب Proxy یا TUN",
-          "بایپس خودکار ایران",
-          "اینترنت آزاد + داخلی"
-        ],
-        "nodesEn": [
-          "Browser / Game / CLI",
-          "Proxy or TUN Layer",
-          "Auto Iran Split",
-          "Open Web + Local Direct"
-        ],
-        "flowLabel": "Layer-3 TUN vs Lightweight Proxy"
-      },
-      {
-        "id": "utilities",
-        "pillFa": "۸. ابزارهای هوشمند",
-        "pillEn": "8. Smart Tools",
-        "tag": "CLEAN IP • SPEEDTEST • ALLOW LAN • IRAN BYPASS • AUTO-UPDATE",
-        "accent": "#10b981",
-        "accent2": "#fbbf24",
-        "titleFa": "ابزارهای هوشمند داخلی (اسکنر، اسپیدتست، Allow LAN، بایپس و آپدیت)",
-        "titleEn": "Built-In Smart Utilities (Scanner, Speedtest, LAN, Bypass, Updates)",
-        "bestForFa": "اشتراک فیلترشکن با آیفون/کنسول، تست سرعت واقعی تونل و باز ماندن بانک‌ها",
-        "bestForEn": "Sharing VPN to iPhone/PS5, real tunnel speedtests & seamless banking",
-        "descFa": "پشت صحنه pnifox پنج ابزار کلیدی دارد که کار شما را فوق‌العاده راحت می‌کند: اسکنر IP تمیز کلودفلر، اسپیدتست واقعی چنداستریمه، اشتراک VPN روی وای‌فای (Allow LAN)، بایپس سایت‌های ایرانی و آپدیت خودکار قابل ادامه.",
-        "descEn": "Five everyday utilities built right in: Cloudflare Clean IP Scanner, real in-tunnel multi-stream Speedtest, Allow LAN Wi-Fi sharing, Iran Domestic Bypass, and Resumable HTTP-Range Auto-Updates.",
-        "whenFa": "چه زمانی استفاده کنم؟ برای دادن VPN به آیفون/PS5، تست واقعی سرعت، پیدا کردن IP تمیز و کار با سایت‌های بانکی.",
-        "whenEn": "When to use: Sharing VPN to iPhone/PS5, verifying true speed, or keeping local banking direct.",
-        "meters": [
-          {
-            "fa": "دقت اسپیدتست داخل تونل",
-            "en": "In-Tunnel Speedtest",
-            "val": 97
-          },
-          {
-            "fa": "اشتراک با آیفون/کنسول",
-            "en": "iPhone/PS5 Sharing",
-            "val": 96
-          },
-          {
-            "fa": "دقت بایپس ایران و بانک",
-            "en": "Iran & Bank Bypass",
-            "val": 98
-          },
-          {
-            "fa": "آپدیت قابل ادامه",
-            "en": "Resumable Updates",
-            "val": 99
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "Allow LAN (اشتراک با آیفون، PS5 و TV)",
-            "nameEn": "Allow LAN / Hotspot Share",
-            "tag": "عالی برای آیفون",
-            "descFa": "تونل فعال گوشی اندروید یا کامپیوتر شما را روی وای‌فای به اشتراک می‌گذارد تا آیفون، پلی‌استیشن، ایکس‌باکس یا تلویزیون بدون نصب اپ وصل شوند!",
-            "descEn": "Shares your active pnifox tunnel over Wi-Fi/Hotspot so iPhones, PS5, Xbox & Smart TVs connect with zero app install.",
-            "whenFa": "بهترین راه استفاده از pnifox روی آیفون و کنسول.",
-            "whenEn": "Best way to share pnifox with iOS & consoles."
-          },
-          {
-            "nameFa": "اسپیدتست واقعی چنداستریمه",
-            "nameEn": "Real Multi-Stream Speedtest",
-            "tag": "دقیق",
-            "descFa": "سرعت دانلود، آپلود و پینگ را دقیقاً از داخل تونل VPN فعال می‌سنجد تا متوجه شوید کدام سرور واقعاً سریع‌تر است.",
-            "descEn": "Measures real download/upload/ping directly inside the active VPN tunnel.",
-            "whenFa": "برای مقایسه واقعی سرعت بین دو سرور یا دو پروتکل.",
-            "whenEn": "Compare real throughput between servers."
-          },
-          {
-            "nameFa": "اسکنر IP تمیز کلودفلر",
-            "nameEn": "Clean IP Scanner",
-            "tag": "بهینه‌سازی",
-            "descFa": "سریع‌ترین IPهای تمیز و فیلترنشده کلودفلر را روی اپراتور شما پیدا می‌کند تا در AETHER یا کانفیگ‌های CDN استفاده کنید.",
-            "descEn": "Discovers low-latency clean Cloudflare IPs on your ISP for AETHER or CDN configs.",
-            "whenFa": "وقتی سرعت WARP یا کانفیگ کلودفلر افت کرده است.",
-            "whenEn": "Whenever WARP or Cloudflare configs slow down."
-          },
-          {
-            "nameFa": "بایپس ایران + آپدیت قابل ادامه (Resumable)",
-            "nameEn": "Iran Bypass & Resumable Update",
-            "tag": "خودکار",
-            "descFa": "دامنه‌های .ir و سایت‌های محبوب داخلی/بانکی مستقیم باز می‌شوند؛ و آپدیت نسخه جدید مثل تلگرام اگر وسط دانلود قطع شود از ادامه فایل می‌گیرد (با تأیید SHA-256).",
-            "descEn": "Routes .ir & domestic/banking sites direct; in-app updates resume from partial downloads (HTTP Range 206) with SHA-256 verification.",
-            "whenFa": "همیشه به‌طور خودکار فعال و آماده است.",
-            "whenEn": "Always active out of the box."
-          }
-        ],
-        "prosFa": [
-          "دادن فیلترشکن به آیفون و PS5 بدون هیچ دردسری با Allow LAN",
-          "اسپیدتست واقعی از داخل تونل (نه سرعت خام خط)",
-          "باز ماندن خودکار بانک‌ها، اسنپ، دیجی‌کالا و سایت‌های .ir",
-          "آپدیت قابل ادامه بدون هدر رفتن حجم اینترنت"
-        ],
-        "prosEn": [
-          "Share VPN to iPhone & PS5 effortlessly via Allow LAN",
-          "True in-tunnel multi-stream speedtest",
-          "Automatic direct access to Iranian & banking websites",
-          "Resumable updates never waste bandwidth"
-        ],
-        "consFa": [
-          "برای Allow LAN هر دو دستگاه باید به یک وای‌فای یا هات‌اسپات وصل باشند"
-        ],
-        "consEn": [
-          "Allow LAN requires both devices on the same Wi-Fi/Hotspot"
-        ],
-        "stepsFa": [
-          "برای اشتراک با آیفون/کنسول، در تنظیمات «Allow LAN» را روشن کنید و IP:Port را در تنظیمات پروکسی وای‌فای دستگاه دوم وارد کنید.",
-          "برای تست سرعت واقعی، بعد از اتصال وارد تب اسپیدتست شده و Start را بزنید.",
-          "تیک «بایپس سایت‌های ایرانی» را روشن نگه دارید تا بدون قطع VPN به بانک‌ها وصل شوید.",
-          "هر وقت نسخه جدید آمد، داخل خود اپ دکمه آپدیت را بزنید (حتی اگر بسته شود از ادامه دانلود می‌کند)."
-        ],
-        "stepsEn": [
-          "Toggle Allow LAN in Settings and enter the shown IP:Port in your iPhone/PS5 Wi-Fi proxy.",
-          "Run Speedtest while connected to measure true tunnel speed.",
-          "Keep Iran Bypass enabled for uninterrupted banking.",
-          "Tap Update inside the app whenever a new release drops."
-        ],
-        "tipFa": "نکته طلایی: در آیفون کافیه توی Settings ← Wi-Fi ← Configure Proxy ← Manual همان IP و Port نمایش‌داده‌شده در pnifox را وارد کنید؛ تمام اینترنت آیفون از pnifox رد می‌شود!",
-        "tipEn": "Pro Tip: On iPhone, enter pnifox's Allow LAN IP & Port under Wi-Fi → Configure Proxy → Manual for instant protection!",
-        "nodesFa": [
-          "pnifox (اندروید / PC)",
-          "Allow LAN + بایپس",
-          "اسکنر + اسپیدتست",
-          "آیفون / PS5 / بانک‌ها"
-        ],
-        "nodesEn": [
-          "pnifox (Android / PC)",
-          "Allow LAN + Bypass",
-          "Scanner + Speedtest",
-          "iPhone / PS5 / Banking"
-        ],
-        "flowLabel": "Hotspot Share + Resumable Engine"
-      }
-    ]
-  },
-  "foxplanner": {
-    "modules": [
-      {
-        "id": "planner",
-        "pillFa": "۱. برنامه‌ریزی و تقویم شمسی",
-        "pillEn": "1. Planner & Jalali",
-        "tag": "JALALI CALENDAR • TIMELINE • ROAST/STANDARD TONE • COMMAND PALETTE",
-        "accent": "#8b5cf6",
-        "accent2": "#477bff",
-        "titleFa": "داشبورد برنامه‌ریزی، تقویم شمسی و خط زمان روزانه",
-        "titleEn": "Smart Planner, Jalali Calendar & Daily Timeline",
-        "bestForFa": "چیدن دقیق برنامه درسی و کارهای روزمره با تقویم شمسی واقعی و یادآورهای بامزه",
-        "bestForEn": "Organizing study schedules & daily tasks with true Jalali calendar & smart reminders",
-        "descFa": "صفحه اول فاکس پلنر با شروع کاملاً تمیز (بدون تسک نمونه مزاحم)، تقویم کامل شمسی با مناسبت‌های دانش‌آموزی و دانشجویی، خط زمان ساعتی (Timeline)، اولویت‌بندی، روتین‌ها، پالت دستورات سریع و حتی حالت تغییر لحن کل برنامه به «شوخ و تیکه‌دار» را در اختیارتان می‌گذارد.",
-        "descEn": "Start from a clean workspace featuring a full Jalali calendar with student occasions, hourly daily timeline, subtasks & routines, Command Palette quick-jump, and a unique Standard vs. Witty/Roast Persian tone switcher.",
-        "whenFa": "چه زمانی استفاده کنم؟ هر شب یا صبح اول وقت برای چیدن تسک‌ها، زمان‌بندی درس‌ها و تنظیم یادآورهای روز.",
-        "whenEn": "When to use: Every morning or evening to lay out your tasks, subjects, and reminders.",
-        "meters": [
-          {
-            "fa": "دقت تقویم شمسی",
-            "en": "Jalali Accuracy",
-            "val": 100
-          },
-          {
-            "fa": "سرعت ثبت و مدیریت",
-            "en": "Quick Workflow",
-            "val": 96
-          },
-          {
-            "fa": "انگیزه‌بخشی و لحن",
-            "en": "Fun & Motivation",
-            "val": 98
-          },
-          {
-            "fa": "شروع تمیز و ساده",
-            "en": "Clean UX",
-            "val": 97
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "تقویم شمسی + مناسبت‌های دانش‌آموزی",
-            "nameEn": "Jalali Calendar & Occasions",
-            "tag": "شمسی دقیق",
-            "descFa": "جابه‌جایی بین روزها بدون خطای UTC همراه با نمایش مناسبت‌های دانش‌آموزی، دانشجویی و فرهنگی.",
-            "descEn": "Timezone-safe Jalali date switching with built-in student and cultural occasions.",
-            "whenFa": "برای برنامه‌ریزی امتحانات، کنکور و پروژه‌ها.",
-            "whenEn": "Great for exam & semester planning."
-          },
-          {
-            "nameFa": "خط زمان روزانه (Daily Timeline)",
-            "nameEn": "Hourly Daily Timeline",
-            "tag": "ساعتی",
-            "descFa": "تسک‌ها را با ساعت دقیق (پشتیبانی از اعداد فارسی و انگلیسی) روی خط زمان روز می‌چیند تا دقیق بدانید هر ساعت چه کاری دارید.",
-            "descEn": "Maps tasks onto an hourly visual schedule supporting both Persian and Latin digits.",
-            "whenFa": "وقتی می‌خواهید بازه‌های مطالعه دقیق بچینید.",
-            "whenEn": "Ideal for time-blocking study sessions."
-          },
-          {
-            "nameFa": "مود لحن نوشته‌ها (استاندارد vs شوخ و تیکه‌دار!)",
-            "nameEn": "Text Tone: Standard vs Roast",
-            "tag": "اختصاصی",
-            "descFa": "۴۲۶ نگاشت و ۳۵ قانون پویا دارد که کل لحن رابط کاربری فارسی و یادآورها را شوخ و باحال می‌کند (بدون دست زدن به متن یادداشت‌های شخصی شما!).",
-            "descEn": "Switches Persian UI & reminder copy between friendly Standard and witty Roast mode without touching your personal notes.",
-            "whenFa": "برای اینکه یادآورهای مطالعه خشک و کسل‌کننده نباشند!",
-            "whenEn": "Makes daily study nudges genuinely fun!"
-          },
-          {
-            "nameFa": "پالت دستورات سریع (Command Palette)",
-            "nameEn": "Command Palette",
-            "tag": "حرفه‌ای",
-            "descFa": "جستجوی فوری و پرش سریع به هر صفحه، تسک، یادداشت یا ابزار داخل برنامه با یک کلیک.",
-            "descEn": "Instant search and jump to any screen, task, note, or modal.",
-            "whenFa": "وقتی تعداد تسک‌ها و جزوه‌هایتان زیاد شده است.",
-            "whenEn": "Fastest way to navigate large workspaces."
-          }
-        ],
-        "prosFa": [
-          "شروع کاملاً تمیز بدون تسک‌های تبلیغاتی یا نمونه مزاحم",
-          "تقویم شمسی واقعی + خط زمان ساعتی + روتین و زیرتسک",
-          "تغییر لحن یادآورها (دوستانه، انگیزشی، آرام و شوخ/تیکه‌دار)",
-          "اجرای هماهنگ روی وب، اندروید و iOS"
-        ],
-        "prosEn": [
-          "Zero clutter seed workspace",
-          "True Jalali calendar + hourly timeline + routines",
-          "4 customizable reminder tones including witty Roast",
-          "Works on Web, Android, and iOS"
-        ],
-        "consFa": [
-          "همگام‌سازی ابری خودکار بین دستگاه‌ها ندارد؛ جابه‌جایی داده‌ها از طریق فایل بکاپ JSON امن انجام می‌شود"
-        ],
-        "consEn": [
-          "Local-first storage (no cloud account); transfer data between devices via validated JSON backup"
-        ],
-        "stepsFa": [
-          "برنامه را باز کنید و روی «+ تسک جدید» بزنید؛ درس/دسته‌بندی، اولویت و ساعت خط زمان را تعیین کنید.",
-          "برای کارهای تکراری (مثل لغت خواندن هر شب) گزینه «تکرار / روتین» را فعال کنید.",
-          "در بخش یادآورها ساعت و لحن پیام (مثلاً شوخ یا انگیزشی) را انتخاب کنید.",
-          "در تنظیمات می‌توانید لحن کل برنامه را بین «استاندارد» و «شوخ/تیکه‌دار» عوض کنید."
-        ],
-        "stepsEn": [
-          "Tap + New Task, assign a subject, priority, and timeline hour.",
-          "Toggle Repeat/Routine for recurring daily habits.",
-          "Configure reminder time and tone (Friendly, Motivational, Calm, or Witty).",
-          "Try switching the app-wide Text Tone in Settings!"
-        ],
-        "tipFa": "نکته طلایی: با ثبت تسک‌ها در خط زمان روزانه و زدن تیک تکمیل، مستقیم XP می‌گیرید و روباه شما سطح‌به‌سطح تکامل پیدا می‌کند!",
-        "tipEn": "Pro Tip: Completing scheduled tasks feeds directly into your XP bar and Fox Evolution rank!",
-        "nodesFa": [
-          "تقویم شمسی و خط زمان",
-          "تسک‌ها و روتین‌ها",
-          "یادآور با لحن دلخواه",
-          "تکمیل + دریافت XP"
-        ],
-        "nodesEn": [
-          "Jalali & Timeline",
-          "Tasks & Routines",
-          "Custom-Tone Alerts",
-          "Complete + Earn XP"
-        ],
-        "flowLabel": "Smart Daily Planning • RTL & LTR"
-      },
-      {
-        "id": "pomodoro",
-        "pillFa": "۲. پومودورو و موسیقی",
-        "pillEn": "2. Pomodoro & Audio",
-        "tag": "POMODORO • ZEN MODE • OFFLINE AMBIENT • LO-FI RADIO",
-        "accent": "#36d6c5",
-        "accent2": "#477bff",
-        "titleFa": "تایمر پومودورو، حالت Zen، صدای محیطی آفلاین و رادیو مطالعه",
-        "titleEn": "Pomodoro Timer, Zen Mode, Offline Ambient & Study Radio",
-        "bestForFa": "تمرکز عمیق بدون حواس‌پرتی با ثبت خودکار دقیقه‌های مطالعه برای هر درس",
-        "bestForEn": "Deep distraction-free focus with automatic per-subject time logging",
-        "descFa": "تایمر پومودوروی فاکس پلنر به درس‌های شما وصل است، حالت Zen تمام‌صفحه دارد، ۳ صدای محیطی کاملاً آفلاین (باران، نویز قهوه‌ای، باد) پخش می‌کند و یک پخش‌کننده موسیقی مطالعه متصل به رادیوهای جهانی (Lo-Fi، Chill، Classical) و فایل‌های محلی شما دارد.",
-        "descEn": "Flexible Pomodoro connected to your subjects and XP, with Zen Mode, 3 offline ambient tracks (Rain, Brown Noise, Wind), Radio Browser Lo-Fi/Chill/Classical streams, custom HTTPS streams, and local MP3/WAV playback.",
-        "whenFa": "چه زمانی استفاده کنم؟ هر وقت پای درس یا کار نشستید و می‌خواهید ۲۵ یا ۵۰ دقیقه تمرکز خالص داشته باشید.",
-        "whenEn": "When to use: Whenever you sit down for a focused study or work block.",
-        "meters": [
-          {
-            "fa": "تمرکز بدون حواس‌پرتی",
-            "en": "Deep Focus UX",
-            "val": 98
-          },
-          {
-            "fa": "کارکرد آفلاین صداها",
-            "en": "Offline Ambient Audio",
-            "val": 100
-          },
-          {
-            "fa": "تنوع موسیقی مطالعه",
-            "en": "Study Music Variety",
-            "val": 94
-          },
-          {
-            "fa": "ثبت خودکار آمار",
-            "en": "Auto Analytics Sync",
-            "val": 99
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "تایمر پومودورو + حالت Zen",
-            "nameEn": "Pomodoro + Zen Mode",
-            "tag": "تمرکز",
-            "descFa": "مدت تمرکز و استراحت دلخواه را تنظیم کنید، درس را انتخاب کنید و با حالت Zen همه شلوغی‌های صفحه را محو کنید.",
-            "descEn": "Set custom focus/break durations, pick a subject, and enter full-screen Zen Mode.",
-            "whenFa": "برای جلسات مطالعه عمیق و ثبت دقیق ساعت مطالعه.",
-            "whenEn": "Logs exact study minutes per subject."
-          },
-          {
-            "nameFa": "۳ صدای محیطی کاملاً آفلاین",
-            "nameEn": "3 Offline Ambient Sounds",
-            "tag": "بدون اینترنت",
-            "descFa": "صدای باران، نویز قهوه‌ای (عالی برای حذف صداهای مزاحم محیط) و باد به‌صورت WAV داخلی بدون نیاز به اینترنت پخش می‌شوند.",
-            "descEn": "Built-in Rain, Brown Noise, and Wind WAV tracks work completely offline.",
-            "whenFa": "در کتابخانه، خوابگاه یا وقتی اینترنت قطع است.",
-            "whenEn": "Works anywhere with zero internet."
-          },
-          {
-            "nameFa": "رادیو مطالعه آنلاین (Radio Browser)",
-            "nameEn": "Online Study Radio",
-            "tag": "Lo-Fi / Classical",
-            "descFa": "متصل به ایستگاه‌های رایگان Lo-Fi، Chill و Classical با امکان افزودن لینک استریم HTTPS دلخواه.",
-            "descEn": "Streams free Lo-Fi, Chill, and Classical stations via Radio Browser plus custom HTTPS URLs.",
-            "whenFa": "وقتی حوصله انتخاب آهنگ ندارید و موزیک پس‌زمینه آرام می‌خواهید.",
-            "whenEn": "Instant focus background music."
-          },
-          {
-            "nameFa": "پخش فایل صوتی محلی (MP3 / WAV)",
-            "nameEn": "Local Audio Picker",
-            "tag": "دلخواه",
-            "descFa": "فایل صوتی یا پلی‌لیست مورد علاقه‌تان را مستقیم از حافظه گوشی انتخاب و هنگام پومودورو پخش کنید.",
-            "descEn": "Pick local MP3/WAV files directly from your device to play while studying.",
-            "whenFa": "برای پخش موسیقی‌های شخصی خودتان.",
-            "whenEn": "Play your own stored audio tracks."
-          }
-        ],
-        "prosFa": [
-          "ثبت خودکار دقیقه‌های مطالعه به تفکیک هر درس و اتصال مستقیم به XP",
-          "صداهای محیطی کاملاً آفلاین بدون مصرف اینترنت",
-          "رادیوی رایگان Lo-Fi و کلاسیک داخل خود برنامه",
-          "۷ استایل صدای جشن اختصاصی هنگام پایان جلسه"
-        ],
-        "prosEn": [
-          "Auto-logs focus minutes per subject & awards XP",
-          "Offline Rain/Brown Noise/Wind tracks",
-          "Built-in free Lo-Fi & Classical radio",
-          "7 custom celebration chimes on completion"
-        ],
-        "consFa": [
-          "پخش ایستگاه‌های رادیو آنلاین نیازمند اینترنت پایدار است (صداهای محیطی کاملاً آفلاین‌اند)"
-        ],
-        "consEn": [
-          "Online Radio Browser stations require internet (ambient sounds are 100% offline)"
-        ],
-        "stepsFa": [
-          "وارد تب پومودورو شوید و درس یا پروژه فعلی را انتخاب کنید.",
-          "اگر صدای پس‌زمینه می‌خواهید، از آیکون صدا یکی از ۳ صدای آفلاین (مثلاً نویز قهوه‌ای) یا رادیوی Lo-Fi را روشن کنید.",
-          "دکمه شروع را بزنید و در صورت نیاز حالت Zen را فعال کنید.",
-          "با پایان تایمر، دقیقه‌های مطالعه خودکار در نمودار پیشرفت ثبت و XP اضافه می‌شود."
-        ],
-        "stepsEn": [
-          "Open Pomodoro and select your active subject.",
-          "Optionally turn on Offline Ambient (Rain/Brown/Wind) or Lo-Fi Radio.",
-          "Start the timer and enable Zen Mode.",
-          "When finished, study minutes and XP are logged automatically."
-        ],
-        "tipFa": "نکته طلایی: صدای «نویز قهوه‌ای (Brown Noise)» برای پوشاندن صدای حرف زدن اطرافیان و افزایش تمرکز معجزه می‌کند و کاملاً آفلاین است!",
-        "tipEn": "Pro Tip: Offline Brown Noise masks background chatter brilliantly for deep reading!",
-        "nodesFa": [
-          "انتخاب درس و زمان",
-          "حالت Zen + صدای محیط",
-          "تکمیل جلسه تمرکز",
-          "ثبت آمار + جایزه XP"
-        ],
-        "nodesEn": [
-          "Pick Subject & Timer",
-          "Zen + Ambient/Lo-Fi",
-          "Finish Focus Block",
-          "Auto Stats + XP"
-        ],
-        "flowLabel": "Offline Ambient + Live Lo-Fi Focus"
-      },
-      {
-        "id": "pniai",
-        "pillFa": "۳. دستیار Pni AI",
-        "pillEn": "3. Pni AI Assistant",
-        "tag": "GEMINI • OPENROUTER • OPENAI • 10 FREE/DAY OR OWN KEY",
-        "accent": "#477bff",
-        "accent2": "#8b5cf6",
-        "titleFa": "پنی هوشمند (Pni AI — دستیار مطالعه و برنامه‌ریزی)",
-        "titleEn": "Pni AI (Smart Study & Planning Assistant)",
-        "bestForFa": "رفع اشکال درسی، خلاصه‌سازی، طراحی برنامه مطالعه و دریافت مشاوره با لحن دلخواه",
-        "bestForEn": "Homework help, summarizing notes, study schedules & adaptive tone replies",
-        "descFa": "Pni AI از ۳ سرویس‌دهنده (Google Gemini، OpenRouter و OpenAI) پشتیبانی می‌کند. می‌توانید با سهمیه رایگان روزانه (۱۰ پیام در روز از پروکسی امن) شروع کنید یا کلید API شخصی خودتان را برای استفاده نامحدود وارد کنید.",
-        "descEn": "Supports Google Gemini, OpenRouter, and OpenAI. Start immediately with 10 free daily messages via proxy, or plug in your own local-only API key for unlimited use.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی برای برنامه‌ریزی هفته، توضیح یک مبحث سخت یا ساخت سوال از جزوه کمک می‌خواهید.",
-        "whenEn": "When to use: Whenever you need help explaining a topic, summarizing notes, or planning your week.",
-        "meters": [
-          {
-            "fa": "سرعت پاسخ و پایداری",
-            "en": "Speed & Fallback",
-            "val": 95
-          },
-          {
-            "fa": "امنیت کلید شخصی",
-            "en": "API Key Privacy",
-            "val": 100
-          },
-          {
-            "fa": "تطبیق با لحن کاربر",
-            "en": "Tone Adaptation",
-            "val": 96
-          },
-          {
-            "fa": "استفاده رایگان روزانه",
-            "en": "Free Daily Quota",
-            "val": 90
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "حالت رایگان روزانه (۱۰ پیام/روز)",
-            "nameEn": "Free Daily Quota (10/day)",
-            "tag": "بدون کلید",
-            "descFa": "از طریق پروکسی Cloudflare Worker سازنده، بدون نیاز به ساخت API Key روزانه ۱۰ پیام رایگان می‌گیرید.",
-            "descEn": "10 free messages per day via Cloudflare Worker proxy with zero setup.",
-            "whenFa": "برای شروع سریع بدون هیچ تنظیماتی.",
-            "whenEn": "Zero-setup instant start."
-          },
-          {
-            "nameFa": "کلید API شخصی نامحدود (محرمانه محلی)",
-            "nameEn": "Unlimited Personal API Key",
-            "tag": "نامحدود",
-            "descFa": "کلید Gemini، OpenRouter یا OpenAI خودتان را وارد کنید؛ فقط روی دستگاه شما ذخیره می‌شود و هرگز وارد فایل‌های بکاپ نمی‌شود!",
-            "descEn": "Enter your own Gemini/OpenRouter/OpenAI key—stored strictly locally and excluded from backups.",
-            "whenFa": "برای چت نامحدود و انتخاب مدل‌های دلخواه.",
-            "whenEn": "For unlimited messages & custom models."
-          },
-          {
-            "nameFa": "زنجیره پشتیبان خودکار + تست سرعت مدل‌ها",
-            "nameEn": "Auto Fallback & Model Probe",
-            "tag": "هوشمند",
-            "descFa": "اگر مدل اصلی Gemini تا ۲۲ ثانیه جواب نداد، خودکار مدل‌های جایگزین را موازی رقابت می‌دهد تا معطل نشوید.",
-            "descEn": "22-second timeout with parallel fallback model racing plus live model latency probing.",
-            "whenFa": "به‌صورت خودکار در پس‌زمینه عمل می‌کند.",
-            "whenEn": "Runs automatically behind the scenes."
-          }
-        ],
-        "prosFa": [
-          "پشتیبانی همزمان از Gemini، OpenRouter و OpenAI",
-          "۱۰ پیام رایگان روزانه بدون نیاز به کلید API",
-          "کلید شخصی کاملاً محرمانه می‌ماند و داخل بکاپ نمی‌رود",
-          "تطبیق خودکار لحن پاسخ AI با مود انتخابی شما (استاندارد یا شوخ!)"
-        ],
-        "prosEn": [
-          "Supports Gemini, OpenRouter & OpenAI",
-          "10 free daily messages out of the box",
-          "Personal keys stay strictly local (never exported)",
-          "Adapts AI tone to Standard or Witty mode"
-        ],
-        "consFa": [
-          "سهمیه رایگان محدود به ۱۰ پیام در روز است (با کلید رایگان Gemini خودتان نامحدود می‌شود)"
-        ],
-        "consEn": [
-          "Built-in free tier is capped at 10 messages/day (unlimited with your own free Gemini key)"
-        ],
-        "stepsFa": [
-          "آیکون «پنی هوشمند (Pni AI)» را در بالای صفحه بزنید.",
-          "سوالتان را بپرسید (مثلاً: برای ۴ ساعت ریاضی و فیزیک امروز برنامه بچین).",
-          "برای استفاده نامحدود، در تنظیمات Pni AI سرویس‌دهنده (مثلاً Gemini) و کلید API شخصی‌تان را وارد کنید و تست سرعت بزنید.",
-          "پاسخ‌ها را می‌توانید با یک کلیک کپی یا دوباره تولید کنید."
-        ],
-        "stepsEn": [
-          "Tap the Pni AI icon in the header.",
-          "Ask your study or planning question.",
-          "For unlimited use, add your Gemini/OpenRouter/OpenAI key in Pni AI settings and probe models.",
-          "Copy or regenerate replies with one tap."
-        ],
-        "tipFa": "نکته طلایی: اگر مود لحن برنامه روی «شوخ و تیکه‌دار» باشد، حتی هوش مصنوعی Pni AI هم با همون لحن بامزه جوابتان را می‌دهد!",
-        "tipEn": "Pro Tip: Switch the app to Witty/Roast mode and Pni AI automatically matches your playful vibe!",
-        "nodesFa": [
-          "سوال درسی / برنامه‌ریزی",
-          "پروکسی رایگان / کلید محلی",
-          "Gemini / OpenRouter",
-          "پاسخ سریع با لحن شما"
-        ],
-        "nodesEn": [
-          "Study Prompt",
-          "Free Proxy / Local Key",
-          "Gemini / OpenRouter",
-          "Tone-Matched Reply"
-        ],
-        "flowLabel": "3 AI Providers • 22s Auto-Fallback"
-      },
-      {
-        "id": "notes",
-        "pillFa": "۴. جزوه، فلش‌کارت و پیشرفت",
-        "pillEn": "4. Notes, Cards & XP",
-        "tag": "MULTIMEDIA NOTES • SPACED FLASHCARDS • 8-TIER FOX • CHRONOTYPE",
-        "accent": "#ff8a3d",
-        "accent2": "#8b5cf6",
-        "titleFa": "جزوه‌های چندرسانه‌ای، فلش‌کارت خودکار و تکامل ۸ سطحی روباه",
-        "titleEn": "Multimedia Notes, Auto Flashcards & 8-Tier Fox Evolution",
-        "bestForFa": "نگهداری جزوه‌های عکس/ویدیودار، مرور هوشمند و دیدن نمودار واقعی پیشرفت",
-        "bestForEn": "Rich study notes, spaced repetition & deep habit analytics",
-        "descFa": "در یادداشت‌ها می‌توانید متن، عکس تخته و ویدیو پیوست کنید و با یک کلیک از بخش‌های هایلایت‌شده فلش‌کارت با مرور فاصله‌دار بسازید. در تب پیشرفت هم کرونوتایپ شما (روزخوان یا شب‌خوان)، تقویم ۲۸ روزه و ۸ سطح تکامل روباه نمایش داده می‌شود.",
-        "descEn": "Attach photos and videos to notes, auto-extract Spaced-Repetition flashcards from highlights, and track 28-day streaks, Day/Night chronotype, mood trends, and 8 Fox Evolution ranks up to Mythic Fox Legend.",
-        "whenFa": "چه زمانی استفاده کنم؟ سر کلاس برای ثبت جزوه و آخر هفته برای مرور فلش‌کارت‌ها و بررسی نمودار پیشرفت.",
-        "whenEn": "When to use: In class for notes, before exams for flashcards, and weekly to review progress.",
-        "meters": [
-          {
-            "fa": "جزوه چندرسانه‌ای",
-            "en": "Rich Media Notes",
-            "val": 96
-          },
-          {
-            "fa": "مرور فاصله‌دار هوشمند",
-            "en": "Spaced Repetition",
-            "val": 94
-          },
-          {
-            "fa": "عمق آمار و نمودارها",
-            "en": "Analytics Depth",
-            "val": 98
-          },
-          {
-            "fa": "گیمیفیکیشن روباه",
-            "en": "Fox Gamification",
-            "val": 100
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "یادداشت چندرسانه‌ای + فلش‌کارت خودکار",
-            "nameEn": "Media Notes & Auto Flashcards",
-            "tag": "مرور سریع",
-            "descFa": "عکس و ویدیو از دوربین/گالری پیوست کنید؛ تیترها و هایلایت‌ها خودکار تبدیل به فلش‌کارت با منطق مرور فاصله‌دار می‌شوند.",
-            "descEn": "Attach camera/gallery photos & videos; highlights auto-convert into spaced-repetition flashcards.",
-            "whenFa": "برای حفظ فرمول‌ها، لغات زبان و نکات امتحانی.",
-            "whenEn": "Perfect for formulas, vocab & exam prep."
-          },
-          {
-            "nameFa": "تحلیل کرونوتایپ و تقویم ۲۸ روزه",
-            "nameEn": "Chronotype & 28-Day Streak",
-            "tag": "آمار عمیق",
-            "descFa": "تشخیص می‌دهد شما روزخوان هستید یا شب‌خوان! همراه با نمودار ۲۴ ساعته، سهم هر درس و روند حال‌وهوای روزانه.",
-            "descEn": "Detects Day vs Night Owl chronotype, 24h hourly bars, subject share & daily mood trends.",
-            "whenFa": "برای شناخت بهترین ساعت بازدهی مغزتان.",
-            "whenEn": "Discover your peak focus hours."
-          },
-          {
-            "nameFa": "تکامل ۸ سطحی روباه + Streak Freeze",
-            "nameEn": "8-Tier Fox Evolution & Freeze",
-            "tag": "0 → 2000+ XP",
-            "descFa": "از «روباه کنجکاو» (۰ XP) تا «اسطوره افسانه‌ای فاکس» (۲۰۰۰+ XP با تاج طلایی و هاله سه‌لایه)؛ به علاوه خرید فریز استمرار با ۱۰۰ امتیاز!",
-            "descEn": "Evolve from Curious Kit (0 XP) to Mythic Fox Legend (2000+ XP) + buy Streak Freeze for 100 pts.",
-            "whenFa": "وقتی یک روز نتوانستید بخوانید و می‌خواهید استمرارتان نشکند.",
-            "whenEn": "Use Streak Freeze on rest days to protect streaks."
-          }
-        ],
-        "prosFa": [
-          "استخراج خودکار فلش‌کارت از خود جزوه‌ها بدون دوباره‌کاری",
-          "تشخیص علمی کرونوتایپ (شب‌خوان/روزخوان) و سهم درس‌ها",
-          "سیستم انگیزشی ۸ سطحی تکامل روباه + Streak Freeze"
-        ],
-        "prosEn": [
-          "Auto-extracts flashcards directly from note highlights",
-          "Scientific chronotype & subject-share charts",
-          "8-tier Fox Evolution + Streak Freeze protection"
-        ],
-        "consFa": [
-          "پیوست ویدیوهای خیلی سنگین فضای حافظه محلی دستگاه را بیشتر اشغال می‌کند"
-        ],
-        "consEn": [
-          "Attaching large video files uses more local device storage"
-        ],
-        "stepsFa": [
-          "در تب جزوه‌ها یک نوت جدید بسازید و عکس یا متن و هایلایت اضافه کنید.",
-          "دکمه «ساخت فلش‌کارت» را بزنید تا کارت‌ها خودکار آماده مرور شوند.",
-          "هر روز حس‌وحال (Mood) خود را ثبت کنید و در تب پیشرفت نمودارها و سطح روباهتان را ببینید.",
-          "اگر روزی وقت نداشتید، قبل از پایان روز یک Streak Freeze بخرید تا رکوردتان حفظ شود."
-        ],
-        "stepsEn": [
-          "Create a note with highlights, photos, or video clips.",
-          "Tap Extract Flashcards to start spaced-repetition review.",
-          "Log your daily mood and inspect Progress charts & Fox Rank.",
-          "Grab a Streak Freeze (100 pts) whenever you need a guilt-free rest day."
-        ],
-        "tipFa": "نکته طلایی: با رسیدن به ۲۰۰۰ XP روباه شما به سطح «اسطوره افسانه‌ای فاکس» با تاج سلطنتی طلایی و هاله سه‌لایه می‌رسد!",
-        "tipEn": "Pro Tip: Hit 2,000+ XP to unlock the Mythic Fox Legend rank with the triple-aura royal crown!",
-        "nodesFa": [
-          "جزوه و هایلایت",
-          "فلش‌کارت فاصله‌دار",
-          "آمار ۲۸ روزه و کرونوتایپ",
-          "تکامل ۸ سطحی روباه"
-        ],
-        "nodesEn": [
-          "Notes & Highlights",
-          "Spaced Flashcards",
-          "28-Day & Chronotype",
-          "8-Tier Fox Rank"
-        ],
-        "flowLabel": "Smart Notes → Flashcards → Mythic Fox"
-      },
-      {
-        "id": "wellness",
-        "pillFa": "۵. تنفس، تم‌ها و امنیت",
-        "pillEn": "5. Breathing & Security",
-        "tag": "6-PETAL BREATHING • 8 SOFT 3D THEMES • PIN LOCK • APK UPDATER",
-        "accent": "#36d6c5",
-        "accent2": "#8b5cf6",
-        "titleFa": "استودیوی تنفس عمیق، ۸ تم Soft 3D، فونت‌ها، قفل PIN و آپدیتر",
-        "titleEn": "Breathing Studio, 8 Soft 3D Themes, PIN Lock & Updater",
-        "bestForFa": "رفع استرس امتحان در ۲ دقیقه، شخصی‌سازی کامل ظاهر و حفاظت از حریم شخصی",
-        "bestForEn": "2-minute stress relief, full aesthetic customization & PIN privacy",
-        "descFa": "تب سلامت شامل استودیوی تنفس تمام‌صفحه با گل نورانی ۶ گلبرگی و صدای هارمونیک آفلاین + آکادمی مطالعه است. در تنظیمات هم ۸ تم کامل Soft 3D، ۸ فونت فارسی، قفل PIN امن، بکاپ JSON و آپدیتر مستقیم APK اندروید دارید.",
-        "descEn": "Relax with the full-screen 6-petal SVG Breathing Studio and Study Academy, then customize across 8 Soft 3D themes, 8 Persian fonts, constant-time hashed PIN Lock, validated JSON backups, and in-app Android APK updates.",
-        "whenFa": "چه زمانی استفاده کنم؟ قبل از امتحان یا وسط مطالعه وقتی خسته و مضطرب شدید، و برای شخصی‌سازی و قفل برنامه.",
-        "whenEn": "When to use: Before exams or study breaks to reset your focus, and to secure/theme your workspace.",
-        "meters": [
-          {
-            "fa": "آرامش‌بخشی استودیو تنفس",
-            "en": "Breathing Calm",
-            "val": 99
-          },
-          {
-            "fa": "تنوع تم و فونت فارسی",
-            "en": "Themes & Fonts",
-            "val": 100
-          },
-          {
-            "fa": "امنیت PIN و بکاپ",
-            "en": "PIN & Backup Safety",
-            "val": 98
-          },
-          {
-            "fa": "آپدیت درون‌برنامه‌ای",
-            "en": "In-App Updates",
-            "val": 95
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "استودیوی تنفس (گل ۶ گلبرگی + صدای آفلاین)",
-            "nameEn": "6-Petal Breathing Studio",
-            "tag": "رفع استرس",
-            "descFa": "الگوهای مربعی (Box)، ۴-۷-۸، برابر و دلخواه همراه با راهنمای صوتی دم/حبس/بازدم کاملاً آفلاین.",
-            "descEn": "Box, 4-7-8, Equal, and Custom patterns with offline harmonic inhale/hold/exhale cues.",
-            "whenFa": "۲ دقیقه قبل از شروع مطالعه یا امتحان.",
-            "whenEn": "2 minutes before study blocks or exams."
-          },
-          {
-            "nameFa": "۸ تم Soft 3D و ۸ فونت فارسی",
-            "nameEn": "8 Soft 3D Themes & 8 Fonts",
-            "tag": "شخصی‌سازی",
-            "descFa": "تم‌های Cosmic Calm (پیش‌فرض)، شفق آرام، کاغذ کرم، کلبه روباه، مهتاب، شکوفه، چای سبز و پاپ‌پاستل + فونت‌های IBM Plex، وزیرمتن، لاله‌زار، روبیک و...",
-            "descEn": "Cosmic Calm, Midnight Sage, Warm Paper, Forest Fox, Moonlit, Sakura, Matcha, Candy Pop + 8 Arabic/Persian Google Fonts.",
-            "whenFa": "برای تنظیم دقیق ظاهر مطابق سلیقه روز و شب شما.",
-            "whenEn": "Match your exact day/night aesthetic."
-          },
-          {
-            "nameFa": "قفل PIN امن، بکاپ JSON و آپدیتر APK",
-            "nameEn": "PIN Lock, Backup & Updater",
-            "tag": "امنیت",
-            "descFa": "قفل صفحه با هش امن زمان‌ثابت، خروجی/ورودی بکاپ JSON اعتبارسنجی‌شده (بدون کلید API) و دانلود/نصب مستقیم نسخه جدید APK در اندروید.",
-            "descEn": "Constant-time hashed PIN lock, schema-validated JSON backup, and direct in-app Android APK installer.",
-            "whenFa": "برای حفظ حریم یادداشت‌ها و آپدیت راحت بدون سایت.",
-            "whenEn": "Protect private notes & stay up to date."
-          }
-        ],
-        "prosFa": [
-          "استودیوی تنفس تمام‌صفحه و آفلاین با طراحی مدرن",
-          "۸ تم کامل و ۸ فونت فارسی + ۴ مقیاس اندازه متن",
-          "قفل PIN امن و بکاپ JSON بدون ذخیره کلیدهای محرمانه",
-          "آپدیتر مستقیم APK داخل خود اپلیکیشن اندروید"
-        ],
-        "prosEn": [
-          "Offline full-screen Breathing Studio",
-          "8 themes, 8 Persian fonts & 4 text scales",
-          "Secure PIN lock & safe JSON backups",
-          "Direct in-app Android APK updater"
-        ],
-        "consFa": [
-          "اگر رمز PIN را فراموش کنید، به دلیل ذخیره محلی بدون سرور، قابل بازیابی از ایمیل نیست"
-        ],
-        "consEn": [
-          "Because data is 100% local, forgotten PINs cannot be reset via email"
-        ],
-        "stepsFa": [
-          "برای کاهش استرس وارد تب سلامت شوید، الگوی ۴-۷-۸ یا مربعی را بزنید و با گل نورانی نفس بکشید.",
-          "در مرکز تنظیمات، تم دلخواه (مثلاً Cosmic Calm یا کاغذ کرم) و فونت محبوبتان را انتخاب کنید.",
-          "در بخش امنیت، قفل PIN را فعال کرده و هر ماه یک بکاپ JSON بگیرید.",
-          "برای آپدیت، گزینه «بررسی نسخه جدید» را بزنید تا APK مستقیم دانلود و نصب شود."
-        ],
-        "stepsEn": [
-          "Open Wellness → Breathing Studio and try Box or 4-7-8.",
-          "Open Settings Hub to customize theme, font, and celebration chime.",
-          "Enable PIN Lock and export a monthly JSON backup.",
-          "Tap Check for Updates to download & install new Android APKs in-app."
-        ],
-        "tipFa": "نکته طلایی: قبل از خواب الگوی تنفس «۴-۷-۸» را با صدای هارمونیک آفلاین امتحان کنید؛ ضربان قلب و استرس را ظرف ۲ دقیقه پایین می‌آورد!",
-        "tipEn": "Pro Tip: Try the 4-7-8 pattern with harmonic audio before sleep to unwind in under 2 minutes!",
-        "nodesFa": [
-          "استودیوی تنفس / آکادمی",
-          "۸ تم و ۸ فونت",
-          "قفل PIN و بکاپ JSON",
-          "آپدیتر مستقیم APK"
-        ],
-        "nodesEn": [
-          "Breathing & Academy",
-          "8 Themes & 8 Fonts",
-          "PIN & JSON Backup",
-          "In-App APK Updater"
-        ],
-        "flowLabel": "Wellness + Soft 3D Dark + Privacy"
-      }
-    ]
-  },
-  "bebineem": {
-    "modules": [
-      {
-        "id": "sync",
-        "pillFa": "۱. همگام‌سازی و وای‌فای محلی",
-        "pillEn": "1. Sync & Wi-Fi Stream",
-        "tag": "NTP SOFT SYNC • ZERO DATA LOCAL FILE • HOME WI-FI SERVER",
-        "accent": "#10b981",
-        "accent2": "#38bdf8",
-        "titleFa": "تماشای هم‌زمان با فایل محلی (مصرف نت ≈ ۰) و سرور وای‌فای خانه",
-        "titleEn": "Zero-Data Local Sync & Home Wi-Fi Stream Server",
-        "bestForFa": "دیدن فیلم 4K/MKV کنار دوستان با مصرف اینترنت تقریباً صفر و هماهنگی دقیق میلی‌ثانیه‌ای",
-        "bestForEn": "Watching 4K/MKV movies together with near-zero internet data & millisecond NTP sync",
-        "descFa": "اگر فیلم را هر دو روی دستگاهتان دارید (یا لینک مستقیم دارید)، ببینیم فقط فرمان Play/Pause و زمان دقیق را با همگام‌سازی ساعت NTP ردوبدل می‌کند! حتی در خانه می‌توانید روی یک گوشی فیلم را انتخاب کنید و با «سرور وای‌فای محلی» بدون مصرف اینترنت روی گوشی‌ها و لپ‌تاپ‌های دیگر پخش کنید.",
-        "descEn": "When everyone has the local file (or a direct URL), Bebineem syncs only tiny NTP timestamps—using near-zero data. On home Wi-Fi, the app's built-in HTTP Range server streams directly to nearby devices with zero internet usage.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی فایل فیلم را دارید و بالاترین کیفیت ممکن (MKV/x265/4K) را بدون لگ و بدون مصرف حجم اینترنت می‌خواهید.",
-        "whenEn": "When to use: When you have the movie file and want lossless 4K/MKV quality with near-zero data.",
-        "meters": [
-          {
-            "fa": "کیفیت تصویر (اصلی فایل)",
-            "en": "Native File Quality",
-            "val": 100
-          },
-          {
-            "fa": "صرفه‌جویی در اینترنت",
-            "en": "Data Savings",
-            "val": 99
-          },
-          {
-            "fa": "دقت همگام‌سازی NTP",
-            "en": "NTP Sync Precision",
-            "val": 98
-          },
-          {
-            "fa": "اشتراک وای‌فای خانه",
-            "en": "Home Wi-Fi Stream",
-            "val": 96
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "پخش فایل محلی (مصرف نت ≈ ۰)",
-            "nameEn": "Local File Mode (~0 MB)",
-            "tag": "بهترین کیفیت",
-            "descFa": "هیچ فیلمی آپلود نمی‌شود! هر نفر فایل خودش را باز می‌کند، ببینیم اختلاف طول فایل را چک می‌کند و با تغییر سرعت نرم (برای اختلاف زیر ۱ ثانیه) همه را هم‌زمان نگه می‌دارد.",
-            "descEn": "Zero video upload—everyone opens their local file and soft NTP playback-rate sync keeps everyone aligned.",
-            "whenFa": "برای تماشای فیلم‌های باکیفیت با دوستان از راه دور.",
-            "whenEn": "Best for high-bitrate movies with remote friends."
-          },
-          {
-            "nameFa": "توقف خودکار بافر + شمارش ۳-۲-۱",
-            "nameEn": "Auto-Pause Buffer & 3-2-1",
-            "tag": "هوشمند",
-            "descFa": "اگر اینترنت یکی از اعضا بافر کرد، پخش برای همه مکث می‌کند تا آماده شود؛ و با دکمه ۳-۲-۱ شروع هیجان‌انگیز هماهنگ می‌سازید.",
-            "descEn": "Automatically pauses everyone if someone buffers, plus a synced 3-2-1 start countdown.",
-            "whenFa": "برای اینکه هیچ‌کس از صحنه‌های مهم عقب نماند.",
-            "whenEn": "Keeps everyone on the exact same frame."
-          },
-          {
-            "nameFa": "سرور محلی وای‌فای (توکن امن یک‌بارمصرف)",
-            "nameEn": "Local Wi-Fi Stream Server",
-            "tag": "اپ اندروید/ویندوز",
-            "descFa": "در اپلیکیشن فلاتر، فیلم را روی وای‌فای خانه با HTTP Range و توکن تصادفی یک‌بارمصرف (?t=...) فقط برای همان فایل انتخاب‌شده پخش می‌کند.",
-            "descEn": "Built-in HTTP Range server shares only the chosen movie over home Wi-Fi using a one-time random token.",
-            "whenFa": "وقتی با خانواده یا هم‌اتاقی روی یک مودم هستید.",
-            "whenEn": "Watch together on home Wi-Fi with zero internet."
-          }
-        ],
-        "prosFa": [
-          "مصرف اینترنت تقریباً صفر و کیفیت ۱۰۰٪ اصلی فیلم",
-          "تشخیص اختلاف زمان نسخه فایل‌ها و همگام‌سازی نرم بدون پرش آزاردهنده",
-          "سرور وای‌فای محلی امن با توکن یک‌بارمصرف",
-          "پشتیبانی کامل از MKV، x265، AC3 و چندزبانه در اپ Flutter"
-        ],
-        "prosEn": [
-          "Near-zero data usage & 100% original file quality",
-          "Soft drift correction with no jarring seeks",
-          "Secure one-time-token home Wi-Fi streaming",
-          "Full MKV, x265, AC3 & multi-audio support in Flutter app"
-        ],
-        "consFa": [
-          "در حالت فایل محلی، همه اعضا باید فایل فیلم را روی دستگاه خودشان داشته باشند (اگر ندارند از حالت پخش زنده پورت ۴۴۳ استفاده کنید!)"
-        ],
-        "consEn": [
-          "In local-file mode everyone needs the file (if only the host has it, use Port-443 Live Broadcast!)"
-        ],
-        "stepsFa": [
-          "سایت یا اپلیکیشن ببینیم را باز کنید و روی «ساخت اتاق جدید» بزنید.",
-          "لینک دعوت هوشمند (یا کد اتاق) را برای دوستانتان بفرستید.",
-          "فایل فیلم محلی (یا لینک مستقیم) را انتخاب کنید؛ دوستان هم فایلشان را انتخاب می‌کنند.",
-          "دکمه ۳-۲-۱ یا Play را بزنید تا فیلم همزمان برای همه شروع شود!"
-        ],
-        "stepsEn": [
-          "Open Bebineem (Web or App) and create a room.",
-          "Share the smart invite link or room code.",
-          "Select your local movie file (or direct URL).",
-          "Hit 3-2-1 Countdown or Play to watch in perfect sync!"
-        ],
-        "tipFa": "نکته طلایی: اگر نسخه فایل شما و دوستتان چند ثانیه تفاوت داشت، ببینیم خودش اختلاف طول فایل (Duration Mismatch) را بهتان هشدار می‌دهد!",
-        "tipEn": "Pro Tip: Bebineem automatically detects and warns you if guests loaded a slightly different cut/duration!",
-        "nodesFa": [
-          "انتخاب فایل محلی",
-          "همگام‌سازی ساعت NTP",
-          "کنترل نرم سرعت و بافر",
-          "پخش دقیق هم‌زمان"
-        ],
-        "nodesEn": [
-          "Pick Local File",
-          "NTP Clock Sync",
-          "Soft Rate & Buffer Guard",
-          "Frame-Accurate Sync"
-        ],
-        "flowLabel": "Zero-Upload NTP Sync • Home Wi-Fi"
-      },
-      {
-        "id": "live",
-        "pillFa": "۲. پخش زنده بدون فیلترشکن",
-        "pillEn": "2. Port-443 Live Stream",
-        "tag": "PORT 443 WSS RELAY • NO VPN NEEDED • MEDIARECORDER + MSE",
-        "accent": "#38bdf8",
-        "accent2": "#a855f7",
-        "titleFa": "پخش زنده پنجره فیلم / فایل روی پورت ۴۴۳ (بدون نیاز به فیلترشکن!)",
-        "titleEn": "Live Window/Movie Broadcast over Port 443 (Zero VPN Required)",
-        "bestForFa": "وقتی فقط میزبان فیلم را دارد و دوستان می‌خواهند مستقیم بدون دانلود و بدون فیلترشکن ببینند",
-        "bestForEn": "When only the host has the movie and guests want instant viewing with zero VPN",
-        "descFa": "یکی از خاص‌ترین قابلیت‌های ببینیم: به‌جای WebRTC که در ایران اغلب فیلتر است یا قطع می‌شود، میزبان پنجره فیلم یا فایل را با MediaRecorder به بسته‌های WebM تبدیل کرده و از روی پورت ۴۴۳ (WSS امن) زنده برای مهمان‌ها پخش می‌کند — کاملاً بدون نیاز به فیلترشکن!",
-        "descEn": "Instead of brittle WebRTC UDP that gets blocked, the host captures the movie window or file via MediaRecorder and relays binary WebM chunks over Port-443 HTTPS/WSS directly into guests' MediaSource (MSE) player—zero VPN required!",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی دوستتان فایل فیلم را دانلود نکرده و می‌خواهید همان لحظه از روی سیستم شما فیلم یا یوتیوب/سایت را زنده ببیند.",
-        "whenEn": "When to use: When guests don't have the file and want to watch your movie window live right away.",
-        "meters": [
-          {
-            "fa": "کارکرد بدون فیلترشکن",
-            "en": "Works Without VPN",
-            "val": 99
-          },
-          {
-            "fa": "راحتی برای مهمان‌ها",
-            "en": "Guest Simplicity",
-            "val": 100
-          },
-          {
-            "fa": "ثبات روی پورت ۴۴۳",
-            "en": "Port-443 Reliability",
-            "val": 95
-          },
-          {
-            "fa": "سرعت شروع پخش",
-            "en": "Instant Start",
-            "val": 92
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "رله باینری پورت ۴۴۳ (WSS + MSE)",
-            "nameEn": "Port-443 WSS Binary Relay",
-            "tag": "بدون فیلترشکن",
-            "descFa": "ویدیو و صدا در قالب باینری WebM روی پورت استاندارد ۴۴۳ منتقل می‌شود و در مرورگر مهمان بدون نیاز به هیچ پلاگین یا VPN پخش می‌شود.",
-            "descEn": "Streams binary WebM video+audio over standard Port 443 directly into guests' browsers.",
-            "whenFa": "وقتی WebRTC معمولی روی اینترنت شما وصل نمی‌شود.",
-            "whenEn": "Works reliably even on strict NAT/ISPs."
-          },
-          {
-            "nameFa": "پشتیبانی از TURN / ICE",
-            "nameEn": "STUN / TURN Ready",
-            "tag": "ExpressTURN",
-            "descFa": "سرور ببینیم اندپوینت اختصاصی /ice-config با ExpressTURN دارد تا در شبکه‌های سخت هم اتصال پایدار بماند.",
-            "descEn": "Dedicated /ice-config endpoint backed by ExpressTURN for hard NAT traversal.",
-            "whenFa": "به‌صورت خودکار توسط سرور مدیریت می‌شود.",
-            "whenEn": "Managed automatically by the server."
-          }
-        ],
-        "prosFa": [
-          "کارکرد روان در ایران بدون نیاز به فیلترشکن (پورت ۴۴۳)",
-          "مهمان‌ها نیازی به دانلود فایل فیلم یا نصب هیچ برنامه‌ای ندارند",
-          "مناسب پخش فیلم، سریال، انیمه یا حتی اسکرین‌شیر پنجره مرورگر"
-        ],
-        "prosEn": [
-          "Works smoothly without VPN over Port 443",
-          "Zero downloads or app installs required for guests",
-          "Great for movies, anime, or browser window sharing"
-        ],
-        "consFa": [
-          "نسبت به حالت فایل محلی، به اینترنت آپلود خوب از سمت میزبان نیاز دارد",
-          "سقف هر بسته پخش زنده ۱.۵ مگابایت برای جلوگیری از فشار DoS است"
-        ],
-        "consEn": [
-          "Requires decent upload bandwidth on the host's side",
-          "Chunk size capped at 1.5 MB for server DoS protection"
-        ],
-        "stepsFa": [
-          "میزبان اتاق را در نسخه وب ببینیم باز می‌کند و لینک را برای مهمان‌ها می‌فرستد.",
-          "میزبان دکمه «پخش زنده پنجره / فایل» را می‌زند و پنجره فیلم (یا تب مرورگر) را با تیک اشتراک صدا انتخاب می‌کند.",
-          "مهمان‌ها فقط لینک را باز می‌کنند و تصویر زنده + صدا مستقیم در صفحه پخش می‌شود.",
-          "با دکمه توقف پخش زنده، هر لحظه می‌توانید به حالت فایل محلی برگردید."
-        ],
-        "stepsEn": [
-          "Host creates a room on Bebineem Web and shares the invite link.",
-          "Host clicks Live Broadcast and selects the movie window/tab with audio enabled.",
-          "Guests open the link and watch live with zero setup.",
-          "Stop broadcast anytime to return to local sync."
-        ],
-        "tipFa": "نکته طلایی: هنگام انتخاب پنجره یا تب برای پخش زنده در کروم/اج، حتماً تیک «Also share audio / اشتراک صدا» را روشن کنید تا صدای فیلم هم برود!",
-        "tipEn": "Pro Tip: Always check 'Share tab/system audio' in Chrome/Edge so guests hear the movie audio!",
-        "nodesFa": [
-          "پنجره فیلم میزبان",
-          "MediaRecorder (WebM)",
-          "رله امن پورت ۴۴۳ (WSS)",
-          "پخش زنده مهمان (MSE)"
-        ],
-        "nodesEn": [
-          "Host Movie Window",
-          "MediaRecorder (WebM)",
-          "Port-443 WSS Relay",
-          "Guest Live Player (MSE)"
-        ],
-        "flowLabel": "Port-443 Binary Relay • Zero VPN"
-      },
-      {
-        "id": "social",
-        "pillFa": "۳. ویس، چت و زیرنویس فارسی",
-        "pillEn": "3. Voice, Chat & Subtitles",
-        "tag": "OPUS PORT-443 VOICE • SIDE CHAT • PERSIAN SRT FIXER • POLLS",
-        "accent": "#ff6a1a",
-        "accent2": "#10b981",
-        "titleFa": "ویس‌چت ۴۴۳، چت کنار ویدیو در تمام‌صفحه و اصلاح خودکار زیرنویس فارسی",
-        "titleEn": "Port-443 Voice Chat, Fullscreen Side Chat & Persian SRT Auto-Fixer",
-        "bestForFa": "حس واقعی سینما کنار دوستان: حرف زدن زنده، چت روی تمام‌صفحه و زیرنویس فارسی بی‌نقص",
-        "bestForEn": "True watch-party feel: live voice, Kick-style fullscreen chat & crisp Persian subtitles",
-        "descFa": "دیگر نیازی نیست همزمان دیسکورد باز کنید یا زیرنویس به‌هم‌ریخته را دستی تبدیل کنید! ببینیم ویس‌چت Opus روی پورت ۴۴۳، چت کشویی کنار ویدیو در تمام‌صفحه، واکنش‌های متنی سریع، ایموجی شناور، نظرسنجی، صف پخش و اصلاح خودکار زیرنویس فارسی (Windows-1256 به UTF-8) را یک‌جا دارد.",
-        "descEn": "Skip running Discord alongside your movie: Bebineem packs Port-443 Opus voice chat with mute, Kick/YouTube-Live fullscreen side chat, quick reactions, floating emojis, polls, watch queue, Cinema Mode, and an automatic Windows-1256→UTF-8 Persian SRT fixer.",
-        "whenFa": "چه زمانی استفاده کنم؟ در تمام طول فیلم برای گپ زدن، واکنش نشان دادن به صحنه‌های خفن و انتخاب فیلم بعدی با نظرسنجی.",
-        "whenEn": "When to use: Throughout your watch party for talking, reacting, and voting on the next movie.",
-        "meters": [
-          {
-            "fa": "ویس‌چت بدون فیلترشکن",
-            "en": "Zero-VPN Voice Chat",
-            "val": 97
-          },
-          {
-            "fa": "اصلاح خودکار زیرنویس",
-            "en": "Persian SRT Auto-Fix",
-            "val": 100
-          },
-          {
-            "fa": "تجربه چت تمام‌صفحه",
-            "en": "Fullscreen Side Chat",
-            "val": 98
-          },
-          {
-            "fa": "ابزارهای تعاملی اتاق",
-            "en": "Polls & Watch Queue",
-            "val": 95
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "ویس‌چت زنده Opus روی پورت ۴۴۳",
-            "nameEn": "Port-443 Opus Voice Chat",
-            "tag": "بدون فیلترشکن",
-            "descFa": "صدای شفاف با کدک Opus روی پورت ۴۴۳ همراه با دکمه سریع میوت/آنمیوت بدون نیاز به دیسکورد یا فیلترشکن.",
-            "descEn": "Clear Opus voice streaming over Port 443 with quick mute/unmute—no Discord or VPN needed.",
-            "whenFa": "برای حرف زدن حین فیلم با دوستان.",
-            "whenEn": "Talk live with friends during the movie."
-          },
-          {
-            "nameFa": "چت کشویی تمام‌صفحه + حالت سینما (🌙)",
-            "nameEn": "Fullscreen Side Chat & Cinema",
-            "tag": "سبک Kick/YT",
-            "descFa": "در حالت تمام‌صفحه چت به‌صورت کشویی کنار ویدیو باز می‌شود، همراه با ساعت پیام (HH:MM)، دکمه‌های واکنش سریع (😍 این صحنه رو!) و ایموجی شناور.",
-            "descEn": "Slide-out fullscreen side chat with timestamps, quick reaction buttons, floating emojis & Cinema Mode.",
-            "whenFa": "برای خواندن و نوشتن پیام بدون خارج شدن از تمام‌صفحه.",
-            "whenEn": "Chat seamlessly without leaving fullscreen."
-          },
-          {
-            "nameFa": "اصلاح خودکار زیرنویس فارسی + تأخیر ±0.5s",
-            "nameEn": "Persian SRT Fixer & Offset",
-            "tag": "UTF-8 خودکار",
-            "descFa": "زیرنویس‌های فارسی به‌هم‌ریخته (Windows-1256) را خودکار به UTF-8 خوانا تبدیل می‌کند و با دکمه ±0.5s هماهنگش می‌کند (سقف ۵۱۲ کیلوبایت).",
-            "descEn": "Auto-fixes garbled Windows-1256 Persian SRTs to UTF-8 with ±0.5s live offset controls.",
-            "whenFa": "هر وقت فایل زیرنویس .srt را در اتاق آپلود کنید.",
-            "whenEn": "Works automatically on any uploaded .srt file."
-          },
-          {
-            "nameFa": "نظرسنجی داخل اتاق + صف پخش (Queue)",
-            "nameEn": "Room Polls & Watch Queue",
-            "tag": "گروهی",
-            "descFa": "برای انتخاب فیلم بعدی نظرسنجی بسازید و چند لینک یا قسمت سریال را در صف پخش بچینید.",
-            "descEn": "Create live polls to vote on the next movie and line up episodes in the shared queue.",
-            "whenFa": "برای شب‌های فیلم گروهی و ماراتن سریال.",
-            "whenEn": "Great for group movie nights & series marathons."
-          }
-        ],
-        "prosFa": [
-          "ویس‌چت مستقیم داخل اتاق روی پورت ۴۴۳ بدون فیلترشکن",
-          "حل همیشگی مشکل زیرنویس فارسی به‌هم‌ریخته با یک کلیک",
-          "چت کنار ویدیو در حالت تمام‌صفحه + حالت سینما",
-          "نظرسنجی، صف پخش و ایموجی‌های شناور زنده"
-        ],
-        "prosEn": [
-          "Built-in Port-443 voice chat with zero VPN",
-          "Auto-fixes broken Persian SRT encodings instantly",
-          "Kick/YouTube-Live style fullscreen side chat",
-          "Live polls, watch queue & floating reactions"
-        ],
-        "consFa": [
-          "سقف حجم فایل زیرنویس برای امنیت سرور ۵۱۲ کیلوبایت است (که برای هر فیلمی بیش از حد کافیست)"
-        ],
-        "consEn": [
-          "Subtitle uploads are capped at 512 KB for server safety (plenty for any movie)"
-        ],
-        "stepsFa": [
-          "برای حرف زدن، دکمه میکروفون (ویس‌چت) را بزنید و هر وقت خواستید میوت کنید.",
-          "فایل زیرنویس .srt را انتخاب کنید تا خودکار فارسی تمیز شود و برای همه اعضای اتاق نمایش داده شود.",
-          "اگر زیرنویس جلو یا عقب بود، با دکمه‌های +0.5s و -0.5s دقیق تنظیمش کنید.",
-          "در تمام‌صفحه از دکمه چت کناری، واکنش‌های سریع و حالت 🌙 سینما استفاده کنید."
-        ],
-        "stepsEn": [
-          "Tap Join Voice to talk over Port 443 and mute anytime.",
-          "Upload any .srt file—it auto-fixes Persian encoding and syncs to all guests.",
-          "Fine-tune subtitle timing with ±0.5s controls.",
-          "Toggle fullscreen side chat, quick reactions, and 🌙 Cinema Mode."
-        ],
-        "tipFa": "نکته طلایی: در نسخه ویندوز می‌توانید با کلیدهای میانبر Space (پخش/مکث)، ←/→ (عقب/جلو)، F (تمام‌صفحه) و M (بی‌صدا) مثل یک پلیر حرفه‌ای کنترل کنید!",
-        "tipEn": "Pro Tip: On Windows, use Space (Play/Pause), Left/Right (Seek), F (Fullscreen), and M (Mute)!",
-        "nodesFa": [
-          "میکروفون / چت / SRT",
-          "اصلاح UTF-8 و Opus",
-          "رله پورت ۴۴۳",
-          "چت تمام‌صفحه و زیرنویس"
-        ],
-        "nodesEn": [
-          "Mic / Chat / SRT",
-          "UTF-8 Fixer & Opus",
-          "Port-443 Relay",
-          "Fullscreen Chat & Subs"
-        ],
-        "flowLabel": "Voice + Side Chat + Auto Persian SRT"
-      },
-      {
-        "id": "security",
-        "pillFa": "۴. کنترل میزبان، امنیت و اپ",
-        "pillEn": "4. Host Controls & Security",
-        "tag": "IN-MEMORY ZERO STORAGE • HOST APPROVAL • MEDIA_KIT • FOX UPDATER",
-        "accent": "#10b981",
-        "accent2": "#fbbf24",
-        "titleFa": "کنترل کامل میزبان، حریم خصوصی ۱۰۰٪ و اپلیکیشن اندروید/ویندوز",
-        "titleEn": "Host Controls, 100% Privacy & Flutter Android/Windows App",
-        "bestForFa": "مدیریت امن اتاق‌های خصوصی بدون ثبت‌نام و پخش بی‌نقص تمام فرمت‌های فیلم",
-        "bestForEn": "Private zero-signup rooms with full host moderation & universal codec playback",
-        "descFa": "سرور ببینیم کاملاً درون‌حافظه‌ای (In-Memory) و بدون دیتابیس است؛ یعنی هیچ فیلم، چت یا اطلاعات کاربری ذخیره نمی‌شود! میزبان هم کنترل کامل (تأیید ورود، فقط میزبان، اخراج و بستن اتاق) دارد و اپ Flutter اندروید و ویندوز با موتور media_kit و آپدیتر روباه سبک دیسکورد آماده است.",
-        "descEn": "Bebineem's server is 100% in-memory with zero database—no movies, chats, or accounts are ever stored. Hosts get approval mode, host-only controls, and kick tools, while the Flutter app delivers universal MKV/x265 playback via media_kit and a Discord-style Fox resumable updater.",
-        "whenFa": "چه زمانی استفاده کنم؟ وقتی اتاق خصوصی با خانواده/دوستان می‌سازید یا می‌خواهید فایل‌های سنگین MKV/x265 را روی اندروید و ویندوز پخش کنید.",
-        "whenEn": "When to use: For private rooms with moderation, or whenever you want native MKV/x265/AC3 playback.",
-        "meters": [
-          {
-            "fa": "حریم خصوصی (بدون ذخیره)",
-            "en": "Zero-Storage Privacy",
-            "val": 100
-          },
-          {
-            "fa": "کنترل و امنیت اتاق",
-            "en": "Host Moderation",
-            "val": 98
-          },
-          {
-            "fa": "پشتیبانی فرمت‌ها (MKV/x265)",
-            "en": "Codec Support",
-            "val": 99
-          },
-          {
-            "fa": "آپدیتر سبک دیسکورد",
-            "en": "Fox Resumable Updater",
-            "val": 97
-          }
-        ],
-        "submodes": [
-          {
-            "nameFa": "کنترل‌های میزبان (تأیید ورود، قفل کنترل، اخراج)",
-            "nameEn": "Host Moderation Suite",
-            "tag": "اختیار میزبان",
-            "descFa": "حالت «فقط میزبان» (مهمان‌ها نتوانند فیلم را جلو/عقب ببرند)، «تأیید ورود مهمان» (بنر قبول/رد)، اخراج کاربر و بستن کامل اتاق برای همه.",
-            "descEn": "Host-only playback control, guest join-approval banner, kick member, and close room for all.",
-            "whenFa": "برای اتاق‌های شلوغ یا کاملاً خصوصی.",
-            "whenEn": "Essential for private or group watch parties."
-          },
-          {
-            "nameFa": "امنیت چندلایه و حریم خصوصی ۱۰۰٪",
-            "nameEn": "In-Memory & XSS/DoS Shield",
-            "tag": "بدون ثبت‌نام",
-            "descFa": "نیازی به ایمیل یا شماره نیست؛ اتاق‌های خالی بعد از ۲ دقیقه (فرصت سوییچ اپ موبایل) و غیرفعال‌ها بعد از ۲ ساعت خودکار پاک می‌شوند؛ همراه با محافظت کامل XSS و DoS.",
-            "descEn": "Zero sign-up; empty rooms expire after 2 min (grace period) and idle rooms after 2 hours, with full XSS/DoS & HTTP security headers.",
-            "whenFa": "همیشه به‌طور خودکار در سرور فعال است.",
-            "whenEn": "Always enforced on the server."
-          },
-          {
-            "nameFa": "اپلیکیشن Flutter (media_kit + آپدیتر روباه)",
-            "nameEn": "Flutter App + Fox Updater",
-            "tag": "اندروید و ویندوز",
-            "descFa": "پخش همه‌کاره MKV/x265/AC3 و ترک‌های صوتی چندزبانه + آپدیتر درون‌برنامه‌ای سبک دیسکورد با انیمیشن روباه و دانلود قابل ادامه (فقط از GitHub رسمی).",
-            "descEn": "Universal MKV/x265/AC3 playback via media_kit + Discord-style animated Fox resumable updater locked strictly to official GitHub HTTPS.",
-            "whenFa": "وقتی فیلم‌های MKV یا چندزبانه می‌بینید (مرورگرها MKV/AC3 را کامل پخش نمی‌کنند).",
-            "whenEn": "Best choice for MKV, x265, and multi-audio movies."
-          }
-        ],
-        "prosFa": [
-          "صفر ثبت‌نام، صفر دیتابیس و صفر ذخیره فایل یا پیام",
-          "کنترل کامل میزبان با تأیید ورود و حالت فقط میزبان",
-          "پخش تمام فرمت‌های حرفه‌ای (MKV/x265/AC3) در اپ اندروید و ویندوز",
-          "آپدیتر درون‌برنامه‌ای روباه با دانلود قابل ادامه"
-        ],
-        "prosEn": [
-          "Zero sign-up, zero database, zero stored files/chats",
-          "Complete host moderation & join-approval controls",
-          "Plays MKV/x265/AC3 & multi-audio in Android/Windows app",
-          "Animated Fox resumable in-app updater"
-        ],
-        "consFa": [
-          "مرورگرهای وب به ذات خود کدک‌های MKV/AC3/x265 را محدود پخش می‌کنند (برای این فرمت‌ها اپ اندروید یا ویندوز ببینیم عالی است)"
-        ],
-        "consEn": [
-          "Web browsers natively restrict MKV/AC3/x265—use the Bebineem Android/Windows app for those files"
-        ],
-        "stepsFa": [
-          "برای استفاده سریع بدون نصب، نسخه وب ببینیم را باز کنید.",
-          "برای فیلم‌های MKV/x265 یا سرور وای‌فای خانه، نسخه اندروید (arm64-v8a) یا ویندوز ZIP را از صفحه Releases دانلود کنید.",
-          "داخل اتاق از منوی تنظیمات، حالت «فقط میزبان» یا «تأیید ورود مهمان» را هرطور دوست دارید روشن کنید.",
-          "نسخه‌های بعدی اپلیکیشن به‌طور خودکار در صفحه انیمیشن روباه آپدیت می‌شوند!"
-        ],
-        "stepsEn": [
-          "Open Bebineem Web for instant zero-install viewing.",
-          "Download Android (arm64-v8a) or Windows ZIP from Releases for MKV/x265 & Wi-Fi streaming.",
-          "Toggle Host-Only Control or Join Approval inside room settings.",
-          "Future updates download automatically via the Fox Updater screen!"
-        ],
-        "tipFa": "نکته طلایی: اگر وسط فیلم در موبایل ۲ دقیقه رفتید تلگرام یا جواب پیام دادید نگران نباشید؛ اتاق با Grace Period دو دقیقه‌ای زنده می‌ماند و دوباره وصل می‌شوید!",
-        "tipEn": "Pro Tip: Switching apps briefly on mobile won't kill your room—the 2-minute grace period keeps it alive!",
-        "nodesFa": [
-          "اتاق خصوصی بدون ثبت‌نام",
-          "تأیید میزبان + XSS/DoS",
-          "media_kit / وب",
-          "پاک‌سازی خودکار حافظه"
-        ],
-        "nodesEn": [
-          "Zero-Signup Room",
-          "Host Guard + XSS/DoS",
-          "media_kit / Web",
-          "Auto Memory Wipe"
-        ],
-        "flowLabel": "100% In-Memory • Zero-Tracking Cinema"
-      }
-    ]
-  }
-};
+    pnifox: {
+      ids: ["aether", "firefox", "gaming", "personal", "dnstt", "mhr", "desktop", "utils"],
+      defaultId: "aether",
+    },
+    foxplanner: {
+      ids: ["fp-planner", "fp-focus", "fp-ai", "fp-notes", "fp-gamify"],
+      defaultId: "fp-planner",
+    },
+    bebineem: {
+      ids: ["bb-sync", "bb-live", "bb-social", "bb-privacy"],
+      defaultId: "bb-sync",
+    },
+  };
 
-  let activeApp = "pnifox";
-  let activeModId = "aether";
+  const MODULES = {
+    aether: {
+      app: "pnifox",
+      pillFa: "هاب AETHER",
+      pillEn: "AETHER Hub",
+      titleFa: "هاب رفع فیلتر AETHER — اتصال رایگان بدون خرید کانفیگ",
+      titleEn: "AETHER Unblock Hub — Free Zero-Config VPN",
+      tagFa: "بهترین برای شروع • رایگان",
+      tagEn: "Best Starting Point • Free",
+      bestForFa: "مناسب برای: اینستاگرام، تلگرام، یوتیوب و وب‌گردی روزمره بدون نیاز به خرید سرور یا کانفیگ.",
+      bestForEn: "Best for: Everyday Instagram, Telegram, YouTube, and web browsing with zero paid servers.",
+      descFa:
+        "AETHER موتور اصلی و رایگان داخل pnifox است. به جای اینکه دنبال لینک و کانفیگ بگردید، خودش به‌صورت خودکار به سرورهای جهانی (مثل شبکه کلودفلر، سایفون یا تور) وصل می‌شود و ترافیک شما را طوری رمزنگاری و استتار می‌کند که سیستم فیلترینگ اپراتور (DPI) نتواند آن را تشخیص بدهد.",
+      descEn:
+        "AETHER is pnifox's built-in free circumvention engine. Instead of hunting for configs, it automatically connects through global networks (Cloudflare WARP/MASQUE, Psiphon, or Tor) and disguises your traffic against ISP inspection (DPI).",
+      whenFa:
+        "چه زمانی از AETHER استفاده کنیم؟ هر وقت سرور شخصی ندارید و می‌خواهید با یک کلیک وصل شوید. اگر روی یک پروتکل (مثلاً WireGuard) وصل نشد، کافی است داخل تنظیمات AETHER پروتکل را روی MASQUE (HTTP/2) یا Psiphon بگذارید.",
+      whenEn:
+        "When to use it: Whenever you want one-tap free access. If WireGuard is throttled on your carrier, simply switch AETHER's protocol to MASQUE (HTTP/2) or Psiphon.",
+      meters: [
+        { fa: "سرعت", en: "Speed", val: 86 },
+        { fa: "مقاومت در اختلال", en: "Resilience", val: 92 },
+        { fa: "راحتی استفاده", en: "Ease of Use", val: 98 },
+      ],
+      flowSteps: [
+        {
+          icon: "📱",
+          titleFa: "درخواست از گوشی",
+          titleEn: "Your Device",
+          subFa: "اپلیکیشن یا سایت باز می‌شود",
+          subEn: "App or site request starts",
+          captionFa: "شما مثلاً اینستاگرام یا تلگرام را باز می‌کنید؛ pnifox ترافیک را قبل از خروج از گوشی می‌گیرد.",
+          captionEn: "You open an app; pnifox captures the request locally before it hits your ISP.",
+        },
+        {
+          icon: "🎭",
+          titleFa: "استتار و خرد کردن بسته",
+          titleEn: "Obfuscation (Noize / Fragment)",
+          subFa: "پوشش ضدبازرسی DPI",
+          subEn: "Hidden from ISP DPI",
+          captionFa: "موتور AETHER با تکنیک‌های Noize و Fragment ظاهر ترافیک را شبیه وب‌گردی عادی می‌کند تا فیلترینگ متوجه نشود.",
+          captionEn: "AETHER applies Noize, Fragment, and TLS Fingerprint camouflage so ISP DPI cannot detect a VPN.",
+        },
+        {
+          icon: "🛡️",
+          titleFa: "تونل امن جهانی",
+          titleEn: "MASQUE / WARP / Psiphon",
+          subFa: "عبور از شبکه کلودفلر یا سایفون",
+          subEn: "Encrypted global relay",
+          captionFa: "بسته‌ها از طریق پروتکل انتخابی شما (مثل MASQUE یا زنجیره سایفون) با رمزنگاری کامل از مرز شبکه رد می‌شوند.",
+          captionEn: "Encrypted packets cross the network via your chosen protocol (MASQUE, WARP, Psiphon, or Tor).",
+        },
+        {
+          icon: "🌍",
+          titleFa: "اینترنت آزاد",
+          titleEn: "Open Internet",
+          subFa: "سایت‌ها و اپ‌ها باز می‌شوند",
+          subEn: "Unrestricted access",
+          captionFa: "درخواست شما بدون محدودیت به مقصد می‌رسد و پاسخ با سرعت بالا به گوشی برمی‌گردد!",
+          captionEn: "Your request reaches the open web and streams back smoothly.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "MASQUE (حالت HTTP/2 یا HTTP/3)",
+          nameEn: "MASQUE (HTTP/2 TCP vs HTTP/3 QUIC)",
+          tagFa: "پیشنهادی اصلی",
+          tagEn: "Recommended",
+          descFa:
+            "جدیدترین پروتکل کلودفلر که ترافیک فیلترشکن را دقیقاً شبیه باز کردن یک سایت HTTPS عادی نشان می‌دهد. دو زیرحالت دارد: HTTP/3 (روی UDP) خیلی سریع‌تر است؛ ولی اگر اپراتورتان UDP را محدود کرده، HTTP/2 (روی TCP) بسیار پایدارتر و ضدقطع‌تر است.",
+          descEn:
+            "Cloudflare's modern protocol disguised as normal HTTPS web traffic. HTTP/3 (UDP) is fastest; HTTP/2 (TCP) is much harder for carriers to throttle.",
+          whenFa: "برای اینترنت همراه (ایرانسل/همراه‌اول) اول MASQUE HTTP/2 را امتحان کنید.",
+          whenEn: "Try MASQUE HTTP/2 first on strict mobile carriers.",
+        },
+        {
+          nameFa: "WireGuard (WARP مستقیم)",
+          nameEn: "WireGuard (Direct WARP)",
+          tagFa: "سریع‌ترین",
+          tagEn: "Fastest",
+          descFa:
+            "یک پروتکل فوق‌العاده سبک و پرسرعت روی UDP. روی اینترنت‌های خانگی (ADSL/فیبر) که پورت‌های UDP را نبسته‌اند، سرعت دانلود و پینگ فوق‌العاده‌ای می‌دهد.",
+          descEn: "Ultra-lightweight UDP protocol delivering top speed on home broadband where UDP is open.",
+          whenFa: "وقتی شبکه خلوت است یا اینترنت خانگی با پینگ پایین دارید.",
+          whenEn: "Best on unthrottled Wi-Fi or fiber connections.",
+        },
+        {
+          nameFa: "WG over MASQUE (--gool) و تونل‌های دوتایی",
+          nameEn: "WG over MASQUE (--gool) & Double Tunnels",
+          tagFa: "تغییر IP واقعی",
+          tagEn: "Clean IP Hop",
+          descFa:
+            "شامل سه حالت تونل‌دوتایی: WG over MASQUE (--gool)، MASQUE-in-MASQUE (--mim) و WARP-in-WARP (--gool-classic). یعنی یک تونل امن داخل تونل دیگر می‌سازد تا هم از فیلتر رد شود و هم آی‌پی تمیز خارجی بدهد.",
+          descEn:
+            "Includes WG over MASQUE (--gool), MASQUE-in-MASQUE (--mim), and WARP-in-WARP (--gool-classic): nests two tunnels for cleaner foreign IPs and tougher bypass.",
+          whenFa: "وقتی سایت‌ها با WARP معمولی خطای لوکیشن یا کپچا می‌دهند.",
+          whenEn: "Use when sites show captchas or block standard WARP IPs.",
+        },
+        {
+          nameFa: "زنجیره سایفون (Psiphon — ۶ حالت + ۸ CDN)",
+          nameEn: "Psiphon Chain (6 Modes + 8 CDN Sets)",
+          tagFa: "انتخاب کشور",
+          tagEn: "Pick Country",
+          descFa:
+            "ترافیک را بعد از عبور از کلودفلر وارد شبکه سایفون می‌کند تا بتوانید کشور خروجی (مثل آلمان، هلند، آمریکا) را انتخاب کنید. از ۸ مجموعه CDN (آکامای، کلودفلر، فستلی، CloudFront، BunnyCDN، Vercel، GitHub و Curated) پشتیبانی می‌کند.",
+          descEn:
+            "Chains Psiphon over AETHER so you can choose an exit country, backed by 8 selectable CDN sets (Akamai, Cloudflare, Fastly, CloudFront, BunnyCDN, Vercel, GitHub, Curated).",
+          whenFa: "وقتی به IP کشور مشخص (مثلاً برای اسپاتیفای یا سرویس‌های خاص) نیاز دارید.",
+          whenEn: "Use whenever you need a specific country exit IP.",
+        },
+        {
+          nameFa: "شبکه تور (Tor + پل obfs4)",
+          nameEn: "Tor Network (obfs4 Bridges)",
+          tagFa: "حداکثر ناشناسی",
+          tagEn: "Max Privacy",
+          descFa:
+            "ترافیک را از ۳ سرور رمزنگاری‌شده مختلف در دنیا عبور می‌دهد. گزینه «استفاده فوری از پل‌ها» (Use Bridges Immediately) و افزودن پل اختصاصی obfs4 باعث می‌شود حتی در شبکه‌هایی که تور را بسته‌اند هم وصل شود.",
+          descEn:
+            "Routes traffic through 3 encrypted global hops. Enable 'Use Bridges Immediately' or paste custom obfs4 bridges to bypass Tor blocks.",
+          whenFa: "برای حریم خصوصی بالا و وب‌گردی امن (برای دانلود فیلم و بازی مناسب نیست).",
+          whenEn: "Best for high privacy browsing (not meant for gaming or 4K video).",
+        },
+        {
+          nameFa: "تنظیمات ضدبازرسی: Noize، Fragment، ECH و TLS Fingerprint",
+          nameEn: "Anti-DPI Tools: Noize, Fragment, ECH & TLS Fingerprint",
+          tagFa: "سلاح ضد اختلال",
+          tagEn: "Anti-DPI",
+          descFa:
+            "• Noize (از Light تا Aggressive): بسته‌های فریبنده می‌فرستد تا بازرس شبکه گیج شود.\n• Fragment: نام سایت را تکه‌تکه می‌فرستد تا DPI نتواند آن را بخواند.\n• TLS Fingerprint: ظاهر اتصال را دقیقاً شبیه مرورگر Chrome، Firefox، Safari یا iOS می‌کند.\n• Scan Mode (از Turbo تا Ironclad): سرعت و عمق جستجوی IP تمیز را تعیین می‌کند.",
+          descEn:
+            "• Noize (Off to Aggressive): injects decoy packets to confuse DPI.\n• Fragment & ECH: splits or encrypts handshake headers.\n• TLS Fingerprint: mimics Chrome/Firefox/Safari/iOS.\n• Scan Mode (Turbo to Ironclad): balances fast connect vs deep IP scan.",
+          whenFa: "اگر روی حالت عادی وصل نشدید، Noize را روی Balanced یا GFW بگذارید و Fragment را روشن کنید.",
+          whenEn: "If normal connect stalls, set Noize to Balanced/GFW and enable Fragment.",
+        },
+      ],
+      prosFa: [
+        "۱۰۰٪ رایگان و آماده اتصال بدون نیاز به خرید سرور یا ساخت اکانت",
+        "دارای ۵ پروتکل مختلف و تنظیمات ضدDPI برای عبور از سخت‌ترین اختلال‌ها",
+        "امکان انتخاب کشور خروجی از طریق زنجیره سایفون",
+      ],
+      consFa: [
+        "در ساعات شلوغ ممکن است سرعت آن از یک سرور شخصی پولی کمی کمتر باشد",
+        "روی بعضی اپراتورها نیاز به تغییر پروتکل بین HTTP/2 و HTTP/3 دارد",
+      ],
+      stepsFa: [
+        "وارد تب AETHER در pnifox شوید.",
+        "برای شروع پروتکل را روی MASQUE (HTTP/2 یا HTTP/3) بگذارید و دکمه اتصال را بزنید.",
+        "اگر بعد از چند ثانیه وصل نشد، در تنظیمات AETHER حالت Noize را روی Balanced و اسکن را روی حالت قوی‌تر بگذارید.",
+        "اگر نیاز به تغییر کشور داشتید، بخش Psiphon Chain را روشن کرده و کشور دلخواه را انتخاب کنید.",
+      ],
+      tipFa:
+        "نکته طلایی: روی اینترنت ایرانسل و همراه‌اول، پروتکل MASQUE با زیرحالت HTTP/2 (TCP) معمولاً پایدارترین و کم‌قطع‌ترین انتخاب است.",
+      tipEn:
+        "Pro Tip: On strict mobile networks, MASQUE over HTTP/2 (TCP) is usually the most stable zero-config choice.",
+    },
 
-  function buildMotionSvg(m, isEn) {
-    const nodes = isEn ? m.nodesEn : m.nodesFa;
-    const c1 = m.accent;
-    const c2 = m.accent2;
-    return `
-      <svg class="mg-svg" viewBox="0 0 880 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${m.tag}">
-        <defs>
-          <linearGradient id="mgGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="${c1}" />
-            <stop offset="100%" stop-color="${c2}" />
-          </linearGradient>
-          <filter id="mgGlow" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-          <path id="pktPath1" d="M 110 92 L 330 92 L 550 92 L 770 92" />
-          <path id="pktPath2" d="M 770 116 L 550 116 L 330 116 L 110 116" />
-        </defs>
-        <rect x="26" y="18" width="828" height="174" rx="18" fill="rgba(11,17,32,0.55)" stroke="rgba(255,255,255,0.07)" />
-        <rect x="265" y="28" width="350" height="24" rx="12" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.1)" />
-        <text x="440" y="44" text-anchor="middle" fill="#cbd5e1" font-size="11.5" font-weight="700" font-family="Vazirmatn, sans-serif">${m.flowLabel}</text>
-        <line x1="110" y1="92" x2="770" y2="92" stroke="url(#mgGrad)" stroke-width="3" stroke-opacity="0.32" />
-        <line x1="110" y1="92" x2="770" y2="92" stroke="url(#mgGrad)" stroke-width="3" class="mg-flow-line" />
-        <line x1="110" y1="116" x2="770" y2="116" stroke="url(#mgGrad)" stroke-width="2" stroke-opacity="0.22" />
-        <line x1="770" y1="116" x2="110" y2="116" stroke="${c2}" stroke-width="2" stroke-opacity="0.7" class="mg-flow-line-slow" />
-        <circle r="6" fill="${c1}" filter="url(#mgGlow)">
-          <animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#pktPath1" /></animateMotion>
-        </circle>
-        <circle r="5" fill="#fff" opacity="0.9">
-          <animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite"><mpath href="#pktPath1" /></animateMotion>
-        </circle>
-        <circle r="4.5" fill="${c2}" filter="url(#mgGlow)">
-          <animateMotion dur="3.1s" repeatCount="indefinite"><mpath href="#pktPath2" /></animateMotion>
-        </circle>
-        ${[110, 330, 550, 770].map((cx, i) => `
-          <g>
-            <circle cx="${cx}" cy="104" r="30" fill="none" stroke="${i % 2 === 0 ? c1 : c2}" stroke-opacity="0.35" stroke-width="2" class="mg-pulse-ring" style="animation-delay:${i * 0.45}s" />
-            <circle cx="${cx}" cy="104" r="26" fill="#0b1120" stroke="${i % 2 === 0 ? c1 : c2}" stroke-width="2.4" />
-            <text x="${cx}" y="109" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="900" font-family="Vazirmatn, sans-serif">0${i + 1}</text>
-            <text x="${cx}" y="158" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="800" font-family="Vazirmatn, sans-serif">${nodes[i]}</text>
-          </g>
-        `).join("")}
-      </svg>
-    `;
+    firefox: {
+      app: "pnifox",
+      pillFa: "Firefox VPN",
+      pillEn: "Firefox VPN",
+      titleFa: "Firefox VPN (موزیلا) — ۵۰ گیگ رایگان ماهانه با IP تمیز",
+      titleEn: "Firefox VPN (Mozilla) — 50 GB/mo Free Clean IP",
+      tagFa: "IP تمیز برای هوش مصنوعی",
+      tagEn: "Clean IP for AI & Web",
+      bestForFa: "مناسب برای: ChatGPT، Gemini، یوتیوب، سایت‌های حساس به IP و وب‌گردی سریع با ۵۰ گیگ رایگان ماهانه.",
+      bestForEn: "Best for: AI tools, YouTube, and sites that block shared VPN IPs (50 GB/mo free per Mozilla account).",
+      descFa:
+        "شرکت موزیلا (سازنده مرورگر فایرفاکس) سرویس پروکسی پرسرعتی روی سرورهای قدرتمند Fastly ارائه می‌دهد که به هر اکانت رایگان ماهانه ۵۰ گیگابایت (و در طرح ویژه تا ژانویه ۲۰۲۷ نامحدود) ترافیک می‌دهد. pnifox این سرویس را مستقیم داخل اپ آورده تا روی کل گوشی و کامپیوتر کار کند!",
+      descEn:
+        "Mozilla offers a fast proxy over Fastly's global network with 50 GB/mo free per account (currently unlimited promo until Jan 31, 2027). pnifox integrates it system-wide across Android, Windows, and Linux.",
+      whenFa:
+        "چه زمانی از Firefox VPN استفاده کنیم؟ وقتی دنبال یک IP خیلی تمیز هستید که سایت‌ها به شما گیر ندهند (کپچا نخواهند) و سرعت باز شدن صفحات بالا باشد.",
+      whenEn:
+        "When to use it: When you want ultra-clean residential-grade Fastly IPs with minimal captchas and snappy page loads.",
+      meters: [
+        { fa: "سرعت و کیفیت IP", en: "Speed & IP Quality", val: 92 },
+        { fa: "مقاومت در اختلال", en: "Resilience", val: 85 },
+        { fa: "راحتی استفاده", en: "Ease of Use", val: 90 },
+      ],
+      flowSteps: [
+        {
+          icon: "🔑",
+          titleFa: "ورود به اکانت موزیلا",
+          titleEn: "Mozilla Account Login",
+          subFa: "داخل اپ یا با مرورگر",
+          subEn: "In-app or Browser Fallback",
+          captionFa: "یک بار با ایمیل رایگان در اکانت موزیلا لاگین می‌کنید (حتی می‌توانید چند اکانت اضافه کنید).",
+          captionEn: "Sign in once with a free Mozilla account (or add multiple accounts for automatic rotation).",
+        },
+        {
+          icon: "🌉",
+          titleFa: "پل خودکار ایرانسل (اختیاری)",
+          titleEn: "Auto Aether Bridge",
+          subFa: "در صورت فیلتر بودن فستلی",
+          subEn: "If ISP throttles Fastly",
+          captionFa: "اگر اپراتور شما (مثل ایرانسل) مسیر سرورهای Fastly را بسته باشد، پل خودکار AETHER مسیر را برایتان باز می‌کند.",
+          captionEn: "On restricted ISPs like Irancell, enabling Auto Aether Bridge tunnels the handshake cleanly.",
+        },
+        {
+          icon: "⚡",
+          titleFa: "سرورهای Fastly (H3/H2)",
+          titleEn: "Fastly Edge (HTTP/3 & H2)",
+          subFa: "انتخاب کشور با پینگ زنده",
+          subEn: "Live country ping selector",
+          captionFa: "ترافیک از نزدیک‌ترین سرور Fastly با پینگ زنده (مثل آلمان یا فنلاند) عبور می‌کند.",
+          captionEn: "Traffic routes through the lowest-ping Fastly location you select.",
+        },
+        {
+          icon: "✨",
+          titleFa: "وب‌گردی بدون کپچا",
+          titleEn: "Clean Open Web",
+          subFa: "عالی برای AI و استریم",
+          subEn: "Great for AI & streaming",
+          captionFa: "با IP تمیز موزیلا بدون خطای تحریم یا کپچای مداوم وارد سایت‌ها و ابزارهای هوش مصنوعی می‌شوید.",
+          captionEn: "Browse AI apps and global websites with clean IPs and high speed.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "حالت ایرانسل و اپراتورهای محدود (Auto Aether Bridge)",
+          nameEn: "Irancell & Restricted ISP Mode (Auto Aether Bridge)",
+          tagFa: "خیلی مهم",
+          tagEn: "Must-Know",
+          descFa:
+            "بعضی اپراتورها سرورهای Fastly را مستقیم مسدود می‌کنند. با روشن کردن این تیک، pnifox ابتدا یک پل کوتاه با AETHER می‌زند و ترافیک Firefox VPN را امن از آن رد می‌کند تا بدون خطا وصل شود.",
+          descEn:
+            "When carriers block Fastly directly, toggling this mode automatically creates an AETHER bridge so Firefox VPN connects reliably.",
+          whenFa: "اگر روی ایرانسل یا همراه اول هستید و Firefox VPN وصل نمی‌شود، حتماً این گزینه را روشن کنید.",
+          whenEn: "Turn this ON immediately if direct Fastly connection times out on your carrier.",
+        },
+        {
+          nameFa: "انتخاب پروتکل: HTTP/3، HTTP/2 یا HTTP/1.1",
+          nameEn: "Transport: HTTP/3, HTTP/2, or HTTP/1.1",
+          tagFa: "تنظیم سرعت",
+          tagEn: "Transport",
+          descFa:
+            "• HTTP/3: جدیدترین و سریع‌ترین (بر پایه UDP).\n• HTTP/2: پایدارترین و سازگارترین روی اکثر اینترنت‌ها (بر پایه TCP).\n• HTTP/1.1: حالت ساده و پشتیبان برای شبکه‌های خیلی قدیمی یا حساس.",
+          descEn:
+            "HTTP/3 (UDP) is fastest, HTTP/2 (TCP) is most reliable on filtered lines, and HTTP/1.1 is a simple fallback.",
+          whenFa: "حالت پیشنهادی پیش‌فرض HTTP/2 است؛ روی وای‌فای خوب می‌توانید HTTP/3 را تست کنید.",
+          whenEn: "Start with HTTP/2; try HTTP/3 on clean Wi-Fi for extra speed.",
+        },
+        {
+          nameFa: "مدیریت چنداکانته و چرخش خودکار حجم",
+          nameEn: "Multi-Account Management",
+          tagFa: "۵۰ گیگ × چند اکانت",
+          tagEn: "Multi-Account",
+          descFa:
+            "هر اکانت رایگان موزیلا ۵۰ گیگابایت سهمیه ماهانه (و فعلاً در طرح تشویقی تا پایان ژانویه ۲۰۲۷ نامحدود) دارد. در pnifox می‌توانید چندین اکانت ذخیره کنید و با یک کلیک بین آن‌ها جابه‌جا شوید.",
+          descEn:
+            "Each free Mozilla account includes 50 GB/mo (currently unlimited promo until Jan 31, 2027). Save multiple accounts and switch with one tap.",
+          whenFa: "اگر مصرف ماهانه‌تان زیاد است، ۲ یا ۳ ایمیل رایگان اضافه کنید.",
+          whenEn: "Add multiple free accounts if you stream heavily.",
+        },
+        {
+          nameFa: "ورود با مرورگر (Browser Fallback) و IP تمیز Fastly",
+          nameEn: "Browser Fallback Login & Clean Fastly Edge IP",
+          tagFa: "رفع مشکل لاگین",
+          tagEn: "Login Helper",
+          descFa:
+            "اگر صفحه ورود داخل برنامه به خاطر فیلترینگ باز نشد، پنل Browser Fallback لینک ورود را در مرورگر گوشی باز می‌کند و بعد از لاگین، توکن را خودکار تحویل pnifox می‌دهد. همچنین می‌توانید IP تمیز Fastly دستی وارد کنید.",
+          descEn:
+            "If in-app login is blocked, Browser Fallback completes login in your normal browser and hands the session back. Optional custom Fastly Edge IP is also supported.",
+          whenFa: "وقتی در مرحله لاگین اول، صفحه موزیلا لود نمی‌شود.",
+          whenEn: "Use if the embedded login screen fails to load.",
+        },
+      ],
+      prosFa: [
+        "IP بسیار تمیز و معتبر (عالی برای ChatGPT، Gemini و سایت‌های بانکی/خارجی)",
+        "تست پینگ زنده تمام کشورها قبل از اتصال",
+        "حالت اختصاصی پل ایرانسل (Auto Aether Bridge) برای عبور از محدودیت فستلی",
+      ],
+      consFa: [
+        "نیاز به ساخت یک اکانت رایگان موزیلا (فقط با ایمیل) دارد",
+        "برای بازی‌های آنلاین UDP محور، بخش بهینه‌ساز گیمینگ گزینه بهتری است",
+      ],
+      stepsFa: [
+        "وارد بخش Firefox VPN در pnifox شوید و روی ورود (Sign in) بزنید (در صورت نیاز از Browser Fallback استفاده کنید).",
+        "اگر روی ایرانسل یا نت محدود هستید، تیک «حالت ایرانسل / Auto Aether Bridge» را روشن کنید.",
+        "روی تست پینگ کشورها بزنید و کشوری با کمترین عدد (مثلاً آلمان یا هلند) انتخاب کنید.",
+        "پروتکل را روی HTTP/2 بگذارید و دکمه اتصال را بزنید.",
+      ],
+      tipFa:
+        "نکته طلایی: برای مرحله اول لاگین موزیلا می‌توانید ۳۰ ثانیه AETHER را روشن کنید، وارد اکانت شوید و بعد مستقیم به Firefox VPN وصل شوید!",
+      tipEn:
+        "Pro Tip: If Mozilla's login page is blocked on your ISP, connect via AETHER for 30 seconds to sign in, then switch to Firefox VPN.",
+    },
+
+    gaming: {
+      app: "pnifox",
+      pillFa: "بهینه‌ساز گیمینگ",
+      pillEn: "Gaming Optimizer",
+      titleFa: "بهینه‌ساز گیمینگ — رفع تحریم بازی‌ها بدون بالا رفتن پینگ",
+      titleEn: "Gaming Optimizer — Unlock Games with Minimal Ping",
+      tagFa: "مخصوص گیمرها • پینگ واقعی",
+      tagEn: "For Gamers • Real Ping",
+      bestForFa: "مناسب برای: ولورانت، کالاف دیوتی/وارزون، EA FC، فورتنایت، پابجی، استیم، PS5 و Xbox.",
+      bestForEn: "Best for: Valorant, Warzone, EA FC, Fortnite, PUBG, Steam, PS5, and Xbox.",
+      descFa:
+        "فیلترشکن‌های معمولی چون کل اینترنت بازی را از یک سرور دور رد می‌کنند، پینگ را خراب می‌کنند. بهینه‌ساز گیمینگ pnifox ۴ روش تخصصی دارد (از DNS ضدتحریم با ۰ میلی‌ثانیه افزایش پینگ تا WARP مخصوص بازی) و پینگ واقعی شما را همراه با Jitter (نوسان) و Packet Loss (پکت‌لاس) اندازه می‌گیرد.",
+      descEn:
+        "Regular VPNs add extra latency to online games. pnifox Gaming Optimizer gives you 4 specialized gaming modes — from 0ms Anti-Sanction DNS to low-MTU Gaming WARP — plus real 1x RTT, jitter, and packet-loss telemetry.",
+      whenFa:
+        "چه زمانی از کدام حالت گیمینگ استفاده کنیم؟ اگر بازی فقط «تحریم» است (مثل EA یا Battle.net)، همیشه اول حالت DNS ضدتحریم را بزنید چون اصلاً پینگ را بالا نمی‌برد. اگر بازی «فیلتر» است یا پکت‌لاس دارید، سراغ Local DPI یا AETHER UDP بروید.",
+      whenEn:
+        "Rule of thumb: Start with Anti-Sanction DNS for geo-blocked games (0ms extra ping). Use Local DPI Desync or AETHER UDP QUIC if your ISP throttles the game servers directly.",
+      meters: [
+        { fa: "کاهش پینگ", en: "Low Ping", val: 97 },
+        { fa: "رفع تحریم بازی", en: "Anti-Sanction", val: 95 },
+        { fa: "ثبات (بدون پکت‌لاس)", en: "Stability", val: 91 },
+      ],
+      flowSteps: [
+        {
+          icon: "🎮",
+          titleFa: "اجرای بازی (PC / موبایل / PS5)",
+          titleEn: "Launch Game (PC/Mobile/Console)",
+          subFa: "شروع اتصال به سرور بازی",
+          subEn: "Game connects to match server",
+          captionFa: "بازی شما می‌خواهد به سرورهای EA، Riot یا Activision وصل شود که معمولاً با خطای تحریم یا تایم‌اوت مواجه می‌شود.",
+          captionEn: "Your game attempts to authenticate with Riot, EA, or Activision servers.",
+        },
+        {
+          icon: "🕵️",
+          titleFa: "تشخیص هوشمند DNS Spy",
+          titleEn: "DNS Spy Verification",
+          subFa: "تفاوت سبز (ضدتحریم) و زرد",
+          subEn: "Green (Unlock) vs Amber (Raw)",
+          captionFa: "ابزار DNS Spy چک می‌کند آیا DNS انتخابی واقعاً تحریم را باز می‌کند (نشان سبز ✓) یا فقط پینگ خام دارد (نشان زرد).",
+          captionEn: "DNS Spy verifies whether a resolver actually unlocks sanctions (Green ✓) vs raw ping only (Amber).",
+        },
+        {
+          icon: "🚀",
+          titleFa: "مسیر مستقیم یا تونل سبک",
+          titleEn: "0ms DNS or Gaming Tunnel",
+          subFa: "عبور بدون افت سرعت",
+          subEn: "Lowest-latency route",
+          captionFa: "ترافیک بازی با کمترین تأخیر ممکن و بدون شلوغی اضافه (با MTU بهینه ۱۳۸۰ در حالت WARP) به سرور بازی می‌رسد.",
+          captionEn: "Game packets travel via direct 0ms DNS routing or optimized MTU 1380 gaming tunnel.",
+        },
+        {
+          icon: "🏆",
+          titleFa: "لابی باز + پینگ پایدار",
+          titleEn: "Smooth Match & Real Telemetry",
+          subFa: "نمایش زنده Ping / Jitter / Loss",
+          subEn: "Live Ping / Jitter / Loss",
+          captionFa: "وارد بازی می‌شوید و روی صفحه عدد واقعی پینگ، جیتر و پکت‌لاس را بدون عددسازی دروغین می‌بینید!",
+          captionEn: "Play with live honest RTT, jitter, and packet-loss stats.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "۱. حالت DNS ضدتحریم (DNS_ANTI_SANCTION)",
+          nameEn: "1. Anti-Sanction DNS (0ms Extra Ping)",
+          tagFa: "۰ میلی‌ثانیه تأخیر اضافه",
+          tagEn: "0ms Overhead",
+          descFa:
+            "شامل DNSهای معتبر الکترو، رادار گیم، ۴۰۳، شکن و بگذر. ترافیک بازی اصلاً از فیلترشکن رد نمی‌شود و فقط مرحله ورود و تحریم را باز می‌کند؛ پس پینگ دقیقاً همان پینگ اصلی اینترنت شما می‌ماند.",
+          descEn:
+            "Uses Electro, Radar, 403, Shecan, or Begzar to bypass geo-sanctions without proxying game packets, adding 0ms extra ping.",
+          whenFa: "اولین انتخاب برای وارزون، ولورانت، EA FC، استیم و کنسول‌ها.",
+          whenEn: "First choice for Warzone, Valorant, EA FC, Steam & consoles.",
+        },
+        {
+          nameFa: "۲. حالت ضدDPI محلی (LOCAL_DPI_DESYNC)",
+          nameEn: "2. Local DPI Desync (TCP SNI Split)",
+          tagFa: "بدون سرور خارجی",
+          tagEn: "No Remote Server",
+          descFa:
+            "روی خود دستگاه شما، بسته‌های اولیه اتصال (SNI) را طوری تکه‌تکه می‌کند که فایروال اپراتور نتواند اتصال بازی یا دیسکورد را قطع کند؛ آن هم بدون اینکه ترافیک از کشور دیگری رد شود!",
+          descEn:
+            "Splits initial TCP SNI handshakes locally on your device so ISP DPI cannot drop game or Discord connections, with zero remote proxy hop.",
+          whenFa: "وقتی بازی یا دیسکورد به خاطر اختلال DPI وسط لود گیر می‌کند ولی پینگ اصلی‌تان خوب است.",
+          whenEn: "Use when games or Discord stall on handshake due to ISP DPI.",
+        },
+        {
+          nameFa: "۳. حالت WARP گیمینگ (AETHER_UDP_QUIC)",
+          nameEn: "3. Gaming WARP (AETHER UDP QUIC)",
+          tagFa: "سوییچ خودکار H3→H2",
+          tagEn: "Auto H3→H2 Failover",
+          descFa:
+            "تونل اختصاصی گیمینگ با اندازه بسته بهینه (MTU 1380) برای جلوگیری از تکه‌شدن بسته‌های بازی. اگر اپراتور وسط بازی UDP را مختل کند، بعد از ۱۵ ثانیه خودکار از HTTP/3 به HTTP/2 سوییچ می‌کند تا دیسکانکت نشوید.",
+          descEn:
+            "Tuned MTU 1380 gaming tunnel with automatic 15-second HTTP/3 to HTTP/2 failover if your carrier throttles UDP mid-session.",
+          whenFa: "وقتی DNS تنها جواب نمی‌دهد و بازی حتماً به تغییر IP کامل نیاز دارد.",
+          whenEn: "Use when a game requires full IP tunneling instead of DNS only.",
+        },
+        {
+          nameFa: "۴. حالت سرور گیمینگ شخصی (CUSTOM_SERVER)",
+          nameEn: "4. Custom Gaming Server",
+          tagFa: "WG / Hy2 / TUIC / VLESS",
+          tagEn: "Pro Gamers",
+          descFa:
+            "اگر سرور گیمینگ شخصی (WireGuard، Hysteria2، TUIC یا VLESS) دارید، اینجا مستقیم با تنظیمات بهینه گیمینگ و عبور مستقیم سایت‌های ایرانی اجرا می‌شود.",
+          descEn: "Run your own WireGuard, Hysteria2, TUIC, or VLESS gaming server with optimized UDP routing.",
+          whenFa: "برای گیمرهای حرفه‌ای که سرور اختصاصی کم‌پینگ (مثل آلمان یا ترکیه) دارند.",
+          whenEn: "Best if you own a dedicated low-ping gaming server.",
+        },
+        {
+          nameFa: "تشخیص هوشمند DNS Spy (چرا بعضی‌ها سبز و بعضی‌ها زردند؟)",
+          nameEn: "DNS Spy: Green ✓ vs Amber Indicator",
+          tagFa: "مهم! بخوانید",
+          tagEn: "Important",
+          descFa:
+            "• رنگ سبز ✓: یعنی این DNS واقعاً تحریم بازی‌ها (مثل EA و Battle.net) را باز می‌کند.\n• رنگ زرد (مثل 1.1.1.1 یا 8.8.8.8): یعنی فقط سرعت پاسخگویی سریع دارد اما تحریم بازی‌ها را باز نمی‌کند!",
+          descEn:
+            "• Green ✓: Verified to unlock game sanctions (Battle.net, EA, etc.).\n• Amber (e.g. 1.1.1.1): Fast raw ping only — does NOT bypass sanctions.",
+          whenFa: "برای رفع تحریم بازی حتماً DNSهایی را انتخاب کنید که نشان سبز دارند.",
+          whenEn: "Always pick a Green ✓ resolver when unlocking sanctioned games.",
+        },
+        {
+          nameFa: "اشتراک روی PS5 / Xbox و بایپس بازی‌های داخلی",
+          nameEn: "PS5 / Xbox Sharing & Iran Game Bypass",
+          tagFa: "کنسول و لپ‌تاپ",
+          tagEn: "Consoles",
+          descFa:
+            "با روشن کردن اشتراک شبکه (Allow LAN / Hotspot) می‌توانید اینترنت بهینه‌شده را به پلی‌استیشن و ایکس‌باکس بدهید. همچنین ترافیک سرورهای داخلی بدون عبور از تونل مستقیم رد می‌شود.",
+          descEn: "Share your optimized connection to PS5/Xbox via LAN/Hotspot while keeping local Iranian traffic direct.",
+          whenFa: "برای بازی روی کنسول بدون نیاز به تنظیمات پیچیده مودم.",
+          whenEn: "Great for PlayStation and Xbox players.",
+        },
+      ],
+      prosFa: [
+        "نمایش پینگ واقعی (1x RTT)، جیتر و پکت‌لاس بدون عددهای نمایشی دروغین",
+        "حالت DNS ضدتحریم بدون ذره‌ای افزایش پینگ",
+        "سوییچ خودکار HTTP/3 به HTTP/2 در صورت اختلال ناگهانی UDP",
+      ],
+      consFa: [
+        "حالت DNS ضدتحریم فقط تحریم بازی را باز می‌کند و برای سایت‌های فیلترشده مثل یوتیوب/تلگرام باید از حالت VPN استفاده کنید",
+      ],
+      stepsFa: [
+        "وارد بخش «بهینه‌ساز گیمینگ» در pnifox شوید.",
+        "اگر بازی فقط تحریم است، حالت DNS ضدتحریم را بزنید و یک DNS با تیک سبز (مثل الکترو یا رادار) انتخاب کنید.",
+        "اگر بازی فیلتر است یا لاگین نمی‌شود، حالت AETHER UDP یا Local DPI را تست کنید.",
+        "روی تست پینگ بزنید تا عدد واقعی Ping، Jitter و Packet Loss را ببینید و وارد بازی شوید.",
+      ],
+      tipFa:
+        "نکته طلایی: روی ویندوز و لینوکس، برای اینکه کل بازی (نه فقط مرورگر) از بهینه‌ساز استفاده کند، حتماً حالت WinTUN / Linux TUN را روشن نگه دارید.",
+      tipEn:
+        "Pro Tip: On Windows and Linux, keep TUN mode enabled so full game executables (not just browsers) route through the optimizer.",
+    },
+
+    personal: {
+      app: "pnifox",
+      pillFa: "سرور شخصی",
+      pillEn: "Personal Servers",
+      titleFa: "سرورهای شخصی (Xray-core و Sing-box) — حداکثر سرعت",
+      titleEn: "Personal Servers (Xray-core & Sing-box) — Max Speed",
+      tagFa: "پرسرعت‌ترین • VLESS / Hy2",
+      tagEn: "Fastest • VLESS / Hy2",
+      bestForFa: "مناسب برای: یوتیوب 4K، دانلود فایل‌های حجیم، کارهای برنامه‌نویسی و زمانی که لینک کانفیگ یا سابسکریپشن خودتان را دارید.",
+      bestForEn: "Best for: 4K streaming, heavy downloads, and maximum speed using your own config links or subscriptions.",
+      descFa:
+        "اگر خودتان کانفیگ (مثل VLESS Reality، VMess، Trojan، Hysteria2، WireGuard یا SSH) یا لینک سابسکریپشن دارید، دیگر نیازی به نصب v2rayNG یا NekoBox نیست! pnifox هر دو هسته محبوب Xray-core و Sing-box را داخلی دارد و با یک اسکن QR یا کپی از کلیپ‌بورد وصل می‌شود.",
+      descEn:
+        "If you already have configs (VLESS Reality, VMess, Trojan, Hysteria2, WireGuard, SSH) or subscription links, pnifox bundles both Xray-core and Sing-box natively so you don't need separate V2Ray apps.",
+      whenFa:
+        "چه زمانی از سرور شخصی استفاده کنیم؟ هر وقت سرعت دانلود بالا، پینگ ثابت و پایداری ۱۰۰٪ می‌خواهید و لینک سرور یا سابسکریپشن دارید.",
+      whenEn:
+        "When to use it: Whenever you have a personal config/subscription and want maximum throughput and stability.",
+      meters: [
+        { fa: "سرعت دانلود", en: "Download Speed", val: 99 },
+        { fa: "تنوع پروتکل", en: "Protocol Support", val: 98 },
+        { fa: "مقاومت در اختلال", en: "Resilience", val: 95 },
+      ],
+      flowSteps: [
+        {
+          icon: "📋",
+          titleFa: "ورود لینک یا QR کد",
+          titleEn: "Import Link / QR / Sub",
+          subFa: "کپی از کلیپ‌بورد یا اسکن",
+          subEn: "Clipboard or QR scan",
+          captionFa: "لینک کانفیگ یا سابسکریپشن را کپی کنید و در pnifox روی «افزودن» بزنید؛ همه سرورها خودکار اضافه می‌شوند.",
+          captionEn: "Paste a config URI, subscription URL, or scan a QR code to import all servers instantly.",
+        },
+        {
+          icon: "⚙️",
+          titleFa: "انتخاب خودکار هسته",
+          titleEn: "Auto Core Routing",
+          subFa: "Xray-core یا Sing-box",
+          subEn: "Xray-core or Sing-box",
+          captionFa: "pnifox خودش تشخیص می‌دهد این کانفیگ با Xray بهتر اجرا می‌شود یا Sing-box (مثلاً Hysteria2 و TUIC با Sing-box).",
+          captionEn: "pnifox automatically dispatches your profile to Xray-core or Sing-box as needed.",
+        },
+        {
+          icon: "🇮🇷",
+          titleFa: "تفکیک سایت‌های ایرانی",
+          titleEn: "Smart Iran Bypass",
+          subFa: "سایت بانکی و داخلی مستقیم",
+          subEn: "Domestic sites go direct",
+          captionFa: "سایت‌های ایرانی و بانکی مستقیم با اینترنت خودتان باز می‌شوند و فقط سایت‌های خارجی از سرور عبور می‌کنند.",
+          captionEn: "Domestic and banking websites bypass the tunnel automatically without disconnecting.",
+        },
+        {
+          icon: "🚀",
+          titleFa: "اتصال با نهایت سرعت",
+          titleEn: "Full-Speed Open Web",
+          subFa: "پشتیبانی از Reality و Hy2",
+          subEn: "Reality & Hysteria2 speed",
+          captionFa: "با بالاترین سرعت ممکن و بدون افت کیفیت به کل اینترنت آزاد متصل می‌شوید.",
+          captionEn: "Enjoy full line speed for 4K video, coding, and downloads.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "VLESS + Reality (پیشنهادی برای ایران)",
+          nameEn: "VLESS + Reality",
+          tagFa: "ضدفیلترترین",
+          tagEn: "Most Stealthy",
+          descFa:
+            "جدیدترین روش ضد‌فیلترینگ که اتصال شما را دقیقاً شبیه اتصال به سایت‌های معتبر جهانی (مثل مایکروسافت یا اپل) جلوه می‌دهد؛ تشخیص آن برای فایروال تقریباً غیرممکن است.",
+          descEn: "Impersonates real TLS handshakes of major global websites, making DPI detection extremely difficult.",
+          whenFa: "بهترین انتخاب برای اکثر سرورهای شخصی در شرایط اختلال.",
+          whenEn: "Top choice for personal servers under strict filtering.",
+        },
+        {
+          nameFa: "Hysteria2 و TUIC (پروتکل‌های فوق‌سریع UDP)",
+          nameEn: "Hysteria2 & TUIC (Sing-box)",
+          tagFa: "سرعت انفجاری",
+          tagEn: "Blazing Speed",
+          descFa:
+            "این دو پروتکل روی UDP کار می‌کنند و حتی روی اینترنت‌هایی که پکت‌لاس بالا دارند، سرعت دانلود را چندین برابر می‌کنند.",
+          descEn: "Modern QUIC/UDP protocols built to maintain huge download speeds even on lossy mobile links.",
+          whenFa: "برای دانلود سریع و استریم وقتی UDP روی اینترنت شما باز است.",
+          whenEn: "Ideal for fast downloads when UDP is not throttled.",
+        },
+        {
+          nameFa: "VMess، Trojan، WireGuard و SSH",
+          nameEn: "VMess, Trojan, WireGuard & SSH",
+          tagFa: "سازگاری کامل",
+          tagEn: "Full Compatibility",
+          descFa:
+            "پشتیبانی کامل از تمام کانفیگ‌های رایج قدیمی و جدید همراه با تست پینگ واقعی گروهی (Real Delay) تا سریع‌ترین سرور داخل سابسکریپشن را پیدا کنید.",
+          descEn: "Full support for classic and modern protocols with batch real-delay testing.",
+          whenFa: "هر نوع لینک سابسکریپشن یا کانفیگ تکی که از دوستان یا سرویس‌ها گرفته‌اید.",
+          whenEn: "Works with any standard subscription or single server URI.",
+        },
+        {
+          nameFa: "انتقال سریع کانفیگ بین گوشی و لپ‌تاپ با QR",
+          nameEn: "Instant QR Sync Across Devices",
+          tagFa: "راحت و سریع",
+          tagEn: "Quick Share",
+          descFa:
+            "می‌توانید از هر کانفیگ در pnifox کد QR بگیرید و با گوشی یا کامپیوتر دیگر اسکن کنید تا بدون تایپ کردن منتقل شود.",
+          descEn: "Generate a QR code for any profile to share instantly between Android, Windows, and Linux.",
+          whenFa: "وقتی می‌خواهید همان سرور گوشی را سریع روی ویندوز یا لینوکس هم بیاورید.",
+          whenEn: "Handy for syncing configs between phone and PC.",
+        },
+      ],
+      prosFa: [
+        "نهایت سرعت دانلود و آپلود (بدون محدودیت سرورهای عمومی)",
+        "پشتیبانی همزمان از دو هسته Xray-core و Sing-box در یکجا",
+        "تست پینگ واقعی و آپدیت خودکار لینک‌های سابسکریپشن",
+      ],
+      consFa: [
+        "نیاز به داشتن لینک کانفیگ یا سابسکریپشن (برخلاف AETHER و Firefox VPN که داخلی و رایگان‌اند)",
+      ],
+      stepsFa: [
+        "لینک کانفیگ یا سابسکریپشن خود را کپی کنید.",
+        "وارد تب «سرور شخصی» در pnifox شوید و دکمه + (افزودن از کلیپ‌بورد یا QR) را بزنید.",
+        "دکمه تست پینگ را بزنید تا سریع‌ترین سرور با عدد سبز مشخص شود.",
+        "روی سرور دلخواه بزنید و دکمه اتصال را فشار دهید.",
+      ],
+      tipFa:
+        "نکته طلایی: اگر لینک سابسکریپشن دارید، بعد از اضافه کردن یک بار «آپدیت ساب» و «تست پینگ واقعی» بزنید تا سرورهای ازکارافتاده کنار بروند.",
+      tipEn:
+        "Pro Tip: Run Real Delay ping test after updating a subscription so you always pick the fastest healthy server.",
+    },
+
+    dnstt: {
+      app: "pnifox",
+      pillFa: "DNSTT (نت ملی)",
+      pillEn: "DNSTT Rescue",
+      titleFa: "تونل DNS (DNSTT) — راه نجات در قطعی شدید و نت ملی",
+      titleEn: "DNSTT (Port 53) — Emergency Blackout Rescue",
+      tagFa: "حالت اضطراری • پورت ۵۳",
+      tagEn: "Emergency Mode • Port 53",
+      bestForFa: "مناسب برای: شرایط قطعی شدید اینترنت، ارسال و دریافت پیام در تلگرام، خواندن خبر و ایمیل در حالت اضطراری.",
+      bestForEn: "Best for: Severe network blackouts, sending Telegram messages, reading news, and emergency connectivity.",
+      descFa:
+        "وقتی اینترنت تقریباً کامل قطع یا ملی می‌شود، تقریباً تمام پورت‌ها بسته می‌شوند به‌جز پورت ۵۳ (که وظیفه ترجمه اسم سایت‌ها یا همان DNS را دارد). موتور DNSTT پیام‌های شما را داخل بسته‌های کوچک DNS مخفی می‌کند و از همین تنها روزنه باقی‌مانده بیرون می‌برد!",
+      descEn:
+        "During extreme shutdowns, almost every port is blocked except Port 53 (DNS). DNSTT hides your encrypted data inside tiny standard DNS queries to keep messaging alive when nothing else works.",
+      whenFa:
+        "چه زمانی از DNSTT استفاده کنیم؟ فقط وقتی هیچ فیلترشکن دیگری (نه AETHER، نه سرور شخصی و نه Firefox VPN) وصل نمی‌شود. به خاطر ماهیت DNS، سرعتش کم است اما برای پیام‌رسانی و خبر مثل طلا ارزشمند است.",
+      whenEn:
+        "When to use it: Only when standard VPNs fail completely. Speed is intentionally modest, built for chat and text rescue.",
+      meters: [
+        { fa: "سرعت", en: "Speed", val: 28 },
+        { fa: "مقاومت در نت ملی", en: "Blackout Survival", val: 99 },
+        { fa: "نجات پیام‌رسانی", en: "Messaging Rescue", val: 94 },
+      ],
+      flowSteps: [
+        {
+          icon: "💬",
+          titleFa: "پیام تلگرام یا متن",
+          titleEn: "Chat / Text Request",
+          subFa: "در شرایط اختلال شدید",
+          subEn: "During severe restrictions",
+          captionFa: "در شرایطی که هیچ VPN معمولی باز نمی‌شود، می‌خواهید پیام ارسال کنید یا خبر بخوانید.",
+          captionEn: "Standard VPN ports are blocked and you need to send a message or load text.",
+        },
+        {
+          icon: "🔍",
+          titleFa: "اسکن رزالور پورت ۵۳",
+          titleEn: "Port-53 Resolver Scan",
+          subFa: "پیدا کردن روزنه باز",
+          subEn: "Finds working DNS paths",
+          captionFa: "اسکنر داخلی pnifox بررسی می‌کند کدام سرورهای DNS روی اینترنت فعلی شما باز و بدون مسموم‌سازی هستند.",
+          captionEn: "The built-in scanner tests which Port-53 DNS resolvers are open and unpoisoned on your carrier.",
+        },
+        {
+          icon: "📡",
+          titleFa: "تونل چندکاناله DNS",
+          titleEn: "Multi-Channel DNSTT",
+          subFa: "ارسال همزمان روی چند رزالور",
+          subEn: "Parallel DNS channels",
+          captionFa: "داده‌های رمزنگاری‌شده شما به‌صورت موازی از طریق چند کانال DNS عبور می‌کنند تا سرعت و پایداری بهتر شود.",
+          captionEn: "Encrypted packets travel across multiple parallel DNS channels for better stability.",
+        },
+        {
+          icon: "✅",
+          titleFa: "اتصال تلگرام و وب متنی",
+          titleEn: "Rescue Connectivity",
+          subFa: "ارتباط برقرار می‌ماند",
+          subEn: "Stay connected",
+          captionFa: "تلگرام و پیام‌رسان‌ها وصل می‌شوند و می‌توانید با دنیای بیرون در ارتباط بمانید.",
+          captionEn: "Messaging and essential text sites come back online.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "اسکنر رزالورهای تمیز پورت ۵۳",
+          nameEn: "Clean Port-53 Resolver Scanner",
+          tagFa: "پیدا کردن مسیر باز",
+          tagEn: "Auto-Finder",
+          descFa:
+            "به جای اینکه دستی دنبال آی‌پی DNS بگردید، اسکنر داخلی لیست رزالورها را روی سیم‌کارت یا مودم فعلی تست می‌کند و آن‌هایی که سالم و بدون مسموم‌سازی هستند را جدا می‌کند.",
+          descEn: "Automatically scans and filters working, unpoisoned Port-53 DNS resolvers on your current ISP.",
+          whenFa: "قبل از هر بار اتصال به DNSTT یک بار اسکنر را بزنید.",
+          whenEn: "Run the scanner before connecting whenever you switch networks.",
+        },
+        {
+          nameFa: "حالت چندکاناله (Multi-Channel DNSTT)",
+          nameEn: "Multi-Channel DNSTT",
+          tagFa: "افزایش سرعت و ثبات",
+          tagEn: "Speed Boost",
+          descFa:
+            "به جای ارسال همه اطلاعات از یک رزالور، ترافیک را بین چند رزالور سالم پخش می‌کند تا سرعت باز شدن پیام‌ها محسوس‌تر و قطعی کمتر شود.",
+          descEn: "Distributes DNS tunnel traffic across multiple healthy resolvers simultaneously.",
+          whenFa: "همیشه هنگام استفاده از DNSTT روشن بگذارید.",
+          whenEn: "Keep enabled for noticeably smoother chat.",
+        },
+        {
+          nameFa: "ابزار مدیریت پروکسی‌های تلگرام (MTProto)",
+          nameEn: "Telegram Proxy Toolkit",
+          tagFa: "مکمل سریع تلگرام",
+          tagEn: "Telegram Helper",
+          descFa:
+            "در کنار DNSTT، ابزار تست و مدیریت پروکسی‌های تلگرام هم در این بخش قرار دارد تا در شرایط اضطراری سریع‌ترین راه وصل شدن به تلگرام را داشته باشید.",
+          descEn: "Includes Telegram proxy management and testing right alongside DNSTT.",
+          whenFa: "وقتی فقط می‌خواهید سریع پیام‌های تلگرام را چک کنید.",
+          whenEn: "Quickest way to get Telegram messages flowing.",
+        },
+      ],
+      prosFa: [
+        "حتی وقتی تقریباً همه پروتکل‌های VPN مسدود شده‌اند، از پورت ۵۳ عبور می‌کند",
+        "دارای اسکنر هوشمند رزالور تمیز و حالت چندکاناله برای پایداری بیشتر",
+        "ابزار نجات عالی که همیشه باید روی گوشی داشته باشید",
+      ],
+      consFa: [
+        "سرعت بسیار پایین (فقط برای پیام، تلگرام متنی و وب ساده؛ نه برای فیلم و دانلود)",
+        "در شرایط عادی اینترنت اصلاً نیازی به استفاده از آن نیست",
+      ],
+      stepsFa: [
+        "وارد بخش DNSTT در pnifox شوید.",
+        "ابتدا دکمه «اسکن رزالور» را بزنید تا آی‌پی‌های DNS باز روی اینترنت شما پیدا شوند.",
+        "بهترین رزالورها را انتخاب کنید (یا حالت چندکاناله را روشن بگذارید).",
+        "دکمه اتصال را بزنید و پس از سبز شدن، تلگرام یا پیام‌رسان را باز کنید.",
+      ],
+      tipFa:
+        "نکته طلایی: در حالت DNSTT، دانلود خودکار عکس و ویدیوی تلگرام را خاموش کنید تا تمام پهنای باند کمِ DNS صرف ارسال سریع پیام‌های متنی شود.",
+      tipEn:
+        "Pro Tip: Disable auto-media download in Telegram while on DNSTT so text messages fly through immediately.",
+    },
+
+    mhr: {
+      app: "pnifox",
+      pillFa: "رله MHR (گوگل)",
+      pillEn: "MHR Relay",
+      titleFa: "رله MHR — عبور رایگان از فایروال با زیرساخت گوگل",
+      titleEn: "MHR Relay — Free Firewall Bypass via Google Apps Script",
+      tagFa: "مقاوم در فایروال سخت",
+      tagEn: "Strict Firewall Bypass",
+      bestForFa: "مناسب برای: عبور از فایروال‌های سخت‌گیر (مثل شبکه دانشگاه، شرکت یا اختلال‌های شدید) با استفاده از دامنه گوگل.",
+      bestForEn: "Best for: Bypassing strict corporate/campus firewalls or heavy filtering using Google's own infrastructure.",
+      descFa:
+        "فایروال‌ها معمولاً نمی‌توانند کل سرویس‌های گوگل را ببندند. رله MHR در pnifox به شما اجازه می‌دهد از یک اسکریپت رایگان روی اکانت گوگل خودتان (Google Apps Script — ۲۰ هزار درخواست رایگان در روز!) یا از تکنیک SNI Fronting استفاده کنید تا ترافیک شما دقیقاً شبیه ارتباط با گوگل به نظر برسد.",
+      descEn:
+        "Firewalls rarely block all Google domains. MHR Relay lets you route traffic through a free Google Apps Script (20,000 calls/day per script) or Google SNI Fronting so your connection blends in with regular Google traffic.",
+      whenFa:
+        "چه زمانی از MHR استفاده کنیم؟ وقتی پروتکل‌های عادی بسته هستند و می‌خواهید یک مسیر رایگان و شخصی روی زیرساخت گوگل بسازید.",
+      whenEn:
+        "When to use it: When standard VPNs are blocked and you want a resilient personal relay hosted free on Google.",
+      meters: [
+        { fa: "سرعت", en: "Speed", val: 68 },
+        { fa: "مقاومت در فایروال", en: "Firewall Bypass", val: 95 },
+        { fa: "هزینه", en: "Free Tier", val: 100 },
+      ],
+      flowSteps: [
+        {
+          icon: "💻",
+          titleFa: "درخواست از pnifox",
+          titleEn: "pnifox Local Proxy",
+          subFa: "انتخاب یکی از ۳ حالت MHR",
+          subEn: "Direct / Full / Apps Script",
+          captionFa: "شما یکی از ۳ حالت (Direct، Full بدون گواهی، یا Apps Script) را در بخش MHR انتخاب می‌کنید.",
+          captionEn: "Choose between Direct SNI Front, Full Tunnel (no CA cert), or Apps Script MITM mode.",
+        },
+        {
+          icon: "🌐",
+          titleFa: "پوشش دامنه گوگل (SNI)",
+          titleEn: "Google SNI Pool (13 Domains)",
+          subFa: "تست خودکار ۱۳ دامنه تمیز",
+          subEn: "13-domain Google SNI tester",
+          captionFa: "تستر داخلی ۱۳ دامنه گوگل، سریع‌ترین و بازترین دامنه گوگل را روی اینترنت شما پیدا می‌کند.",
+          captionEn: "The built-in 13-domain Google SNI Pool tester picks the cleanest reachable Google front.",
+        },
+        {
+          icon: "📜",
+          titleFa: "اسکریپت رایگان گوگل",
+          titleEn: "Google Apps Script Relay",
+          subFa: "۲۰,۰۰۰ درخواست رایگان روزانه",
+          subEn: "20,000 free calls/day",
+          captionFa: "رله اختصاصی شما روی Google Apps Script درخواست را می‌گیرد و با Parallel Relay به مقصد می‌فرستد.",
+          captionEn: "Your free Apps Script (or parallel multi-script pool) forwards the request cleanly.",
+        },
+        {
+          icon: "🔓",
+          titleFa: "باز شدن سایت‌ها",
+          titleEn: "Unblocked Access",
+          subFa: "عبور از فایروال‌های سخت",
+          subEn: "Strict firewall bypassed",
+          captionFa: "محتوای سایت‌ها بدون اینکه فایروال متوجه ابزار VPN شود، به دستگاه شما برمی‌گردد.",
+          captionEn: "Web pages load smoothly right through strict network firewalls.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "۱. حالت DIRECT (SNI Fronting مستقیم)",
+          nameEn: "1. DIRECT Mode (SNI Front)",
+          tagFa: "سریع‌ترین تنظیم",
+          tagEn: "Quickest",
+          descFa:
+            "برای باز کردن مستقیم آدرس script.google.com و دامنه‌های گوگل در شبکه‌هایی که دسترسی به آن را محدود کرده‌اند، بدون نیاز به ساخت اسکریپت پیچیده.",
+          descEn: "Uses Google SNI fronting directly to open script.google.com and Google endpoints.",
+          whenFa: "برای دسترسی سریع به خود گوگل اسکریپت یا تست باز بودن مسیر گوگل.",
+          whenEn: "Use to reach Google Script endpoints when directly filtered.",
+        },
+        {
+          nameFa: "۲. حالت FULL Tunnel (با فایل CodeFull.gs — بدون گواهی CA)",
+          nameEn: "2. FULL Tunnel Mode (No CA Certificate Needed)",
+          tagFa: "پیشنهادی و امن",
+          tagEn: "Recommended • No Cert",
+          descFa:
+            "بهترین حالت MHR! با کپی کردن کد CodeFull.gs در Google Apps Script یک تونل کامل می‌سازید و اصلاً نیازی به نصب گواهی امنیتی (CA Certificate) روی گوشی یا کامپیوتر نیست.",
+          descEn: "Creates a full tunnel via CodeFull.gs with zero CA certificate installation required on your device.",
+          whenFa: "بهترین انتخاب برای اکثر کاربران MHR چون هم امن‌تر است هم نصب گواهی نمی‌خواهد.",
+          whenEn: "Best everyday MHR mode — clean, safe, and no certificate prompts.",
+        },
+        {
+          nameFa: "۳. حالت APPS_SCRIPT (رله کامل + Parallel Relay)",
+          nameEn: "3. APPS_SCRIPT Mode + Parallel Relay",
+          tagFa: "۲۰ هزار درخواست/روز",
+          tagEn: "20k Calls/Day",
+          descFa:
+            "از رله HTTP روی Google Apps Script (با نصب گواهی محلی CA) استفاده می‌کند. هر اسکریپت رایگان ۲۰,۰۰۰ درخواست روزانه دارد و با قابلیت Parallel Relay می‌توانید چند اسکریپت را همزمان وصل کنید تا سرعت و ظرفیت چند برابر شود.",
+          descEn:
+            "Uses local CA cert with 20,000 free calls/day per Apps Script. Parallel Relay combines multiple scripts for higher speed and quota.",
+          whenFa: "برای وب‌گردی در فایروال‌های فوق‌سخت که هیچ تونل دیگری اجازه عبور ندارد.",
+          whenEn: "Use on ultra-strict firewalls where only HTTPS to Google works.",
+        },
+        {
+          nameFa: "تستر استخر ۱۳ دامنه گوگل (Google SNI Pool)",
+          nameEn: "13-Domain Google SNI Pool Tester",
+          tagFa: "انتخاب خودکار",
+          tagEn: "Auto-Tester",
+          descFa:
+            "۱۳ دامنه مختلف گوگل را با یک کلیک روی اینترنت شما تست می‌کند و بهترین دامنه بدون اختلال را انتخاب می‌کند.",
+          descEn: "Tests 13 different Google SNI domains on your ISP to pick the fastest reachable front.",
+          whenFa: "هر وقت سرعت MHR افت کرد یا ارور داد، یک بار تستر SNI را بزنید.",
+          whenEn: "Run whenever MHR feels slow or drops.",
+        },
+      ],
+      prosFa: [
+        "کاملاً رایگان روی زیرساخت گوگل (۲۰,۰۰۰ درخواست روزانه به ازای هر اسکریپت)",
+        "حالت FULL اصلاً نیازی به نصب گواهی امنیتی (CA) ندارد",
+        "عبور عالی از فایروال‌های سخت شرکتی و اختلال‌های سنگین",
+      ],
+      consFa: [
+        "برای بازی آنلاین یا دانلود فایل‌های چند گیگابایتی ساخته نشده (بیشتر برای وب و پیام‌رسانی عالی است)",
+        "راه‌اندازی بار اول حدود ۲ دقیقه وقت برای ساخت لینک Google Apps Script می‌گیرد",
+      ],
+      stepsFa: [
+        "وارد بخش MHR Relay در pnifox شوید و ابتدا «تست استخر ۱۳ دامنه گوگل» را بزنید.",
+        "حالت پیشنهادی FULL (بدون گواهی) را انتخاب کنید و کد آماده CodeFull.gs را داخل script.google.com به شکل Web App منتشر کنید.",
+        "لینک ساخته‌شده را در pnifox وارد کنید (می‌توانید چند لینک برای Parallel Relay بدهید).",
+        "دکمه اتصال را بزنید تا ترافیک از رله شخصی گوگل شما عبور کند.",
+      ],
+      tipFa:
+        "نکته طلایی: اگر مصرف وب‌گردی‌تان زیاد است، ۲ یا ۳ اسکریپت رایگان بسازید و همه را در Parallel Relay وارد کنید تا سقف روزانه به ۶۰ هزار درخواست برسد.",
+      tipEn:
+        "Pro Tip: Add 2–3 free Apps Scripts into Parallel Relay to multiply both speed and daily quota.",
+    },
+
+    desktop: {
+      app: "pnifox",
+      pillFa: "ویندوز و لینوکس",
+      pillEn: "Desktop (Proxy/TUN)",
+      titleFa: "تفاوت System Proxy و TUN روی ویندوز و لینوکس",
+      titleEn: "System Proxy vs WinTUN / Linux TUN on Desktop",
+      tagFa: "مخصوص کامپیوتر و لپ‌تاپ",
+      tagEn: "Windows & Linux Guide",
+      bestForFa: "مناسب برای: فهمیدن اینکه چرا بعضی برنامه‌ها (مثل بازی‌ها، تلگرام دسکتاپ یا ترمینال) فقط در حالت TUN وصل می‌شوند.",
+      bestForEn: "Best for: Understanding when to use System Proxy (browsers) vs full TUN mode (games, Telegram, terminal).",
+      descFa:
+        "روی کامپیوتر دو مدل اتصال داریم که خیلی‌ها فرقش را نمی‌دانند: «System Proxy» فقط به مرورگرها (مثل کروم و فایرفاکس) می‌گوید از فیلترشکن رد شوند؛ اما «TUN» یک کارت شبکه مجازی می‌سازد و کل اینترنت کامپیوتر (بازی‌ها، دیسکورد، تلگرام، VS Code و ترمینال) را هم یکجا عبور می‌دهد.",
+      descEn:
+        "Desktop pnifox offers two routing layers: System Proxy only routes apps that respect OS proxy settings (like browsers), whereas TUN creates a virtual network adapter that captures every app, game, and CLI tool.",
+      whenFa:
+        "چه زمانی کدام را انتخاب کنیم؟ برای وب‌گردی معمولی System Proxy خیلی سبک است و دسترسی Admin نمی‌خواهد. برای بازی آنلاین، دیسکورد، تلگرام یا دانلود از ترمینال حتماً TUN را روشن کنید.",
+      whenEn:
+        "Use System Proxy for lightweight browser-only use; enable WinTUN / Linux TUN for games, Discord, Telegram, and developer tools.",
+      meters: [
+        { fa: "پوشش برنامه‌ها (TUN)", en: "App Coverage (TUN)", val: 100 },
+        { fa: "سبکی (System Proxy)", en: "Lightweight (Proxy)", val: 95 },
+        { fa: "سازگاری بازی و گیت", en: "Games & Dev Tools", val: 98 },
+      ],
+      flowSteps: [
+        {
+          icon: "🖥️",
+          titleFa: "انتخاب حالت در دسکتاپ",
+          titleEn: "Pick Routing Mode",
+          subFa: "System Proxy یا TUN",
+          subEn: "System Proxy or TUN",
+          captionFa: "در بالای صفحه pnifox دسکتاپ انتخاب می‌کنید فقط مرورگر وصل شود (Proxy) یا کل سیستم (TUN).",
+          captionEn: "Toggle between System Proxy and full TUN mode right from the desktop bar.",
+        },
+        {
+          icon: "🔐",
+          titleFa: "دسترسی سیستمی (برای TUN)",
+          titleEn: "Admin / sudo -E (for TUN)",
+          subFa: "خودکار در ویندوز • sudo در لینوکس",
+          subEn: "Auto-UAC on Win • sudo on Linux",
+          captionFa: "در ویندوز فایل نصبی خودش با دسترسی Admin باز می‌شود؛ در لینوکس برای TUN با دستور sudo -E /opt/pnifox/bin/pnifox اجرا کنید.",
+          captionEn: "Windows Setup auto-elevates UAC for WinTUN; on Linux launch with sudo -E /opt/pnifox/bin/pnifox.",
+        },
+        {
+          icon: "🔀",
+          titleFa: "مسیر‌یابی هوشمند",
+          titleEn: "Smart Split Routing",
+          subFa: "بایپس سایت‌های ایرانی",
+          subEn: "Iran sites stay direct",
+          captionFa: "حتی در حالت TUN کامل، سایت‌های ایرانی و بانکی مستقیم باز می‌شوند و بازی‌ها و برنامه‌های خارجی از تونل می‌روند.",
+          captionEn: "Even in full TUN mode, domestic sites bypass the tunnel while global apps route cleanly.",
+        },
+        {
+          icon: "⚡",
+          titleFa: "کل سیستم آزاد و آماده",
+          titleEn: "All Apps Connected",
+          subFa: "مرورگر، بازی، دیسکورد، ترمینال",
+          subEn: "Browsers, games & CLI",
+          captionFa: "دیگر هیچ برنامه‌ای در کامپیوتر پیام «بدون اینترنت» نمی‌دهد!",
+          captionEn: "Every app on your PC or laptop works seamlessly.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "حالت System Proxy (پروکسی سیستم)",
+          nameEn: "System Proxy Mode",
+          tagFa: "مخصوص مرورگرها",
+          tagEn: "Browsers Only",
+          descFa:
+            "بدون نیاز به دسترسی Administrator یا sudo کار می‌کند. مرورگرهای Chrome، Firefox، Edge و برنامه‌هایی که پروکسی سیستم (GNOME/KDE/Windows) را می‌خوانند از فیلترشکن رد می‌شوند.",
+          descEn: "Needs no Admin/root privileges. Routes browsers and proxy-aware desktop apps cleanly.",
+          whenFa: "وقتی فقط می‌خواهید با مرورگر وب‌گردی یا یوتیوب ببینید.",
+          whenEn: "Best for everyday browser-only usage.",
+        },
+        {
+          nameFa: "حالت WinTUN در ویندوز ۱۰ و ۱۱",
+          nameEn: "WinTUN Mode (Windows 10/11)",
+          tagFa: "کل سیستم + بازی",
+          tagEn: "Full System + Games",
+          descFa:
+            "درایور رسمی WinTUN را فعال می‌کند تا تمام برنامه‌ها، بازی‌های آنلاین، دیسکورد، تلگرام، استیم و Git/npm همگی بدون تنظیم دستی پروکسی وصل شوند.",
+          descEn: "Uses the official WinTUN virtual adapter so games, Discord, Steam, Telegram, and CLI tools all tunnel automatically.",
+          whenFa: "برای گیمینگ، دیسکورد، برنامه‌نویسی و دسترسی کامل کل ویندوز.",
+          whenEn: "Recommended for gaming, Discord, and full-PC tunneling.",
+        },
+        {
+          nameFa: "حالت Linux TUN در اوبونتو، دبیان و آرچ",
+          nameEn: "Linux TUN Mode (Ubuntu/Debian/Arch)",
+          tagFa: "دستور sudo -E",
+          tagEn: "sudo -E Command",
+          descFa:
+            "برای ساخت کارت شبکه مجازی TUN در لینوکس، برنامه را با دستور sudo -E /opt/pnifox/bin/pnifox اجرا کنید (فلگ -E ظاهر گرافیکی محیط کاربری شما را حفظ می‌کند).",
+          descEn: "Run sudo -E /opt/pnifox/bin/pnifox to enable full Linux TUN while preserving your desktop GUI environment.",
+          whenFa: "وقتی روی لینوکس می‌خواهید ترمینال، داکر و بازی‌ها هم از VPN رد شوند.",
+          whenEn: "Use on Linux whenever terminal, Docker, or games need VPN access.",
+        },
+      ],
+      prosFa: [
+        "نصب‌کننده ویندوز خودش درایور WinTUN و جاوا را همراه دارد (نیاز به نصب چیزی جدا نیست)",
+        "بسته رسمی .deb برای اوبونتو/دبیان و پرتابل .tar.gz برای آرچ/فدورا",
+        "سوییچ یک‌کلیکی بین Proxy سبک و TUN کامل",
+      ],
+      consFa: [
+        "در حالت System Proxy برنامه‌هایی مثل بازی‌ها یا دیسکورد معمولاً از فیلترشکن رد نمی‌شوند (باید TUN بزنید)",
+      ],
+      stepsFa: [
+        "در ویندوز فایل setup.exe را نصب کنید تا دسترسی Admin و WinTUN آماده باشد.",
+        "در لینوکس بسته .deb را نصب کنید و برای TUN دستور sudo -E /opt/pnifox/bin/pnifox را بزنید.",
+        "اگر فقط مرورگر می‌خواهید روی System Proxy و برای کل سیستم و بازی روی TUN بگذارید.",
+        "یکی از موتورها (AETHER، Firefox VPN یا سرور شخصی) را انتخاب و متصل کنید.",
+      ],
+      tipFa:
+        "نکته طلایی: اگر روی ویندوز پیام Windows SmartScreen آمد، روی More info و سپس Run anyway بزنید؛ تمام فایل‌ها مستقیم از سورس عمومی در GitHub Actions ساخته شده‌اند.",
+      tipEn:
+        "Pro Tip: If Windows SmartScreen prompts on first launch, click More info -> Run anyway (all binaries are built publicly on GitHub Actions).",
+    },
+
+    utils: {
+      app: "pnifox",
+      pillFa: "ابزارها و اشتراک LAN",
+      pillEn: "Tools & LAN Share",
+      titleFa: "ابزارهای کمکی: اشتراک LAN برای آیفون/PS5، اسپیدتست و بایپس ایران",
+      titleEn: "Utilities: Allow LAN (iPhone/PS5), Speedtest & Iran Bypass",
+      tagFa: "امکانات مخفی و کاربردی",
+      tagEn: "Power Utilities",
+      bestForFa: "مناسب برای: دادن فیلترشکن به آیفون، پلی‌استیشن و تلویزیون، تست سرعت واقعی و باز کردن سایت‌های بانکی بدون قطع VPN.",
+      bestForEn: "Best for: Sharing VPN to iPhone/PS5/Smart TV via LAN, real tunnel speedtests, and seamless Iranian banking bypass.",
+      descFa:
+        "pnifox فقط یک دکمه اتصال نیست! مجموعه‌ای از ابزارهای کاربردی دارد که کارهای روزمره را خیلی راحت می‌کنند: از اشتراک فیلترشکن روی وای‌فای خانه برای آیفون و PS5 گرفته تا تست سرعت واقعی داخل تونل و آپدیت قابل ادامه حتی اگر وسط دانلود برنامه را ببندید.",
+      descEn:
+        "Beyond its 8 engines, pnifox includes practical everyday utilities: LAN proxy sharing for iPhones/consoles/TVs, real multi-stream in-tunnel speedtests, Clean IP scanning, Iran site bypass, and resumable updates.",
+      whenFa:
+        "چه زمانی به کار می‌آیند؟ هر وقت آیفون یا تلویزیون هوشمند در خانه دارید (Allow LAN)، یا می‌خواهید بفهمید سرعت واقعی فیلترشکنتان چقدر است (Speedtest).",
+      whenEn:
+        "Great whenever you want to share VPN to devices that can't install pnifox, or verify real tunnel speed.",
+      meters: [
+        { fa: "اشتراک روی آیفون/PS5", en: "iPhone / PS5 Share", val: 96 },
+        { fa: "بایپس سایت‌های ایرانی", en: "Iran Site Bypass", val: 98 },
+        { fa: "آپدیت قابل ادامه", en: "Resumable Updates", val: 99 },
+      ],
+      flowSteps: [
+        {
+          icon: "📡",
+          titleFa: "روشن کردن Allow LAN",
+          titleEn: "Enable Allow LAN",
+          subFa: "نمایش IP و پورت وای‌فای",
+          subEn: "Shows local IP & Port",
+          captionFa: "در تنظیمات pnifox گزینه Allow LAN را روشن کنید تا آدرس محلی (مثلاً 192.168.1.5 و پورت) نمایش داده شود.",
+          captionEn: "Turn on Allow LAN in settings to reveal your device's local Wi-Fi IP and proxy port.",
+        },
+        {
+          icon: "📱",
+          titleFa: "تنظیم پروکسی در آیفون یا PS5",
+          titleEn: "Enter Proxy on iPhone/PS5",
+          subFa: "در تنظیمات Wi-Fi دستگاه دوم",
+          subEn: "In second device Wi-Fi settings",
+          captionFa: "روی آیفون، تلویزیون یا پلی‌استیشن که به همان وای‌فای وصل است، همان IP و پورت را در بخش HTTP Proxy وارد کنید.",
+          captionEn: "Enter that IP and port in Wi-Fi Manual Proxy on your iPhone, PS5, or Smart TV.",
+        },
+        {
+          icon: "📊",
+          titleFa: "تست سرعت و IP تمیز",
+          titleEn: "Speedtest & Clean IP",
+          subFa: "سنجش واقعی داخل تونل",
+          subEn: "Real multi-stream test",
+          captionFa: "با اسپیدتست چنداستریمه داخلی، سرعت واقعی دانلود و آپلود داخل تونل را چک کنید.",
+          captionEn: "Verify true throughput inside the active VPN tunnel with the built-in multi-stream speedtest.",
+        },
+        {
+          icon: "🔄",
+          titleFa: "آپدیت هوشمند قابل ادامه",
+          titleEn: "Resumable HTTP 206 Updates",
+          subFa: "ادامه دانلود بعد از قطع نت",
+          subEn: "Never loses progress",
+          captionFa: "موقع آپدیت برنامه حتی اگر نت قطع شود یا اپ را ببندید، دانلود دقیقاً از همان درصد قبلی ادامه پیدا می‌کند!",
+          captionEn: "In-app updates use HTTP Range 206 so interrupted downloads resume right where they stopped.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "اشتراک شبکه محلی (Allow LAN)",
+          nameEn: "Allow LAN (Share to iPhone, PS5, Smart TV)",
+          tagFa: "مخصوص آیفون و کنسول",
+          tagEn: "iPhone & PS5",
+          descFa:
+            "گوشی اندرویدی یا لپ‌تاپ شما را تبدیل به پل فیلترشکن برای بقیه دستگاه‌های خانه می‌کند! بدون اینکه روی آیفون یا تلویزیون هوشمند برنامه‌ای نصب کنید، اینترنت آزاد می‌گیرند.",
+          descEn: "Turns your Android phone or PC into a local Wi-Fi proxy bridge for iPhones, PlayStations, and Smart TVs.",
+          whenFa: "بهترین راهکار رایگان برای کاربران آیفون و تلویزیون اندرویدی/اسمارت.",
+          whenEn: "Easiest way to share pnifox to an iPhone or console on the same Wi-Fi.",
+        },
+        {
+          nameFa: "عبور مستقیم سایت‌های ایرانی و بانکی (Iran Bypass)",
+          nameEn: "Iran Domestic & Banking Bypass",
+          tagFa: "پیش‌فرض روشن ✓",
+          tagEn: "ON by Default",
+          descFa:
+            "دامنه‌های .ir و سایت‌ها و اپلیکیشن‌های بانکی و داخلی را به‌طور هوشمند مستقیم باز می‌کند تا موقع خرید اینترنتی یا کارت‌به‌کارت مجبور به قطع VPN نشوید.",
+          descEn: "Automatically routes .ir domains and major domestic banking apps directly outside the VPN tunnel.",
+          whenFa: "به‌طور پیش‌فرض روشن است و خیال شما را از بابت سایت‌های بانکی راحت می‌کند.",
+          whenEn: "Enabled by default so banking and local apps never break.",
+        },
+        {
+          nameFa: "اسکنر IP تمیز کلودفلر و اسپیدتست چنداستریمه",
+          nameEn: "Cloudflare Clean IP Scanner & Speedtest",
+          tagFa: "بهینه‌سازی سرعت",
+          tagEn: "Speed Tools",
+          descFa:
+            "اسکنر IP سریع‌ترین آی‌پی‌های تمیز کلودفلر را روی اینترنت شما پیدا می‌کند و اسپیدتست چنداستریمه سرعت واقعی دانلود/آپلود را دقیقاً از داخل تونل فعال می‌سنجد.",
+          descEn: "Finds the lowest-latency Cloudflare IPs on your ISP and measures true multi-stream speed inside the tunnel.",
+          whenFa: "وقتی حس می‌کنید سرعت افت کرده و می‌خواهید بهترین IP را پیدا کنید.",
+          whenEn: "Run whenever you want to benchmark or optimize speed.",
+        },
+        {
+          nameFa: "آپدیت درون‌برنامه‌ای قابل ادامه (HTTP Range 206)",
+          nameEn: "Resumable In-App Updater (HTTP Range 206)",
+          tagFa: "تأیید SHA-256",
+          tagEn: "SHA-256 Verified",
+          descFa:
+            "دیگر با قطع شدن نت، دانلود آپدیت از صفر شروع نمی‌شود! علاوه بر این، فایل دانلودشده قبل از نصب با کد امنیتی SHA-256 بررسی می‌شود تا مطمئن شوید فایل کاملاً سالم و اصلی است.",
+          descEn: "Resumes partial downloads automatically after drops and verifies every update with SHA-256 checksums.",
+          whenFa: "هنگام انتشار هر نسخه جدید مستقیم داخل خود برنامه کار می‌کند.",
+          whenEn: "Works automatically whenever a new release ships.",
+        },
+      ],
+      prosFa: [
+        "راه‌حل ساده و رایگان برای وصل کردن آیفون، PS5 و تلویزیون هوشمند از طریق وای‌فای",
+        "عدم نیاز به قطع فیلترشکن برای سایت‌های بانکی و ایرانی",
+        "آپدیت امن با تأیید اصالت SHA-256 و قابلیت ادامه دانلود",
+      ],
+      consFa: [
+        "در حالت Allow LAN هر دو دستگاه باید به یک مودم/وای‌فای مشترک (یا هات‌اسپات) وصل باشند",
+      ],
+      stepsFa: [
+        "برای اشتراک روی آیفون/PS5: در تنظیمات pnifox گزینه Allow LAN را روشن و VPN را وصل کنید.",
+        "در دستگاه دوم، تنظیمات Wi-Fi را باز کرده، پروکسی را روی Manual بگذارید و IP و پورت نمایش‌داده‌شده در pnifox را وارد کنید.",
+        "برای تست سرعت: وارد بخش ابزارها > Speedtest شوید و دکمه شروع را بزنید.",
+        "برای بایپس سایت‌های ایرانی: مطمئن شوید گزینه Whitelist Iran Sites در تنظیمات روشن است.",
+      ],
+      tipFa:
+        "نکته طلایی: با روشن کردن Allow LAN روی لپ‌تاپ یا گوشی اندرویدی، کل اعضای خانواده روی وای‌فای خانه می‌توانند به اینترنت آزاد وصل شوند!",
+      tipEn:
+        "Pro Tip: Enable Allow LAN on a desktop or spare Android phone to share open access with iPhones and TVs at home.",
+    },
+
+    /* ==================== FOX PLANNER (5 MODULES) ==================== */
+    "fp-planner": {
+      app: "foxplanner",
+      pillFa: "برنامه‌ریزی و تقویم شمسی",
+      pillEn: "Planner & Jalali",
+      titleFa: "داشبورد برنامه‌ریزی، تقویم شمسی و خط زمان روزانه",
+      titleEn: "Smart Planner, Jalali Calendar & Daily Timeline",
+      tagFa: "فاکس پلنر v2.5.0",
+      tagEn: "Fox Planner v2.5.0",
+      bestForFa: "مناسب برای: دانش‌آموزان، کنکوری‌ها، دانشجویان و هر کسی که می‌خواهد روزش را دقیق و بدون سردرگمی بچیند.",
+      bestForEn: "Best for: Students and learners organizing daily tasks, routines, and study goals with a native Jalali calendar.",
+      descFa:
+        "فاکس پلنر با یک صفحه کاملاً تمیز (بدون تسک‌های نمونه آزاردهنده) شروع می‌شود. تقویم کامل شمسی با مناسبت‌های دانش‌آموزی دارد، ساعت‌به‌ساعت روزتان را در خط زمان (Daily Timeline) نشان می‌دهد و حتی می‌توانید لحن پیام‌ها و یادآورهایش را بین «رسمی» و «شوخ و تیکه‌دار» عوض کنید!",
+      descEn:
+        "Fox Planner starts completely clean (zero cluttered sample tasks) with a full Jalali calendar, student occasions, hourly Daily Timeline, and switchable Standard vs Witty/Roast Persian tone (426 custom phrases).",
+      whenFa:
+        "چطور بیشترین نتیجه را بگیریم؟ هر شب ۳ تا ۵ کار مهم فردا را با ساعت مشخص وارد خط زمان کنید و یادآور را روشن بگذارید.",
+      whenEn:
+        "Best habit: Schedule 3–5 top priorities into your Daily Timeline each evening with smart reminders turned on.",
+      meters: [
+        { fa: "تقویم شمسی کامل", en: "Jalali Calendar", val: 100 },
+        { fa: "نظم خط زمان", en: "Timeline Clarity", val: 96 },
+        { fa: "شخصی‌سازی لحن", en: "Tone Personalization", val: 95 },
+      ],
+      flowSteps: [
+        {
+          icon: "📅",
+          titleFa: "تقویم شمسی و مناسبت‌ها",
+          titleEn: "Jalali Calendar",
+          subFa: "تبدیل دقیق + روزهای مهم",
+          subEn: "Native Persian dates",
+          captionFa: "روز موردنظر را روی تقویم شمسی انتخاب کنید و مناسبت‌های تحصیلی و امتحان‌ها را ببینید.",
+          captionEn: "Pick any day on the Jalali calendar with built-in student occasions.",
+        },
+        {
+          icon: "⏰",
+          titleFa: "چیدمان خط زمان ساعتی",
+          titleEn: "Hourly Daily Timeline",
+          subFa: "دیدن کل روز در یک نگاه",
+          subEn: "Hour-by-hour blocks",
+          captionFa: "کارها، درس‌ها و روتین‌ها را با ساعت شروع و پایان بچینید تا هیچ دو کاری با هم تداخل نکند.",
+          captionEn: "Place tasks, study blocks, and routines on the visual timeline to spot overlaps.",
+        },
+        {
+          icon: "🔔",
+          titleFa: "یادآور هوشمند (رسمی یا شوخ)",
+          titleEn: "Smart Reminders",
+          subFa: "۴۲۶ جمله اختصاصی فارسی",
+          subEn: "Standard or Witty tone",
+          captionFa: "سر ساعت نوتیفیکیشن می‌گیرد؛ با لحن شوخ، روباه با تیکه‌های بامزه تنبلی‌تان را می‌پراند!",
+          captionEn: "Receive punctual alerts — switch to Witty mode for playful motivational nudges.",
+        },
+        {
+          icon: "✅",
+          titleFa: "تیک زدن و گرفتن XP",
+          titleEn: "Check Off & Earn XP",
+          subFa: "ثبت در آمار و رشد روباه",
+          subEn: "Feeds streak & Fox XP",
+          captionFa: "با تیک زدن هر کار، افکت جشن پخش می‌شود و امتیاز تجربه (XP) برای تکامل روباه می‌گیرید.",
+          captionEn: "Every completed task plays a celebration effect and earns XP toward Fox Evolution.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "لحن نوشته: استاندارد در برابر شوخ و تیکه‌دار",
+          nameEn: "Writing Tone: Standard vs Witty/Roast",
+          tagFa: "۴۲۶ عبارت اختصاصی",
+          tagEn: "426 Mappings",
+          descFa:
+            "در تنظیمات می‌توانید لحن کل برنامه و یادآورها را عوض کنید؛ در حالت شوخ، روباه مثل یک رفیق صمیمی و بامزه تشویقتان می‌کند یا به تنبلی‌تان تیکه می‌اندازد!",
+          descEn: "Switch the entire UI and reminder copy between polite Standard Persian and a fun Witty friend persona.",
+          whenFa: "اگر از یادآورهای خشک و تکراری خسته شده‌اید، حتماً لحن شوخ را تست کنید.",
+          whenEn: "Try Witty mode if standard reminders feel boring.",
+        },
+        {
+          nameFa: "خط زمان روزانه (DailyTimelineView) و روتین‌ها",
+          nameEn: "Daily Timeline & Recurring Routines",
+          tagFa: "نمای ساعتی",
+          tagEn: "Hourly View",
+          descFa:
+            "کارهای روزمره تکراری (مثل مطالعه زبان یا ورزش) را یک بار به عنوان «روتین» بسازید تا هر روز خودکار در برنامه شما ظاهر شوند.",
+          descEn: "Create recurring habits once so they appear automatically alongside your hourly timeline.",
+          whenFa: "برای ساخت عادت‌های روزانه بدون نوشتن تکراری هر شب.",
+          whenEn: "Ideal for daily habits like vocabulary review or workouts.",
+        },
+        {
+          nameFa: "جستجوی سریع (Command Palette) و ثبت حال روزانه",
+          nameEn: "Command Palette & Daily Mood Prompt",
+          tagFa: "دسترسی سریع",
+          tagEn: "Quick Jump",
+          descFa:
+            "با پالت فرمان سریع بین بخش‌ها بپرید و هر روز حال روحی‌تان را ثبت کنید تا ببینید کدام روزها و ساعت‌ها بیشترین بازدهی را دارید.",
+          descEn: "Jump anywhere via Command Palette and log your daily mood to correlate energy with productivity.",
+          whenFa: "هر صبح با باز کردن برنامه در ۲ ثانیه حال‌وهوای روز را ثبت کنید.",
+          whenEn: "Takes 2 seconds each morning.",
+        },
+      ],
+      prosFa: [
+        "شروع کاملاً تمیز و رایگان روی اندروید، iOS و نسخه وب بدون نیاز به ساخت اکانت",
+        "تقویم شمسی واقعی همراه با مناسبت‌ها و پشتیبانی دو زبانه (فارسی RTL / انگلیسی LTR)",
+        "تغییر لحن پیام‌ها و یادآورها به حالت شوخ و انگیزشی",
+      ],
+      consFa: [
+        "اطلاعات برای حریم خصوصی فقط روی دستگاه خودتان ذخیره می‌شود (برای انتقال بین گوشی‌ها از بکاپ JSON استفاده کنید)",
+      ],
+      stepsFa: [
+        "نسخه وب فاکس پلنر را باز کنید یا APK اندروید را از گیت‌هاب نصب کنید.",
+        "در تب اول (برنامه‌ریز)، دکمه + را بزنید و درس‌ها یا کارهای امروز را با ساعت ثبت کنید.",
+        "در تنظیمات، لحن مورد علاقه (رسمی یا شوخ) و تم دلخواه را انتخاب کنید.",
+        "یادآورها را روشن بگذارید تا سر وقت باخبر شوید.",
+      ],
+      tipFa:
+        "نکته طلایی: با یک کلیک در تنظیمات می‌توانید از کل برنامه، نوت‌ها و آمارتان فایل بکاپ JSON بگیرید و هر وقت خواستید روی دستگاه جدید برگردانید.",
+      tipEn:
+        "Pro Tip: Export a validated JSON backup anytime from Settings to safely transfer your planner to a new device.",
+    },
+
+    "fp-focus": {
+      app: "foxplanner",
+      pillFa: "پومودورو، موزیک و تنفس",
+      pillEn: "Pomodoro & Breathing",
+      titleFa: "تایمر پومودورو، حالت Zen، موزیک مطالعه و استودیوی تنفس",
+      titleEn: "Pomodoro Timer, Zen Mode, Study Radio & Breathing Studio",
+      tagFa: "تمرکز عمیق • آفلاین",
+      tagEn: "Deep Focus • Offline Audio",
+      bestForFa: "مناسب برای: درس خواندن بدون حواس‌پرتی، کاهش استرس قبل امتحان و ساختن فضای صوتی آرامش‌بخش.",
+      bestForEn: "Best for: Distraction-free study blocks, pre-exam stress relief, and cozy offline ambient soundscapes.",
+      descFa:
+        "در تب پومودورو می‌توانید تایمر کلاسیک ۲۵ دقیقه مطالعه + ۵ دقیقه استراحت (یا زمان دلخواه) بگذارید، با حالت Zen کل صفحه را خلوت کنید و همزمان صدای باران یا نویز قهوه‌ای را کاملاً آفلاین گوش دهید. اگر استرس داشتید، استودیوی تنفس با گل ۶ گلبرگی نورانی در ۲ دقیقه آرامش را برمی‌گرداند!",
+      descEn:
+        "Run customizable Pomodoro timers with distraction-free Zen Mode, offline ambient WAV sounds (Rain, Brown Noise, Wind), online Lo-Fi/Classical radio or local MP3s, plus a glowing 6-petal SVG Breathing Studio.",
+      whenFa:
+        "چه زمانی استفاده کنیم؟ قبل از شروع هر درس، گوشی را روی حالت Zen و صدای باران بگذارید؛ و در زمان استراحت ۵ دقیقه‌ای یک دور تنفس مربعی (Box Breathing) انجام دهید.",
+      whenEn:
+        "Use Pomodoro + Rain/Brown Noise during study sprints, and run a 2-minute Box Breathing session between blocks.",
+      meters: [
+        { fa: "افزایش تمرکز", en: "Focus Boost", val: 97 },
+        { fa: "کارکرد آفلاین صدا", en: "Offline Audio", val: 100 },
+        { fa: "کاهش استرس", en: "Stress Relief", val: 95 },
+      ],
+      flowSteps: [
+        {
+          icon: "🍅",
+          titleFa: "تنظیم تایمر پومودورو",
+          titleEn: "Start Pomodoro Block",
+          subFa: "۲۵ دقیقه تمرکز + ۵ دقیقه استراحت",
+          subEn: "25m Focus + 5m Break",
+          captionFa: "درس موردنظر را انتخاب می‌کنید تا دقیقه‌های مطالعه‌تان دقیقاً به اسم همان درس ثبت شود.",
+          captionEn: "Attach the timer to a specific subject so your study analytics stay accurate.",
+        },
+        {
+          icon: "🌧️",
+          titleFa: "صدای محیطی یا رادیو Lo-Fi",
+          titleEn: "Ambient Sound / Study Radio",
+          subFa: "باران و نویز قهوه‌ای آفلاین",
+          subEn: "Offline Rain/Wind + Online Lo-Fi",
+          captionFa: "صدای باران، باد یا نویز قهوه‌ای (آفلاین)، رادیو Lo-Fi آنلاین یا آهنگ MP3 خود گوشی را پخش کنید.",
+          captionEn: "Layer offline Rain/Brown Noise/Wind, stream Lo-Fi/Classical radio, or play local MP3s.",
+        },
+        {
+          icon: "🧘",
+          titleFa: "حالت Zen (بدون حواس‌پرتی)",
+          titleEn: "Zen Distraction-Free Mode",
+          subFa: "صفحه خلوت و آرامش‌بخش",
+          subEn: "Minimal calm screen",
+          captionFa: "دکمه‌های اضافه مخفی می‌شوند و فقط تایمر تمیز روی صفحه می‌ماند تا ذهنتان منحرف نشود.",
+          captionEn: "Hides visual clutter so your full attention stays on the task.",
+        },
+        {
+          icon: "🪷",
+          titleFa: "استودیوی تنفس عمیق",
+          titleEn: "6-Petal Breathing Studio",
+          subFa: "تنفس مربعی و ۴-۷-۸",
+          subEn: "Box, 4-7-8 & Equal audio",
+          captionFa: "در استراحت‌ها با گل نورانی ۶ گلبرگی و راهنمای صوتی آفلاین، استرس و خستگی را تخلیه کنید.",
+          captionEn: "Follow the animated glowing flower and offline harmonic audio cues to reset your mind.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "۳ صدای محیطی کاملاً آفلاین (بدون اینترنت)",
+          nameEn: "3 Offline Ambient Sounds",
+          tagFa: "باران / نویز قهوه‌ای / باد",
+          tagEn: "100% Offline",
+          descFa:
+            "صدای باران، نویز قهوه‌ای (فوق‌العاده برای پوشاندن سر و صدای اطراف و تمرکز ADHD) و صدای باد بدون نیاز به اینترنت روی موبایل و وب پخش می‌شوند.",
+          descEn: "Built-in Rain, Brown Noise (great for blocking room noise), and Wind WAVs work completely offline.",
+          whenFa: "در کتابخانه، خوابگاه یا محیط شلوغ برای ساخت حباب سکوت.",
+          whenEn: "Ideal in noisy rooms or libraries.",
+        },
+        {
+          nameFa: "رادیو مطالعه آنلاین و پخش MP3 شخصی",
+          nameEn: "Online Study Radio & Local MP3 Player",
+          tagFa: "Lo-Fi / Chill / Classical",
+          tagEn: "Music Player",
+          descFa:
+            "متصل به Radio Browser برای پخش ایستگاه‌های بی‌کلام Lo-Fi، Chill و کلاسیک؛ یا می‌توانید فایل‌های موسیقی داخل گوشی خودتان را انتخاب کنید.",
+          descEn: "Stream curated Lo-Fi, Chill, and Classical radio stations or load your own MP3 files.",
+          whenFa: "وقتی با موسیقی بی‌کلام راحت‌تر درس می‌خوانید یا کد می‌زنید.",
+          whenEn: "Great for long study or coding sessions.",
+        },
+        {
+          nameFa: "۳ الگوی تنفس در استودیوی آرامش",
+          nameEn: "Breathing Studio (Box, 4-7-8, Equal)",
+          tagFa: "گل ۶ گلبرگی نورانی",
+          tagEn: "Stress Reset",
+          descFa:
+            "• تنفس مربعی (Box): ۴ ثانیه دم، ۴ حبس، ۴ بازدم، ۴ حبس (عالی برای تمرکز).\n• تنفس ۴-۷-۸: فوق‌العاده برای کاهش فوری استرس امتحان و خواب بهتر.\n• تنفس برابر (Equal): آرام‌سازی ملایم بین دو پومودورو.",
+          descEn: "Box Breathing for sharp focus, 4-7-8 for rapid anxiety/sleep relief, and Equal Breathing for gentle breaks.",
+          whenFa: "قبل از آزمون، موقع استرس یا قبل از خواب.",
+          whenEn: "Use before exams, during breaks, or before sleep.",
+        },
+      ],
+      prosFa: [
+        "پخش صداهای محیطی و راهنمای تنفس به‌صورت کاملاً آفلاین بدون مصرف اینترنت",
+        "ثبت خودکار دقیقه‌های پومودورو در نمودار آمار و سهم هر درس",
+        "آکادمی راهنمای مطالعه و سلامت ذهن داخل تب Wellness",
+      ],
+      consFa: [
+        "برای استریم ایستگاه‌های رادیو آنلاین (Lo-Fi) نیاز به اتصال اینترنت است (صداهای محیطی و MP3 آفلاین هستند)",
+      ],
+      stepsFa: [
+        "وارد تب «پومودورو» شوید و درس و مدت زمان (مثلاً ۲۵ دقیقه) را انتخاب کنید.",
+        "روی آیکون موسیقی بزنید و صدای باران/نویز قهوه‌ای یا رادیو Lo-Fi را روشن کنید.",
+        "حالت Zen را فعال کنید و استارت بزنید.",
+        "در وقت استراحت، وارد تب Wellness > استودیوی تنفس شوید و یک چرخه ۲ دقیقه‌ای بروید.",
+      ],
+      tipFa:
+        "نکته طلایی: اگر در محیط پر سر و صدا درس می‌خوانید، صدای «نویز قهوه‌ای» (Brown Noise) با هندزفری خیلی بهتر از سکوت مطلق ذهن را آرام نگه می‌دارد.",
+      tipEn:
+        "Pro Tip: Brown Noise with headphones masks sudden background chatter far better than silence.",
+    },
+
+    "fp-ai": {
+      app: "foxplanner",
+      pillFa: "دستیار Pni AI",
+      pillEn: "Pni AI Assistant",
+      titleFa: "دستیار هوش مصنوعی Pni AI — برنامه‌ریز و مربی شخصی شما",
+      titleEn: "Pni AI — Built-In Study Coach & Smart Planner",
+      tagFa: "۱۰ پیام رایگان روزانه",
+      tagEn: "10 Free/Day or Unlimited",
+      bestForFa: "مناسب برای: چیدن برنامه درسی، خلاصه‌سازی درس‌ها، رفع اشکال درسی و گرفتن مشاوره مطالعه به زبان فارسی.",
+      bestForEn: "Best for: Building study schedules, summarizing topics, answering homework questions, and motivation.",
+      descFa:
+        "فاکس پلنر یک دستیار هوش مصنوعی داخلی به اسم Pni AI دارد که از مدل‌های Gemini، OpenRouter و OpenAI پشتیبانی می‌کند. هر کاربر روزانه ۱۰ پیام کاملاً رایگان (از طریق پروکسی کلودفلر) دارد و اگر کلید API شخصی خودتان را بدهید، کاملاً نامحدود می‌شود (کلید فقط روی گوشی خودتان می‌ماند).",
+      descEn:
+        "Pni AI connects to Gemini, OpenRouter, and OpenAI. Every user gets 10 free daily messages via Cloudflare proxy, or unlimited use with a personal API key stored strictly locally on your device.",
+      whenFa:
+        "چه زمانی از Pni AI استفاده کنیم؟ هر وقت نمی‌دانید چطور حجم زیاد یک کتاب را برای امتحان تقسیم کنید یا می‌خواهید یک مفهوم سخت را خیلی ساده بفهمید.",
+      whenEn:
+        "Ask Pni AI whenever you need to break down an exam syllabus into daily blocks or simplify a tough concept.",
+      meters: [
+        { fa: "پشتیبانی ۳ سرویس AI", en: "3 AI Providers", val: 96 },
+        { fa: "حفظ حریم کلید API", en: "Local-Only Key", val: 100 },
+        { fa: "سوییچ خودکار ۲۲ ثانیه‌ای", en: "22s Auto-Fallback", val: 94 },
+      ],
+      flowSteps: [
+        {
+          icon: "💬",
+          titleFa: "سوال یا درخواست شما",
+          titleEn: "Ask Pni AI",
+          subFa: "برنامه‌ریزی یا رفع اشکال",
+          subEn: "Study plan or Q&A",
+          captionFa: "مثلاً می‌نویسید: «تا جمعه ۴ فصل فیزیک دارم، برام برنامه روزانه بچین».",
+          captionEn: "Ask for a study schedule, concept breakdown, or flashcard quiz.",
+        },
+        {
+          icon: "🔀",
+          titleFa: "مسیر رایگان یا کلید شخصی",
+          titleEn: "Free Proxy or Personal Key",
+          subFa: "۱۰ پیام رایگان/روز یا نامحدود",
+          subEn: "10 free/day or unlimited",
+          captionFa: "بدون نیاز به ساخت اکانت، از سهمیه رایگان روزانه استفاده کنید یا کلید شخصی خودتان را بزنید.",
+          captionEn: "Use the built-in 10/day free proxy or plug in your own Gemini/OpenRouter/OpenAI key.",
+        },
+        {
+          icon: "🛡️",
+          titleFa: "سوییچ خودکار ۲۲ ثانیه‌ای",
+          titleEn: "22s Smart Fallback",
+          subFa: "بدون گیر کردن روی خطا",
+          subEn: "Automatic backup model",
+          captionFa: "اگر یک مدل شلوغ باشد یا تا ۲۲ ثانیه جواب ندهد، سیستم خودکار سراغ مدل پشتیبان می‌رود.",
+          captionEn: "If one model stalls past 22 seconds, Pni AI automatically falls back to a backup endpoint.",
+        },
+        {
+          icon: "✨",
+          titleFa: "پاسخ فارسی آماده اجرا",
+          titleEn: "Actionable Study Answer",
+          subFa: "ساده، دقیق و ساختاریافته",
+          subEn: "Clear & structured",
+          captionFa: "پاسخ منظم تحویل می‌گیرید و مستقیم در برنامه روزانه یا جزوه‌هایتان استفاده می‌کنید.",
+          captionEn: "Apply the answer straight into your tasks or study notes.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "حالت رایگان روزانه (۱۰ پیام از طریق پروکسی کلودفلر)",
+          nameEn: "Free Daily Tier (10 Messages/Day)",
+          tagFa: "بدون نیاز به کلید",
+          tagEn: "Zero Setup",
+          descFa:
+            "برای شروع اصلاً نیازی به خرید اشتراک یا گرفتن API Key ندارید؛ هر روز ۱۰ پیام رایگان مستقیم داخل برنامه آماده است.",
+          descEn: "Start chatting immediately with 10 free daily messages routed via Cloudflare proxy.",
+          whenFa: "برای استفاده روزمره، برنامه‌ریزی سریع و رفع اشکال.",
+          whenEn: "Great for quick daily questions and planning.",
+        },
+        {
+          nameFa: "حالت کلید شخصی (Gemini / OpenRouter / OpenAI)",
+          nameEn: "Personal API Key (Unlimited)",
+          tagFa: "ذخیره فقط روی گوشی",
+          tagEn: "Local-Only Security",
+          descFa:
+            "کلید شما فقط در حافظه محلی دستگاه ذخیره می‌شود و حتی موقع گرفتن فایل بکاپ JSON عمداً از فایل حذف می‌شود تا هیچ‌وقت لو نرود!",
+          descEn: "Your key stays strictly in local device storage and is intentionally excluded from JSON backups for safety.",
+          whenFa: "اگر خیلی زیاد با هوش مصنوعی کار می‌کنید و کلید رایگان Gemini یا OpenRouter دارید.",
+          whenEn: "Ideal for heavy daily AI users.",
+        },
+      ],
+      prosFa: [
+        "۱۰ پیام رایگان روزانه بدون نیاز به ثبت‌نام یا کلید API",
+        "پشتیبانی از ۳ سرویس‌دهنده بزرگ (Gemini، OpenRouter و OpenAI)",
+        "حذف خودکار کلید شخصی از فایل‌های بکاپ برای حفظ امنیت کامل",
+      ],
+      consFa: [
+        "برای استفاده از Pni AI نیاز به اتصال اینترنت است (بقیه بخش‌های فاکس پلنر کاملاً آفلاین کار می‌کنند)",
+      ],
+      stepsFa: [
+        "روی دکمه Pni AI در هدر یا منوی فاکس پلنر بزنید.",
+        "سوال درسی یا درخواست برنامه‌ریزی خود را به فارسی تایپ کنید.",
+        "اگر خواستید نامحدود شود، از تنظیمات Pni AI سرویس‌دهنده و کلید API شخصی را وارد کنید.",
+      ],
+      tipFa:
+        "نکته طلایی: هرچقدر دقیق‌تر بگویید چند ساعت در روز وقت دارید و کدام درس برایتان سخت‌تر است، Pni AI برنامه واقعی‌تر و قابل‌اجراتری می‌چیند.",
+      tipEn:
+        "Pro Tip: Mention your available daily hours and hardest subjects so Pni AI builds a realistic schedule.",
+    },
+
+    "fp-notes": {
+      app: "foxplanner",
+      pillFa: "جزوه و فلش‌کارت",
+      pillEn: "Notes & Flashcards",
+      titleFa: "جزوه چندرسانه‌ای و فلش‌کارت هوشمند (مرور فاصله‌دار)",
+      titleEn: "Multimedia Notes & Auto Spaced-Repetition Flashcards",
+      tagFa: "متن، عکس، ویدیو + فلش‌کارت",
+      tagEn: "Rich Notes + SRS Cards",
+      bestForFa: "مناسب برای: نوشتن خلاصه درس با عکس تخته/کتاب، هایلایت کردن نکته‌های مهم و مرور هوشمند قبل از امتحان.",
+      bestForEn: "Best for: Rich class notes with photos/videos, highlighting key points, and automated spaced-repetition review.",
+      descFa:
+        "در بخش یادداشت‌های فاکس پلنر فقط متن ساده نمی‌نویسید؛ می‌توانید از تخته کلاس عکس یا ویدیو پیوست کنید، نکته‌های مهم را هایلایت کنید و با یک کلیک از دل جزوه‌تان «فلش‌کارت» بسازید. سیستم مرور فاصله‌دار (Spaced Repetition) کارت‌های سخت‌تر را زودتر و کارت‌های بلد را دیرتر می‌آورد تا هیچ نکته‌ای از یادتان نرود!",
+      descEn:
+        "Create rich study notebooks with text, photos, videos, and color highlights, then auto-extract flashcards powered by a Spaced-Repetition algorithm that shows harder cards more often until you master them.",
+      whenFa:
+        "چه زمانی استفاده کنیم؟ سر کلاس یا موقع مطالعه کتاب، نکته‌های فرّار (فرمول، لغت زبان، تاریخ) را در نوت بنویسید و تبدیل به فلش‌کارت کنید تا در مسیر مدرسه/دانشگاه مرور کنید.",
+      whenEn:
+        "Turn formulas, vocabulary, and key facts into flashcards right from your notes for 5-minute reviews on the go.",
+      meters: [
+        { fa: "ماندگاری در حافظه", en: "Memory Retention", val: 98 },
+        { fa: "پیوست عکس و ویدیو", en: "Multimedia Support", val: 95 },
+        { fa: "سرعت مرور امتحان", en: "Exam Review Speed", val: 96 },
+      ],
+      flowSteps: [
+        {
+          icon: "📝",
+          titleFa: "نوشتن جزوه و پیوست مدیا",
+          titleEn: "Create Rich Note",
+          subFa: "متن + عکس + ویدیو + هایلایت",
+          subEn: "Text, Photo, Video, Highlights",
+          captionFa: "جزوه درس را بنویسید و عکس صفحه کتاب یا ویدیوی توضیح استاد را مستقیم داخل همان نوت بگذارید.",
+          captionEn: "Combine text, whiteboard photos, short video clips, and color highlights in one note.",
+        },
+        {
+          icon: "🃏",
+          titleFa: "ساخت خودکار فلش‌کارت",
+          titleEn: "Extract Flashcards",
+          subFa: "تبدیل نکات مهم به پرسش و پاسخ",
+          subEn: "Turn highlights into Q&A",
+          captionFa: "نکات مهم جزوه را به فلش‌کارت‌های دوطرفه (سوال و جواب) تبدیل کنید.",
+          captionEn: "Convert key points straight into interactive question-and-answer flashcards.",
+        },
+        {
+          icon: "🧠",
+          titleFa: "مرور فاصله‌دار هوشمند",
+          titleEn: "Spaced Repetition (SRS)",
+          subFa: "تکرار بیشتر کارت‌های سخت",
+          subEn: "Hard cards repeat sooner",
+          captionFa: "بعد از هر کارت می‌گویید «آسان»، «متوسط» یا «سخت» بود؛ برنامه خودش زمان مرور بعدی را تنظیم می‌کند.",
+          captionEn: "Rate each card's difficulty and the algorithm schedules the optimal next review date.",
+        },
+        {
+          icon: "🎓",
+          titleFa: "آماده برای امتحان!",
+          titleEn: "Exam-Ready Mastery",
+          subFa: "حافظه بلندمدت بدون فراموشی",
+          subEn: "Long-term retention",
+          captionFa: "بدون شب‌امتحانی شدن، همه فرمول‌ها و لغات در حافظه بلندمدت شما تثبیت شده‌اند.",
+          captionEn: "Walk into exams confident without last-minute cramming.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "جزوه چندرسانه‌ای (MediaBlockViewer)",
+          nameEn: "Multimedia Note Blocks",
+          tagFa: "عکس + ویدیو + هایلایت",
+          tagEn: "Rich Media",
+          descFa:
+            "پشتیبانی از دوربین و گالری گوشی برای چسباندن عکس جزوه و ویدیوی کوتاه در کنار متن‌های هایلایت‌شده.",
+          descEn: "Attach photos and video blocks directly inside structured notes with an integrated media viewer.",
+          whenFa: "عالی برای درس‌های شکل‌دار مثل زیست، هندسه و فیزیک.",
+          whenEn: "Awesome for visual subjects like biology, geometry, and physics.",
+        },
+        {
+          nameFa: "سیستم مرور فاصله‌دار (Spaced Repetition)",
+          nameEn: "Spaced-Repetition Flashcards",
+          tagFa: "الگوریتم حافظه",
+          tagEn: "SRS Engine",
+          descFa:
+            "به جای اینکه همه کارت‌ها را هر روز الکی مرور کنید، دقیقاً همان کارت‌هایی را می‌آورد که نزدیک به فراموش شدن هستند.",
+          descEn: "Focuses your limited time strictly on cards you are about to forget.",
+          whenFa: "هر روز ۵ تا ۱۰ دقیقه برای لغات زبان، فرمول‌ها و تاریخ‌ها.",
+          whenEn: "Spend 5–10 minutes daily for effortless memorization.",
+        },
+      ],
+      prosFa: [
+        "یکپارچه بودن جزوه، عکس/ویدیو و فلش‌کارت در یک برنامه (بی‌نیاز از Anki جداگانه)",
+        "ذخیره‌سازی محلی و سریع بدون نیاز به اینترنت",
+        "دسته‌بندی تمیز بر اساس هر درس",
+      ],
+      consFa: [
+        "پیوست کردن ویدیوهای خیلی حجیم فضای حافظه گوشی را بیشتر مصرف می‌کند (برای ویدیوهای کوتاه و عکس عالی است)",
+      ],
+      stepsFa: [
+        "وارد تب «جزوه‌ها / Notes» در فاکس پلنر شوید و یک یادداشت جدید برای درس بسازید.",
+        "متن، هایلایت و در صورت نیاز عکس کتاب یا تخته را اضافه کنید.",
+        "از بخش فلش‌کارت‌ها، نکات کلیدی را تبدیل به کارت مرور کنید.",
+        "هر روز بخش مرور فلش‌کارت را باز کنید و کارت‌های سررسید شده را بزنید.",
+      ],
+      tipFa:
+        "نکته طلایی: به جای نوشتن پاراگراف‌های طولانی در فلش‌کارت، هر کارت را فقط به یک فرمول یا یک نکته کوتاه اختصاص بدهید تا خیلی سریع‌تر حفظ شوید.",
+      tipEn:
+        "Pro Tip: Keep each flashcard focused on one single fact or formula for 2x faster recall.",
+    },
+
+    "fp-gamify": {
+      app: "foxplanner",
+      pillFa: "آمار، تکامل روباه و امنیت",
+      pillEn: "Stats, Fox XP & Security",
+      titleFa: "آمار ۲۸ روزه، تکامل ۸ سطحی روباه، تم‌ها و قفل PIN امن",
+      titleEn: "28-Day Streak, 8-Tier Fox Evolution, 8 Themes & PIN Lock",
+      tagFa: "گیمیفیکیشن + ۸ تم و ۸ فونت",
+      tagEn: "Gamification + 8 Themes",
+      bestForFa: "مناسب برای: حفظ انگیزه بلندمدت، شناختن بهترین ساعت مطالعه خودتان و شخصی‌سازی کامل ظاهر و امنیت برنامه.",
+      bestForEn: "Best for: Staying motivated with streaks and Fox Evolution, discovering your peak study hours, and securing your planner.",
+      descFa:
+        "فاکس پلنر درس خواندن را تبدیل به بازی می‌کند! با هر ساعت مطالعه و تسک، XP می‌گیرید و روباه شما در ۸ سطح از ۰ تا +۲۰۰۰ XP (روباه افسانه‌ای) تکامل پیدا می‌کند. همچنین تقویم استمرار ۲۸ روزه، تشخیص کرونوتایپ (شب‌خوان یا روزخوان بودن شما)، فریز استریک (با ۱۰۰ امتیاز)، ۸ تم Soft 3D، ۸ فونت فارسی و قفل PIN امن دارد.",
+      descEn:
+        "Turn consistency into a rewarding game: earn XP to evolve your Fox across 8 tiers (0 to 2000+ XP Mythic Fox Legend), track a 28-day streak calendar with Streak Freeze (100 pts), detect your Day/Night chronotype, and customize with 8 Soft 3D themes, 8 Persian fonts, and hashed PIN lock.",
+      whenFa:
+        "چه زمانی سر بزنیم؟ آخر هر هفته تب Progress را چک کنید تا ببینید کدام درس سهم کمتری داشته و در چه ساعت‌هایی بیشترین تمرکز را داشته‌اید.",
+      whenEn:
+        "Review the Progress tab every weekend to rebalance subjects and protect your streak.",
+      meters: [
+        { fa: "انگیزه و استمرار", en: "Motivation & Streaks", val: 99 },
+        { fa: "زیبایی (۸ تم / ۸ فونت)", en: "8 Themes & 8 Fonts", val: 98 },
+        { fa: "امنیت قفل PIN و بکاپ", en: "PIN & Backup Safety", val: 96 },
+      ],
+      flowSteps: [
+        {
+          icon: "🔥",
+          titleFa: "تقویم استمرار ۲۸ روزه",
+          titleEn: "28-Day Streak Calendar",
+          subFa: "همراه با Streak Freeze",
+          subEn: "With 100-pt Streak Freeze",
+          captionFa: "هر روز که مطالعه کنید شعله استمرار روشن می‌ماند؛ اگر یک روز نرسیدید با ۱۰۰ امتیاز فریز استریک نجاتش می‌دهید!",
+          captionEn: "Keep your daily study flame alive — or spend 100 points on a Streak Freeze for rest days.",
+        },
+        {
+          icon: "🦊",
+          titleFa: "تکامل ۸ سطحی روباه",
+          titleEn: "8-Tier Fox Evolution",
+          subFa: "از ۰ تا ۲۰۰۰+ XP افسانه‌ای",
+          subEn: "0 -> 2000+ Mythic Legend",
+          captionFa: "با جمع کردن XP، روباه کوچک شما مرحله‌به‌مرحله بزرگ‌تر می‌شود تا به سطح «روباه افسانه‌ای» برسد.",
+          captionEn: "Watch your Fox mascot level up across 8 visual tiers as you accumulate study XP.",
+        },
+        {
+          icon: "🌙",
+          titleFa: "تشخیص شب‌خوان / روزخوان",
+          titleEn: "Chronotype Analytics",
+          subFa: "سهم درس‌ها و نمودارها",
+          subEn: "Peak hours & subject share",
+          captionFa: "برنامه خودش تحلیل می‌کند شب‌ها بهتر درس می‌خوانید یا صبح‌ها و سهم هر درس را با نمودار نشان می‌دهد.",
+          captionEn: "Automatically identifies your peak focus window (Day vs Night) and subject balance.",
+        },
+        {
+          icon: "🎨",
+          titleFa: "۸ تم، ۸ فونت و قفل PIN",
+          titleEn: "Themes, Fonts & PIN Lock",
+          subFa: "تم Cosmic Calm + قفل امن",
+          subEn: "Soft 3D UI + Hashed PIN",
+          captionFa: "ظاهر برنامه را با ۸ تم و ۸ فونت فارسی شخصی‌سازی کنید و با قفل PIN از یادداشت‌ها محافظت کنید.",
+          captionEn: "Pick from 8 Soft 3D themes, 8 Persian fonts, and lock your planner with a constant-time hashed PIN.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "تکامل ۸ سطحی روباه + فریز استریک (۱۰۰ امتیاز)",
+          nameEn: "8-Tier Fox Evolution & Streak Freeze",
+          tagFa: "۰ تا ۲۰۰۰+ XP",
+          tagEn: "Gamification",
+          descFa:
+            "هر تسک و پومودورو XP می‌دهد تا به سطح ۸ (Mythic Fox Legend) برسید. اگر یک روز مریض یا گرفتار بودید، با ۱۰۰ امتیاز «Streak Freeze» می‌خرید تا زنجیره استمرارتان نشکند.",
+          descEn: "Reach Mythic Fox Legend at 2000+ XP and protect busy days using a 100-point Streak Freeze.",
+          whenFa: "برای حفظ انگیزه در ماه‌های طولانی کنکور یا ترم دانشگاه.",
+          whenEn: "Keeps daily habits fun over long semesters.",
+        },
+        {
+          nameFa: "۸ تم Soft 3D و ۸ فونت فارسی محبوب",
+          nameEn: "8 Soft 3D Themes & 8 Persian Fonts",
+          tagFa: "Cosmic Calm پیش‌فرض",
+          tagEn: "Personalization",
+          descFa:
+            "شامل تم پیش‌فرض Cosmic Calm و فونت‌های IBM Plex Sans Arabic، وزیرمتن (Vazirmatn)، روبیک، نوتو، بالو، لاله‌زار و فونت سیستم + ۷ صدای جشن.",
+          descEn: "Includes Cosmic Calm default theme, Vazirmatn/IBM Plex/Rubik/Lalezar fonts, and 7 celebration SFX.",
+          whenFa: "از هاب تنظیمات هر وقت خواستید حال‌وهوای برنامه را عوض کنید.",
+          whenEn: "Customize anytime inside Settings Hub.",
+        },
+        {
+          nameFa: "قفل PIN امن، بکاپ JSON و آپدیتر مستقیم اندروید",
+          nameEn: "Hashed PIN Lock, JSON Backup & APK Updater",
+          tagFa: "امن و خصوصی",
+          tagEn: "Privacy First",
+          descFa:
+            "رمز عبور با هش امن (Constant-Time) ذخیره می‌شود، بکاپ‌ها قبل از بازیابی اعتبارسنجی می‌شوند و در اندروید نسخه‌های جدید مستقیم از داخل برنامه آپدیت می‌شوند.",
+          descEn: "Constant-time hashed PIN lock, schema-validated JSON backups, and one-tap Android in-app updates.",
+          whenFa: "اگر گوشی را دست بقیه هم می‌دهید، قفل PIN را از تنظیمات روشن کنید.",
+          whenEn: "Enable PIN lock if others borrow your phone.",
+        },
+      ],
+      prosFa: [
+        "تحلیل هوشمند سهم درس‌ها و تشخیص خودکار ساعت طلایی تمرکز (روزخوان/شب‌خوان)",
+        "کاملاً رایگان و بدون تبلیغات مزاحم وسط درس خواندن",
+        "قابل اجرا هم روی وب (بدون نصب) و هم به‌صورت اپلیکیشن اندروید و iOS",
+      ],
+      consFa: [
+        "فراموش کردن کد PIN به خاطر ذخیره‌سازی کاملاً محلی قابل بازیابی از سرور نیست (پس رمز یادتان بماند!)",
+      ],
+      stepsFa: [
+        "وارد تب «پیشرفت / Progress» شوید تا تقویم ۲۸ روزه و سطح فعلی روباه را ببینید.",
+        "از آیکون تنظیمات (Settings Hub)، تم، فونت فارسی و صدای جشن دلخواه را انتخاب کنید.",
+        "در بخش امنیت، در صورت نیاز قفل PIN بگذارید و ماهی یک بار بکاپ JSON بگیرید.",
+      ],
+      tipFa:
+        "نکته طلایی: همیشه حداقل ۱۰۰ امتیاز ذخیره نگه دارید تا اگر یک روز غیرمنتظره نتوانستید درس بخوانید، با Streak Freeze زنجیره چند هفته‌ای‌تان از دست نرود!",
+      tipEn:
+        "Pro Tip: Keep 100 points banked as emergency insurance for a Streak Freeze.",
+    },
+
+    /* ==================== BEBINEEM (4 MODULES) ==================== */
+    "bb-sync": {
+      app: "bebineem",
+      pillFa: "تماشای فایل محلی و وای‌فای",
+      pillEn: "Local Sync & Wi-Fi",
+      titleFa: "تماشای هم‌زمان با فایل محلی (مصرف نت ≈ ۰) و سرور وای‌فای خانه",
+      titleEn: "Local File Watch Party (~0 Data) & Home Wi-Fi Server",
+      tagFa: "ببینیم v2.7.0 • بدون افت کیفیت",
+      tagEn: "Bebineem v2.7.0 • Full 4K Quality",
+      bestForFa: "مناسب برای: دیدن فیلم و سریال هم‌زمان با پارتنر یا دوستان وقتی هر دو فایل فیلم را دارید (بدون مصرف حجم و بدون افت کیفیت 4K).",
+      bestForEn: "Best for: Watching movies together at original 4K/MKV quality with near-zero internet usage.",
+      descFa:
+        "در حالت فایل محلی «ببینیم»، هیچ ویدیویی آپلود یا دانلود نمی‌شود! هر نفر فیلم را از حافظه گوشی یا لپ‌تاپ خودش انتخاب می‌کند و سرور ببینیم فقط فرمان Play، Pause و زمان دقیق را با الگوریتم NTP (تنظیم نرم سرعت پخش) همگام می‌کند. اگر هم در یک خانه هستید، سرور محلی وای‌فای فیلم را مستقیم روی وای‌فای پخش می‌کند!",
+      descEn:
+        "In Local File mode, zero video is uploaded! Everyone picks their own copy and Bebineem syncs playback via NTP soft rate adjustment, auto-pause on buffering, and a 3-2-1 countdown. On the same Wi-Fi, the built-in HTTP Range server streams directly with zero internet usage.",
+      whenFa:
+        "چه زمانی استفاده کنیم؟ بهترین و باکیفیت‌ترین روش برای دیدن فیلم‌های سنگین (1080p / 4K / MKV) روی اینترنت‌های ضعیف ایران، چون مصرف نت تقریباً صفر است!",
+      whenEn:
+        "Always use Local File mode when both viewers have the file — it works smoothly even on slow connections.",
+      meters: [
+        { fa: "صرفه‌جویی اینترنت", en: "Data Savings", val: 100 },
+        { fa: "دقت همگام‌سازی NTP", en: "NTP Sync Accuracy", val: 98 },
+        { fa: "کیفیت تصویر اصلی", en: "Original Quality", val: 100 },
+      ],
+      flowSteps: [
+        {
+          icon: "🎬",
+          titleFa: "ساخت اتاق و انتخاب فایل",
+          titleEn: "Create Room & Pick File",
+          subFa: "بدون ثبت‌نام • کد کوتاه اتاق",
+          subEn: "Zero sign-up • Instant code",
+          captionFa: "میزبان در ۳ ثانیه اتاق می‌سازد و کد اتاق را برای دوستانش می‌فرستد؛ هرکس فایل فیلم خودش را انتخاب می‌کند.",
+          captionEn: "Create a room in 3 seconds, share the code, and each person selects their local movie file.",
+        },
+        {
+          icon: "⏱️",
+          titleFa: "بررسی طول فیلم + شمارش ۳-۲-۱",
+          titleEn: "Duration Check & 3-2-1",
+          subFa: "تشخیص نسخه متفاوت فیلم",
+          subEn: "Detects mismatched cuts",
+          captionFa: "ببینیم چک می‌کند طول فیلم همه یکی باشد و با شمارش ۳-۲-۱ دقیقاً در یک لحظه پخش را شروع می‌کند!",
+          captionEn: "Bebineem alerts you if someone loaded a different cut, then launches with a 3-2-1 countdown.",
+        },
+        {
+          icon: "🔄",
+          titleFa: "همگام‌سازی نرم NTP",
+          titleEn: "Soft NTP Clock Sync",
+          subFa: "بدون پرش آزاردهنده تصویر",
+          subEn: "Smooth rate correction",
+          captionFa: "اگر کسی زیر ۱ ثانیه عقب بیفتد، به جای پرش ناگهانی، سرعت پخش را خیلی نامحسوس تنظیم می‌کند تا دوباره هم‌زمان شوید.",
+          captionEn: "Sub-second drift is fixed gently via subtle playback-rate nudges instead of jarring jumps.",
+        },
+        {
+          icon: "📶",
+          titleFa: "سرور وای‌فای خانه (در اپ)",
+          titleEn: "Home Wi-Fi HTTP Server",
+          subFa: "توکن یک‌بارمصرف امن",
+          subEn: "One-time random token",
+          captionFa: "اگر روی یک وای‌فای هستید، فقط یک نفر فایل را داشته باشد کافی است؛ اپ با لینک محلی و توکن امن برای بقیه پخش می‌کند!",
+          captionEn: "On shared Wi-Fi, only one device needs the file — the app streams it locally with a one-time security token.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "حالت فایل محلی (مصرف نت ≈ ۰)",
+          nameEn: "Local File Sync (~0 Internet Data)",
+          tagFa: "باکیفیت‌ترین حالت",
+          tagEn: "Zero Data",
+          descFa:
+            "هم روی نسخه وب و هم اپلیکیشن Flutter (اندروید و ویندوز) کار می‌کند. اگر اینترنت کسی لحظه‌ای کند شود، بافر هوشمند بقیه را خودکار متوقف می‌کند تا همه با هم ببینند.",
+          descEn: "Works on Web, Android, and Windows with auto-pause buffering so nobody misses a scene.",
+          whenFa: "برای دیدن فیلم‌های باکیفیت و طولانی با دوستان از راه دور.",
+          whenEn: "Best for long movies and TV episodes.",
+        },
+        {
+          nameFa: "سرور محلی وای‌فای (HTTP Range + توکن یک‌بارمصرف)",
+          nameEn: "Home Wi-Fi Local Stream Server",
+          tagFa: "فقط یک نفر فایل داشته باشد",
+          tagEn: "Home Wi-Fi",
+          descFa:
+            "در اپلیکیشن اندروید و ویندوز ببینیم، یک سرور سبک روی وای‌فای خانه می‌سازد تا بقیه دستگاه‌ها فیلم را با قابلیت جلو/عقب زدن (HTTP Range) مستقیم از شما تماشا کنند.",
+          descEn: "Built-in local HTTP Range server with a one-time random token lets devices on your Wi-Fi stream directly.",
+          whenFa: "وقتی با خانواده یا هم‌اتاقی روی یک وای‌فای هستید و فایل فقط روی یک دستگاه است.",
+          whenEn: "Perfect for roommates or family on the same Wi-Fi.",
+        },
+        {
+          nameFa: "پخش‌کننده قدرتمند media_kit (در اپ اندروید و ویندوز)",
+          nameEn: "Native media_kit Player (MKV / x265 / AC3)",
+          tagFa: "پشتیبانی همه فرمت‌ها",
+          tagEn: "All Codecs",
+          descFa:
+            "مرورگرها معمولاً فایل‌های MKV با کدک x265 یا صدای AC3/دوبله چندزبانه را پخش نمی‌کنند؛ اما اپلیکیشن ببینیم با موتور media_kit همه فرمت‌ها و ترک‌های صوتی را بی‌دردسر باز می‌کند.",
+          descEn: "Unlike browsers, the Flutter app plays MKV, HEVC/x265, AC3 audio, and multiple audio tracks natively.",
+          whenFa: "اگر فیلمتان MKV یا دوبله دوزبانه است، از اپلیکیشن اندروید/ویندوز ببینیم استفاده کنید.",
+          whenEn: "Use the Android/Windows app for MKV, x265, or dual-audio files.",
+        },
+      ],
+      prosFa: [
+        "مصرف اینترنت نزدیک به صفر با حفظ ۱۰۰٪ کیفیت اصلی فیلم",
+        "همگام‌سازی نرم NTP بدون لگ و پرش تصویر + بررسی تفاوت مدت‌زمان فیلم",
+        "سرور داخلی وای‌فای و پشتیبانی کامل از فرمت‌های MKV/x265 در نسخه اپلیکیشن",
+      ],
+      consFa: [
+        "در حالت فایل محلی از راه دور، هر دو نفر باید فایل فیلم را دانلود کرده باشند (اگر فقط یک نفر دارد، از «پخش زنده» استفاده کنید!)",
+      ],
+      stepsFa: [
+        "نسخه وب ببینیم را باز کنید یا اپ اندروید/ویندوز را اجرا کنید.",
+        "روی «ساخت اتاق» بزنید و لینک یا کد اتاق را برای دوستتان بفرستید.",
+        "هر دو نفر فایل فیلم را انتخاب کنید (یا در یک وای‌فای، سرور محلی وای‌فای را روشن کنید).",
+        "میزبان دکمه Play را می‌زند و بعد از شمارش ۳-۲-۱ با هم تماشا می‌کنید!",
+      ],
+      tipFa:
+        "نکته طلایی: اگر در مرورگر فیلم MKV صدا نداشت، یا از اپلیکیشن ویندوز/اندروید ببینیم استفاده کنید یا از حالت «پخش زنده پنجره» استفاده کنید.",
+      tipEn:
+        "Pro Tip: If a browser drops audio on MKV/AC3 files, open the movie in the Bebineem Android/Windows app powered by media_kit.",
+    },
+
+    "bb-live": {
+      app: "bebineem",
+      pillFa: "پخش زنده بدون VPN",
+      pillEn: "Live Broadcast (No VPN)",
+      titleFa: "پخش زنده پنجره فیلم روی پورت ۴۴۳ — بدون نیاز به فیلترشکن!",
+      titleEn: "Port-443 Live Window Broadcast — Works Without VPN",
+      tagFa: "فقط میزبان فیلم داشته باشد",
+      tagEn: "Only Host Needs Movie",
+      bestForFa: "مناسب برای: وقتی فقط یک نفر فیلم یا سایت پخش آنلاین را دارد و می‌خواهد مستقیم برای بقیه استریم کند — آن هم بدون نیاز به VPN در ایران!",
+      bestForEn: "Best for: Streaming a movie window or browser tab live to friends when only the host has it — over standard HTTPS Port 443.",
+      descFa:
+        "برنامه‌هایی مثل دیسکورد برای اشتراک صفحه از WebRTC و پورت‌های UDP استفاده می‌کنند که در ایران بدون فیلترشکن وصل نمی‌شوند. ببینیم این مشکل را هوشمندانه حل کرده: تصویر و صدا را با تکنولوژی MediaRecorder + MSE روی پورت معمولی وب (HTTPS/WSS پورت ۴۴۳) می‌فرستد تا بدون VPN و بدون اختلال کار کند!",
+      descEn:
+        "Unlike Discord/WebRTC (which breaks on restricted networks), Bebineem broadcasts your window via MediaRecorder + MSE WebM straight over standard Port-443 HTTPS/WSS so it works smoothly in Iran without a VPN.",
+      whenFa:
+        "چه زمانی استفاده کنیم؟ وقتی دوستتان حوصله دانلود فیلم را ندارد، یا می‌خواهید با هم یوتیوب، فوتبال آنلاین یا صفحه دسکتاپ را ببینید.",
+      whenEn:
+        "Use whenever guests don't have the file downloaded or you want to watch a live stream together.",
+      meters: [
+        { fa: "کارکرد بدون VPN در ایران", en: "Works Without VPN", val: 99 },
+        { fa: "راحتی برای مهمان", en: "Guest Ease (1 Click)", val: 100 },
+        { fa: "کیفیت پخش WebM", en: "WebM Stream Quality", val: 86 },
+      ],
+      flowSteps: [
+        {
+          icon: "🖥️",
+          titleFa: "میزبان پنجره را انتخاب می‌کند",
+          titleEn: "Host Picks Window/Tab",
+          subFa: "پخش‌کننده فیلم یا تب مرورگر",
+          subEn: "Player window or tab",
+          captionFa: "میزبان دکمه «پخش زنده» را می‌زند و پنجره فیلم (مثلاً VLC یا تب سایت) را با تیک صدا انتخاب می‌کند.",
+          captionEn: "The host clicks Live Broadcast and selects the video window or browser tab with audio.",
+        },
+        {
+          icon: "📦",
+          titleFa: "فشرده‌سازی زنده WebM",
+          titleEn: "MediaRecorder WebM",
+          subFa: "تبدیل لحظه‌ای تصویر و صدا",
+          subEn: "Real-time chunk encoding",
+          captionFa: "مرورگر تصویر و صدا را به تکه‌های سبک WebM تبدیل می‌کند تا روی اینترنت‌های خانگی ایران هم روان باشد.",
+          captionEn: "Video and audio are encoded into lightweight WebM chunks optimized for everyday broadband.",
+        },
+        {
+          icon: "🔒",
+          titleFa: "عبور از پورت ۴۴۳ (WSS)",
+          titleEn: "Port-443 HTTPS/WSS",
+          subFa: "بدون WebRTC و بدون VPN",
+          subEn: "No WebRTC • No VPN needed",
+          captionFa: "بسته‌ها دقیقاً مثل ترافیک یک سایت HTTPS معمولی روی پورت ۴۴۳ رد می‌شوند؛ پس اصلاً نیازی به فیلترشکن نیست!",
+          captionEn: "Chunks travel over standard encrypted Port-443 WebSockets, bypassing UDP/WebRTC blocks.",
+        },
+        {
+          icon: "🍿",
+          titleFa: "تماشای فوری مهمان‌ها",
+          titleEn: "Instant Guest Playback",
+          subFa: "بدون دانلود و بدون نصب",
+          subEn: "Zero downloads needed",
+          captionFa: "مهمان‌ها فقط لینک اتاق را باز می‌کنند و همان لحظه تصویر و صدای زنده را می‌بینند!",
+          captionEn: "Guests simply open the room link and watch immediately via MSE playback.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "پخش زنده روی پورت ۴۴۳ (MediaRecorder + MSE)",
+          nameEn: "Port-443 Live Broadcast (MediaRecorder + MSE)",
+          tagFa: "مخصوص اینترنت ایران",
+          tagEn: "VPN-Free",
+          descFa:
+            "چون اصلاً از WebRTC استفاده نمی‌کند، روی اینترنت همراه و خانگی ایران بدون نیاز به فیلترشکن یا سرور STUN/TURN وصل می‌شود.",
+          descEn: "Avoids WebRTC completely so it connects reliably over standard HTTPS Port 443.",
+          whenFa: "وقتی می‌خواهید بدون دردسر و بدون فیلترشکن صفحه فیلم را برای دوستان پخش کنید.",
+          whenEn: "Best when guests don't want to download files or use a VPN.",
+        },
+        {
+          nameFa: "حالت لینک مستقیم ویدیو (Direct URL)",
+          nameEn: "Direct Video Link Mode",
+          tagFa: "پخش از لینک سایت",
+          tagEn: "URL Sync",
+          descFa:
+            "اگر لینک مستقیم دانلود فایل MP4 فیلم را دارید، کافی است لینک را در اتاق بگذارید تا برای همه هم‌زمان از همان لینک پخش شود.",
+          descEn: "Paste a direct video URL so everyone streams and syncs from the same link.",
+          whenFa: "وقتی لینک مستقیم دانلود فیلم در سایت‌های ایرانی یا خارجی دارید.",
+          whenEn: "Handy when you have a direct MP4 link.",
+        },
+      ],
+      prosFa: [
+        "کارکرد کامل روی اینترنت ایران بدون نیاز به فیلترشکن (پورت ۴۴۳)",
+        "مهمان‌ها هیچ فایلی دانلود نمی‌کنند و با یک لینک وارد می‌شوند",
+        "قابل استفاده برای پخش فیلم، تب مرورگر و استریم‌های زنده",
+      ],
+      consFa: [
+        "نسبت به حالت فایل محلی حجم اینترنت مصرف می‌کند و به سرعت آپلود میزبان بستگی دارد",
+      ],
+      stepsFa: [
+        "وارد اتاق ببینیم شوید و گزینه «پخش زنده» را انتخاب کنید.",
+        "پنجره فیلم یا تب مرورگر را انتخاب کرده و حتماً تیک «Share Audio / اشتراک صدا» را بزنید.",
+        "کد اتاق را به دوستان بدهید تا مستقیم و بدون نیاز به VPN تماشا کنند.",
+      ],
+      tipFa:
+        "نکته طلایی: برای پخش زنده، انتخاب یک «تب کروم» (Tab) نسبت به اشتراک کل صفحه دسکتاپ هم صدای تمیزتری می‌فرستد هم سرعت بهتری دارد.",
+      tipEn:
+        "Pro Tip: Sharing a specific Chrome Tab captures cleaner audio and smoother frame rates than sharing the full desktop.",
+    },
+
+    "bb-social": {
+      app: "bebineem",
+      pillFa: "ویس‌چت، چت و زیرنویس",
+      pillEn: "Voice, Chat & Subtitles",
+      titleFa: "ویس‌چت پورت ۴۴۳، چت تمام‌صفحه، زیرنویس فارسی و حال‌وهوای سینما",
+      titleEn: "Port-443 Voice Chat, Fullscreen Chat, Persian Subtitles & Cinema Mode",
+      tagFa: "ویس بدون VPN + زیرنویس خودکار",
+      tagEn: "VPN-Free Voice + Auto SRT",
+      bestForFa: "مناسب برای: گپ زدن همزمان با فیلم، فرستادن ایموجی و نظرسنجی، و رفع خودکار مشکل زیرنویس فارسی به‌هم‌ریخته.",
+      bestForEn: "Best for: Talking while watching, fullscreen side chat, floating reactions, polls, and fixing garbled Persian SRT subtitles.",
+      descFa:
+        "لذت فیلم دیدن دسته‌جمعی به حرف زدن و خندیدن وسطش است! ببینیم ویس‌چت زنده Opus روی پورت ۴۴۳ (بدون فیلترشکن)، چت کشویی کنار تصویر در حالت تمام‌صفحه (دقیقاً مثل Kick و YouTube Live)، حالت سینمای تاریک (🌙)، ایموجی شناور، نظرسنجی و اصلاح‌گر خودکار زیرنویس فارسی به‌هم‌ریخته دارد.",
+      descEn:
+        "Talk freely via Port-443 Opus voice chat (no VPN), chat inside fullscreen with a Kick/YouTube-Live style slide-out drawer, dim the lights with Cinema Mode, send floating emojis and polls, and auto-fix broken Windows-1256 Persian SRT subtitles.",
+      whenFa:
+        "چه زمانی به کار می‌آید؟ همیشه وسط فیلم! مخصوصاً اگر زیرنویس فارسی‌تان حروف عجیب‌غریب نشان می‌دهد، فقط فایل SRT را بکشید داخل ببینیم تا خودش خودکار درستش کند.",
+      whenEn:
+        "Drop any garbled Persian .srt file straight into Bebineem — it converts Windows-1256 to UTF-8 automatically.",
+      meters: [
+        { fa: "شفافیت ویس Opus", en: "Opus Voice Clarity", val: 95 },
+        { fa: "اصلاح زیرنویس فارسی", en: "Persian SRT Fixer", val: 100 },
+        { fa: "تجربه تمام‌صفحه", en: "Fullscreen UX", val: 97 },
+      ],
+      flowSteps: [
+        {
+          icon: "🎙️",
+          titleFa: "ویس‌چت زنده پورت ۴۴۳",
+          titleEn: "Port-443 Opus Voice",
+          subFa: "با دکمه میوت سریع",
+          subEn: "One-tap mute, no VPN",
+          captionFa: "میکروفون را بزنید و بدون فیلترشکن با کیفیت شفاف Opus وسط فیلم با دوستانتان حرف بزنید.",
+          captionEn: "Unmute to talk live over Port 443 with crisp Opus audio — zero VPN needed.",
+        },
+        {
+          icon: "💬",
+          titleFa: "چت کشویی تمام‌صفحه",
+          titleEn: "Fullscreen Side Chat",
+          subFa: "سبک Kick / YouTube Live",
+          subEn: "Slide-out live drawer",
+          captionFa: "در حالت Fullscreen، چت کنار تصویر باز و بسته می‌شود و ایموجی‌ها شناور روی صفحه می‌پرند!",
+          captionEn: "Toggle side chat right inside fullscreen and send floating emoji reactions.",
+        },
+        {
+          icon: "📝",
+          titleFa: "اصلاح خودکار زیرنویس فارسی",
+          titleEn: "Auto Persian SRT Fixer",
+          subFa: "Windows-1256 → UTF-8 + ±0.5s",
+          subEn: "Encoding & ±0.5s sync",
+          captionFa: "زیرنویس‌های فارسی قدیمی به‌هم‌ریخته خودکار خوانا می‌شوند و با دکمه ±0.5 ثانیه دقیق تنظیم می‌شوند.",
+          captionEn: "Automatically repairs garbled Persian encodings and lets you nudge timing by ±0.5s.",
+        },
+        {
+          icon: "🌙",
+          titleFa: "حالت سینما، صف پخش و نظرسنجی",
+          titleEn: "Cinema Mode, Queue & Polls",
+          subFa: "انتخاب فیلم بعدی با رأی جمع",
+          subEn: "Vote on next movie",
+          captionFa: "با دکمه 🌙 صفحه تاریک می‌شود و می‌توانید با نظرسنجی تصمیم بگیرید فیلم بعدی چی باشد.",
+          captionEn: "Activate Cinema Mode, queue upcoming episodes, and run live room polls.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "ویس‌چت زنده Opus روی پورت ۴۴۳",
+          nameEn: "Port-443 Opus Voice Chat",
+          tagFa: "بدون فیلترشکن",
+          tagEn: "No VPN Needed",
+          descFa:
+            "صدا را با کدک سبک Opus روی همان اتصال امن پورت ۴۴۳ می‌فرستد تا بدون قطعی و با مصرف حجم بسیار کم با هم صحبت کنید.",
+          descEn: "Streams low-bandwidth Opus voice over Port 443 with quick mute controls.",
+          whenFa: "عالی وقتی نمی‌خواهید جداگانه تماس تلفنی یا دیسکورد باز کنید.",
+          whenEn: "Replaces separate phone calls or Discord during movie night.",
+        },
+        {
+          nameFa: "اصلاح‌گر خودکار زیرنویس فارسی و تنظیم تأخیر",
+          nameEn: "Automatic Persian SRT Fixer (±0.5s)",
+          tagFa: "حل مشکل خرچنگ‌قورباغه!",
+          tagEn: "Auto UTF-8",
+          descFa:
+            "خیلی از زیرنویس‌های فارسی با کدگذاری قدیمی Windows-1256 ذخیره شده‌اند و حروف نامفهوم نشان می‌دهند. ببینیم خودکار آن‌ها را به UTF-8 تبدیل می‌کند و دکمه جلو/عقب کردن زیرنویس (±0.5 ثانیه) دارد.",
+          descEn: "Detects and converts legacy Windows-1256 Persian SRT files to clean UTF-8 on the fly with ±0.5s offset buttons.",
+          whenFa: "برای هر فیلم خارجی با زیرنویس فارسی SRT.",
+          whenEn: "Works automatically on any Persian subtitle file.",
+        },
+        {
+          nameFa: "چت کشویی تمام‌صفحه، نظرسنجی و صف پخش",
+          nameEn: "Fullscreen Side Chat, Polls & Watch Queue",
+          tagFa: "سبک Kick / YouTube",
+          tagEn: "Interactive Room",
+          descFa:
+            "در حالت تمام‌صفحه چت را مثل لایو یوتیوب کنار تصویر داشته باشید، ایموجی شناور بفرستید، برای فیلم بعدی نظرسنجی بسازید و قسمت‌های سریال را در صف پخش (Queue) بچینید.",
+          descEn: "Slide-out fullscreen chat, floating emojis, live polls, Cinema Mode (🌙), and episode watch queue.",
+          whenFa: "برای شب‌های فیلم و سریال دسته‌جمعی با دوستان.",
+          whenEn: "Makes group movie nights interactive and fun.",
+        },
+      ],
+      prosFa: [
+        "ویس‌چت بدون نیاز به فیلترشکن داخل خود اتاق فیلم",
+        "اصلاح خودکار زیرنویس‌های فارسی به‌هم‌ریخته بدون نیاز به نرم‌افزار جانبی",
+        "تجربه چت و واکنش‌های زنده حتی در حالت تمام‌صفحه (Fullscreen)",
+      ],
+      consFa: [
+        "برای استفاده از میکروفون در مرورگر، بار اول باید اجازه دسترسی به میکروفون را تأیید کنید",
+      ],
+      stepsFa: [
+        "داخل اتاق روی آیکون زیرنویس بزنید و فایل SRT فارسی را انتخاب کنید (اگر عقب/جلو بود با ±0.5s تنظیم کنید).",
+        "برای صحبت کردن، دکمه میکروفون ویس‌چت را بزنید و هر وقت خواستید میوت کنید.",
+        "فیلم را تمام‌صفحه کنید و با آیکون چت، پنل کناری یا دکمه حالت سینما (🌙) را بزنید.",
+      ],
+      tipFa:
+        "نکته طلایی: اگر وسط ویس‌چت صدای فیلم از میکروفونتان اکو می‌شد، استفاده از هندزفری باعث می‌شود صدا ۱۰ برابر شفاف‌تر و سینمایی‌تر شود!",
+      tipEn:
+        "Pro Tip: Wearing headphones while using voice chat eliminates movie echo completely.",
+    },
+
+    "bb-privacy": {
+      app: "bebineem",
+      pillFa: "حریم خصوصی و مدیریت اتاق",
+      pillEn: "Privacy & Host Controls",
+      titleFa: "۱۰۰٪ خصوصی بدون دیتابیس، کنترل میزبان و آپدیتر سبک دیسکورد",
+      titleEn: "100% In-Memory Privacy, Host Controls & Animated Updater",
+      tagFa: "بدون ثبت‌نام • بدون ذخیره",
+      tagEn: "Zero Storage • No Sign-Up",
+      bestForFa: "مناسب برای: خیال راحت از بابت حریم خصوصی، کنترل ورود مهمان‌ها و آپدیت راحت اپلیکیشن.",
+      bestForEn: "Best for: Complete peace of mind — zero accounts, zero saved chats/movies, strict host controls, and resumable updates.",
+      descFa:
+        "سرور ببینیم اصلاً دیتابیس ندارد و ۱۰۰٪ در حافظه موقت (In-Memory) اجرا می‌شود! یعنی هیچ فیلم، پیام چت یا اطلاعات کاربری هیچ‌جا ذخیره نمی‌شود و اتاق‌های بی‌استفاده بعد از ۲ ساعت خودکار پاک می‌شوند. میزبان هم اختیار کامل دارد (تأیید ورود مهمان، کنترل اختصاصی پخش و اخراج).",
+      descEn:
+        "Bebineem runs 100% in-memory with zero database: no accounts, no stored movies or chat logs, a 2-minute mobile reconnect grace period, and automatic 2-hour idle room wipe — plus full host approval and anti-XSS/DoS protection.",
+      whenFa:
+        "چه زمانی مهم است؟ وقتی می‌خواهید یک اتاق کاملاً خصوصی با خانواده یا دوستان داشته باشید و مطمئن باشید هیچ غریبه‌ای وارد نمی‌شود و هیچ اثری باقی نمی‌ماند.",
+      whenEn:
+        "Turn on Host Approval when sharing a room so only invited guests can enter.",
+      meters: [
+        { fa: "حریم خصوصی (Zero-Log)", en: "Zero-Storage Privacy", val: 100 },
+        { fa: "کنترل میزبان", en: "Host Controls", val: 97 },
+        { fa: "پایداری موبایل", en: "2-Min Grace Period", val: 96 },
+      ],
+      flowSteps: [
+        {
+          icon: "🚪",
+          titleFa: "اتاق بدون ثبت‌نام",
+          titleEn: "No-Account Room",
+          subFa: "تأیید ورود توسط میزبان",
+          subEn: "Optional Host Approval",
+          captionFa: "هیچ ایمیل یا شماره تلفنی نمی‌خواهد؛ میزبان می‌تواند گزینه «تأیید ورود مهمان» را روشن کند تا کسی سرزده نیاید.",
+          captionEn: "Zero email or phone needed; enable Host Approval to vet everyone entering your room.",
+        },
+        {
+          icon: "👑",
+          titleFa: "کنترل‌های میزبان",
+          titleEn: "Host-Only & Kick",
+          subFa: "مدیریت Play/Pause و اعضا",
+          subEn: "Full room moderation",
+          captionFa: "میزبان می‌تواند حالت Host-Only را بزند تا فقط خودش فیلم را جلو/عقب بزند و در صورت نیاز کاربر مزاحم را اخراج کند.",
+          captionEn: "Toggle Host-Only controls so guests can't accidentally pause or seek the movie.",
+        },
+        {
+          icon: "📱",
+          titleFa: "فرصت ۲ دقیقه‌ای موبایل",
+          titleEn: "2-Min Mobile Grace",
+          subFa: "حفظ اتاق هنگام تماس یا سوییچ اپ",
+          subEn: "Survives app switches",
+          captionFa: "اگر روی گوشی لحظه‌ای بین برنامه‌ها جابه‌جا شدید یا نت قطع شد، تا ۲ دقیقه جای شما و میزبانی‌تان حفظ می‌شود.",
+          captionEn: "Switching apps or brief mobile drops keep your seat and host role alive for 2 full minutes.",
+        },
+        {
+          icon: "🧹",
+          titleFa: "پاک‌سازی کامل خودکار",
+          titleEn: "Auto In-Memory Wipe",
+          subFa: "بدون دیتابیس و بدون ردیابی",
+          subEn: "Zero residual logs",
+          captionFa: "پس از پایان فیلم و ۲ ساعت عدم فعالیت، کل اتاق و چت‌ها از حافظه موقت سرور کاملاً محو می‌شوند.",
+          captionEn: "Idle rooms vanish completely from server memory after 2 hours with zero logs left behind.",
+        },
+      ],
+      submodes: [
+        {
+          nameFa: "حافظه ۱۰۰٪ موقت (Zero-Storage) و امنیت XSS / DoS",
+          nameEn: "Zero-Storage In-Memory Server + XSS/DoS Shield",
+          tagFa: "حریم خصوصی کامل",
+          tagEn: "Zero Logs",
+          descFa:
+            "هیچ دیتابیسی وجود ندارد؛ هیچ فیلم، زیرنویس یا پیامی روی سرور ذخیره نمی‌شود و لایه‌های محافظتی در برابر حملات XSS و DoS روی سرور فعال هستند.",
+          descEn: "Zero database storage combined with strict input sanitization (XSS) and rate-limiting (DoS) guards.",
+          whenFa: "به‌طور خودکار روی همه اتاق‌ها فعال است.",
+          whenEn: "Always active on every room.",
+        },
+        {
+          nameFa: "تأیید ورود مهمان، حالت Host-Only و اخراج",
+          nameEn: "Host Approval, Host-Only & Kick",
+          tagFa: "مدیریت اتاق",
+          tagEn: "Moderation",
+          descFa:
+            "میزبان تعیین می‌کند آیا مهمان‌ها اجازه استپ/جلو زدن فیلم را داشته باشند یا خیر، و ورود هر فرد جدید می‌تواند نیازمند تأیید میزبان باشد.",
+          descEn: "Keep movie night smooth by approving guests and locking playback controls to the host.",
+          whenFa: "وقتی جمع شلوغ است (مثلاً ۴-۵ نفر به بالا).",
+          whenEn: "Handy for larger watch parties.",
+        },
+        {
+          nameFa: "آپدیتر درون‌برنامه‌ای سبک دیسکورد با انیمیشن روباه",
+          nameEn: "Discord-Style Animated Fox Resumable Updater",
+          tagFa: "اپ اندروید و ویندوز",
+          tagEn: "Resumable Update",
+          descFa:
+            "نسخه‌های جدید اپلیکیشن اندروید و ویندوز با انیمیشن بامزه روباه و قابلیت ادامه دانلود (در صورت قطع اینترنت) مستقیم از داخل خود برنامه نصب می‌شوند.",
+          descEn: "In-app updater with playful Fox animation and resumable downloads on Android and Windows.",
+          whenFa: "هر وقت نسخه جدید ببینیم منتشر شود، خودکار خبرتان می‌کند.",
+          whenEn: "Runs automatically when a new version drops.",
+        },
+      ],
+      prosFa: [
+        "بدون نیاز به ثبت‌نام، ایمیل، شماره موبایل یا ساخت اکانت",
+        "هیچ فیلم یا پیام چتی هیچ‌جا ذخیره نمی‌شود (۱۰۰٪ In-Memory)",
+        "فرصت ۲ دقیقه‌ای اتصال مجدد موبایل برای جلوگیری از بیرون افتادن ناگهانی",
+      ],
+      consFa: [
+        "به خاطر نبود دیتابیس، پس از بسته شدن اتاق تاریخچه چت‌های قبلی نگه داشته نمی‌شود",
+      ],
+      stepsFa: [
+        "هنگام ساخت اتاق، اگر اتاق خصوصی است گزینه «تأیید ورود میزبان» را فعال کنید.",
+        "در صورت شلوغ بودن اتاق، گزینه Host-Only را بزنید تا فقط میزبان فیلم را کنترل کند.",
+        "بعد از اتمام فیلم کافی است پنجره را ببندید تا همه چیز خودکار پاک شود.",
+      ],
+      tipFa:
+        "نکته طلایی: کد اتاق را فقط برای کسانی بفرستید که می‌خواهید همراهتان باشند؛ اگر اشتباهی برای کسی رفت، با گزینه تأیید میزبان اصلاً نمی‌تواند وارد شود.",
+      tipEn:
+        "Pro Tip: Keep Host Approval enabled so nobody can enter even if a room code gets forwarded.",
+    },
+  };
+
+  let currentApp = "pnifox";
+  let currentId = "aether";
+  let activeFlowIdx = 0;
+  let simPlaying = true;
+  let simTimer = null;
+
+  function isEn() {
+    return document.documentElement.lang === "en";
   }
 
-  function renderPills() {
+  function renderAppSwitcher() {
+    document.querySelectorAll("#app-switcher .app-switch-btn").forEach((btn) => {
+      const app = btn.getAttribute("data-app");
+      btn.classList.toggle("active", app === currentApp);
+      btn.setAttribute("aria-selected", app === currentApp ? "true" : "false");
+    });
+  }
+
+  function renderModuleNav() {
     const nav = document.getElementById("module-nav");
     if (!nav) return;
-    const isEn = document.documentElement.lang === "en";
-    const mods = APPS[activeApp].modules;
-    nav.innerHTML = mods.map((m) => `
-      <button class="module-pill ${m.id === activeModId ? "active" : ""}" type="button" data-mod="${m.id}">
-        <span class="mod-dot"></span>
-        <span>${isEn ? m.pillEn : m.pillFa}</span>
-      </button>
-    `).join("");
+    const ids = APPS[currentApp].ids;
+    const en = isEn();
+    nav.innerHTML = ids
+      .map((id) => {
+        const m = MODULES[id];
+        const label = en ? m.pillEn : m.pillFa;
+        return `<button class="module-pill${id === currentId ? " active" : ""}" type="button" data-mod="${id}" role="tab" aria-selected="${id === currentId}"><span class="mod-dot"></span><span>${label}</span></button>`;
+      })
+      .join("");
 
     nav.querySelectorAll(".module-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
-        renderModule(activeApp, btn.getAttribute("data-mod"));
-        if (history.replaceState) history.replaceState(null, "", `#${activeApp}/${activeModId}`);
+        const id = btn.getAttribute("data-mod");
+        selectModule(id, true);
       });
     });
+
+    const activePill = nav.querySelector(".module-pill.active");
+    if (activePill && window.innerWidth <= 760) {
+      activePill.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
   }
 
-  function renderModule(appKey, modId) {
-    if (!APPS[appKey]) appKey = "pnifox";
-    activeApp = appKey;
-    const mods = APPS[activeApp].modules;
-    const found = mods.find((x) => x.id === modId) || mods[0];
-    activeModId = found.id;
-    const isEn = document.documentElement.lang === "en";
-
-    document.querySelectorAll("#app-switcher .app-switch-btn").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-app") === activeApp);
+  function updateFlowHighlight() {
+    const mod = MODULES[currentId];
+    if (!mod) return;
+    const en = isEn();
+    const nodes = document.querySelectorAll("#flow-track .flow-node");
+    nodes.forEach((node, idx) => {
+      node.classList.toggle("lit", idx === activeFlowIdx);
     });
+    const cap = document.getElementById("flow-live-caption");
+    const step = mod.flowSteps[activeFlowIdx];
+    if (cap && step) {
+      const prefix = en ? `Step ${activeFlowIdx + 1}:` : `مرحله ${activeFlowIdx + 1}:`;
+      cap.innerHTML = `<strong>${prefix}</strong> <span>${en ? step.captionEn : step.captionFa}</span>`;
+    }
+  }
 
-    renderPills();
+  function restartSimTimer() {
+    clearInterval(simTimer);
+    if (!simPlaying) return;
+    simTimer = setInterval(() => {
+      const mod = MODULES[currentId];
+      if (!mod) return;
+      activeFlowIdx = (activeFlowIdx + 1) % mod.flowSteps.length;
+      updateFlowHighlight();
+    }, 2600);
+  }
+
+  function updateSimButton() {
+    const btn = document.getElementById("flow-sim-toggle");
+    if (!btn) return;
+    const en = isEn();
+    if (simPlaying) {
+      btn.textContent = en ? "Pause Animation" : "توقف انیمیشن";
+    } else {
+      btn.textContent = en ? "Play Animation" : "پخش انیمیشن";
+    }
+  }
+
+  function renderStage() {
+    const mod = MODULES[currentId];
+    if (!mod) return;
+    const en = isEn();
 
     const titleEl = document.getElementById("mg-title");
     const tagEl = document.getElementById("mg-tag");
-    const svgWrap = document.getElementById("mg-svg-wrap");
     const bestEl = document.getElementById("mg-bestfor-badge");
     const descEl = document.getElementById("mg-desc");
     const whenEl = document.getElementById("mg-when");
     const metersEl = document.getElementById("mg-meters");
+    const flowTrack = document.getElementById("flow-track");
+    const subWrap = document.getElementById("mg-submodes-wrap");
     const subGrid = document.getElementById("mg-submodes-grid");
     const subCount = document.getElementById("mg-submodes-count");
     const prosEl = document.getElementById("mg-pros");
@@ -2159,92 +2182,184 @@
     const stepsEl = document.getElementById("mg-steps");
     const tipEl = document.getElementById("mg-tip");
 
-    if (titleEl) titleEl.textContent = isEn ? found.titleEn : found.titleFa;
-    if (tagEl) tagEl.textContent = found.tag;
-    if (svgWrap) svgWrap.innerHTML = buildMotionSvg(found, isEn);
-    if (bestEl) bestEl.textContent = isEn ? found.bestForEn : found.bestForFa;
-    if (descEl) descEl.textContent = isEn ? found.descEn : found.descFa;
-    if (whenEl) whenEl.textContent = isEn ? found.whenEn : found.whenFa;
+    if (titleEl) titleEl.textContent = en ? mod.titleEn : mod.titleFa;
+    if (tagEl) tagEl.textContent = en ? mod.tagEn : mod.tagFa;
+    if (bestEl) bestEl.textContent = en ? mod.bestForEn : mod.bestForFa;
+    if (descEl) descEl.textContent = en ? mod.descEn : mod.descFa;
+    if (whenEl) whenEl.textContent = en ? mod.whenEn : mod.whenFa;
+
+    if (flowTrack) {
+      flowTrack.innerHTML = mod.flowSteps
+        .map(
+          (st, idx) => `
+          <div class="flow-node${idx === activeFlowIdx ? " lit" : ""}" data-flow-idx="${idx}" tabindex="0" role="button">
+            <span class="flow-step-num">0${idx + 1}</span>
+            <div class="flow-icon-ring" aria-hidden="true">${st.icon}</div>
+            <div class="flow-node-text">
+              <div class="flow-node-title">${en ? st.titleEn : st.titleFa}</div>
+              <div class="flow-node-sub">${en ? st.subEn : st.subFa}</div>
+            </div>
+          </div>`
+        )
+        .join("");
+
+      flowTrack.querySelectorAll(".flow-node").forEach((node) => {
+        const activate = () => {
+          activeFlowIdx = Number(node.getAttribute("data-flow-idx")) || 0;
+          updateFlowHighlight();
+          restartSimTimer();
+        };
+        node.addEventListener("click", activate);
+        node.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            activate();
+          }
+        });
+      });
+    }
+
+    updateFlowHighlight();
+    updateSimButton();
 
     if (metersEl) {
-      metersEl.innerHTML = found.meters.map((mt) => `
-        <div class="meter-row">
-          <div class="meter-head">
-            <span>${isEn ? mt.en : mt.fa}</span>
-            <span>${mt.val}%</span>
-          </div>
-          <div class="meter-track"><div class="meter-fill" style="width:${mt.val}%"></div></div>
-        </div>
-      `).join("");
-    }
-
-    if (subGrid && Array.isArray(found.submodes)) {
-      if (subCount) {
-        subCount.textContent = isEn
-          ? `${found.submodes.length} Modes / Settings`
-          : `${found.submodes.length} حالت و تنظیم داخلی`;
-      }
-      subGrid.innerHTML = found.submodes.map((sm) => `
-        <div class="submode-card">
-          <div class="submode-top">
-            <span class="submode-name">${isEn ? sm.nameEn : sm.nameFa}</span>
-            <span class="submode-tag">${sm.tag}</span>
-          </div>
-          <p class="submode-desc">${isEn ? sm.descEn : sm.descFa}</p>
-          <div class="submode-when">▸ ${isEn ? sm.whenEn : sm.whenFa}</div>
-        </div>
-      `).join("");
-    }
-
-    if (prosEl) prosEl.innerHTML = (isEn ? found.prosEn : found.prosFa).map((x) => `<li>${x}</li>`).join("");
-    if (consEl) consEl.innerHTML = (isEn ? found.consEn : found.consFa).map((x) => `<li>${x}</li>`).join("");
-    if (stepsEl) {
-      stepsEl.innerHTML = (isEn ? found.stepsEn : found.stepsFa)
-        .map((x, idx) => `<li><span class="step-num">${idx + 1}</span><span>${x}</span></li>`)
+      metersEl.innerHTML = mod.meters
+        .map(
+          (mt) => `
+          <div class="meter-row">
+            <div class="meter-head">
+              <span>${en ? mt.en : mt.fa}</span>
+              <span style="direction:ltr;">${mt.val}%</span>
+            </div>
+            <div class="meter-track"><div class="meter-fill" style="width:${mt.val}%"></div></div>
+          </div>`
+        )
         .join("");
     }
-    if (tipEl) tipEl.textContent = isEn ? found.tipEn : found.tipFa;
-  }
 
-  function parseHash() {
-    const raw = (window.location.hash || "").replace("#", "").toLowerCase();
-    if (!raw) return ["pnifox", "aether"];
-    if (raw === "fox-planner" || raw === "foxplanner") return ["foxplanner", "planner"];
-    if (raw === "bebineem") return ["bebineem", "sync"];
-    if (raw.includes("/")) {
-      const [a, m] = raw.split("/");
-      const mapped = a === "fox-planner" ? "foxplanner" : a;
-      if (APPS[mapped]) return [mapped, m];
+    if (subWrap && subGrid) {
+      const list = mod.submodes || [];
+      subWrap.style.display = list.length ? "" : "none";
+      if (subCount) {
+        subCount.textContent = en ? `${list.length} items` : `${list.length} بخش`;
+      }
+      subGrid.innerHTML = list
+        .map(
+          (sm) => `
+          <div class="submode-card">
+            <div class="submode-top">
+              <span class="submode-name">${en ? sm.nameEn : sm.nameFa}</span>
+              <span class="submode-tag">${en ? sm.tagEn : sm.tagFa}</span>
+            </div>
+            <p class="submode-desc">${(en ? sm.descEn : sm.descFa).replace(/\n/g, "<br />")}</p>
+            <div class="submode-when">✦ ${en ? sm.whenEn : sm.whenFa}</div>
+          </div>`
+        )
+        .join("");
     }
-    // Check if hash matches a pnifox module id directly (e.g. #gaming, #firefox)
-    if (APPS.pnifox.modules.some((x) => x.id === raw)) return ["pnifox", raw];
-    return ["pnifox", "aether"];
+
+    if (prosEl) {
+      prosEl.innerHTML = (en ? mod.prosEn : mod.prosFa).map((p) => `<li>${p}</li>`).join("");
+    }
+    if (consEl) {
+      consEl.innerHTML = (en ? mod.consEn : mod.consFa).map((c) => `<li>${c}</li>`).join("");
+    }
+    if (stepsEl) {
+      stepsEl.innerHTML = (en ? mod.stepsEn : mod.stepsFa)
+        .map((st, idx) => `<li><span class="step-num">${idx + 1}</span><span>${st}</span></li>`)
+        .join("");
+    }
+    if (tipEl) {
+      tipEl.textContent = en ? mod.tipEn : mod.tipFa;
+    }
   }
 
-  function initGuide() {
-    const switcher = document.getElementById("app-switcher");
-    if (!switcher) return;
+  function selectApp(appKey, updateHash) {
+    if (!APPS[appKey]) return;
+    currentApp = appKey;
+    currentId = APPS[appKey].defaultId;
+    activeFlowIdx = 0;
+    renderAppSwitcher();
+    renderModuleNav();
+    renderStage();
+    restartSimTimer();
+    if (updateHash) {
+      try {
+        history.replaceState(null, "", `#${appKey === "pnifox" ? currentId : appKey}`);
+      } catch (_) {}
+    }
+  }
 
-    switcher.querySelectorAll(".app-switch-btn").forEach((btn) => {
+  function selectModule(id, updateHash) {
+    if (!MODULES[id]) return;
+    currentId = id;
+    currentApp = MODULES[id].app;
+    activeFlowIdx = 0;
+    renderAppSwitcher();
+    renderModuleNav();
+    renderStage();
+    restartSimTimer();
+    if (updateHash) {
+      try {
+        history.replaceState(null, "", `#${id}`);
+      } catch (_) {}
+    }
+  }
+
+  function applyHashRoute() {
+    const raw = (window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
+    if (!raw) return;
+    if (APPS[raw]) {
+      selectApp(raw, false);
+    } else if (MODULES[raw]) {
+      selectModule(raw, false);
+    }
+  }
+
+  function init() {
+    if (!document.getElementById("module-nav")) return;
+
+    document.querySelectorAll("#app-switcher .app-switch-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const appKey = btn.getAttribute("data-app");
-        renderModule(appKey, APPS[appKey].modules[0].id);
-        if (history.replaceState) history.replaceState(null, "", `#${appKey}`);
+        selectApp(btn.getAttribute("data-app"), true);
       });
     });
 
-    const [initApp, initMod] = parseHash();
-    renderModule(initApp, initMod);
-
-    const langToggle = document.getElementById("lang-toggle");
-    if (langToggle) {
-      langToggle.addEventListener("click", () => setTimeout(() => renderModule(activeApp, activeModId), 25));
+    const simBtn = document.getElementById("flow-sim-toggle");
+    if (simBtn) {
+      simBtn.addEventListener("click", () => {
+        simPlaying = !simPlaying;
+        updateSimButton();
+        if (simPlaying) {
+          restartSimTimer();
+        } else {
+          clearInterval(simTimer);
+        }
+      });
     }
+
+    const langBtn = document.getElementById("lang-toggle");
+    if (langBtn) {
+      langBtn.addEventListener("click", () => {
+        setTimeout(() => {
+          renderModuleNav();
+          renderStage();
+        }, 0);
+      });
+    }
+
+    window.addEventListener("hashchange", applyHashRoute);
+
+    applyHashRoute();
+    renderAppSwitcher();
+    renderModuleNav();
+    renderStage();
+    restartSimTimer();
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initGuide);
+    document.addEventListener("DOMContentLoaded", init);
   } else {
-    initGuide();
+    init();
   }
 })();

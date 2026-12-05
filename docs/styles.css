@@ -1572,3 +1572,146 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* =====================================================================
+   v4 Deep Academy: 3-App Switcher & Interactive Sub-Modes/Settings Grid
+   ===================================================================== */
+.app-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.app-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border-radius: 16px;
+  background: rgba(13, 19, 35, 0.85);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.96rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.app-switch-btn:hover {
+  color: #fff;
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.app-switch-btn[data-app="pnifox"].active {
+  background: linear-gradient(135deg, rgba(255, 106, 26, 0.28), rgba(245, 158, 11, 0.16));
+  border-color: #ff6a1a;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(255, 106, 26, 0.25);
+}
+
+.app-switch-btn[data-app="foxplanner"].active {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(71, 123, 255, 0.18));
+  border-color: #8b5cf6;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(139, 92, 246, 0.28);
+}
+
+.app-switch-btn[data-app="bebineem"].active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(56, 189, 248, 0.16));
+  border-color: #10b981;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(16, 185, 129, 0.26);
+}
+
+.app-badge-mini {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  direction: ltr;
+}
+
+/* Sub-Modes & Settings Deep-Dive Explorer */
+.submodes-box {
+  padding: 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-bottom: 22px;
+}
+
+.submodes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.submodes-head h4 {
+  font-size: 1.02rem;
+  color: #f8fafc;
+}
+
+.submodes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.submode-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(5, 8, 17, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.submode-card:hover {
+  border-color: rgba(255, 106, 26, 0.45);
+  transform: translateY(-2px);
+}
+
+.submode-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.submode-name {
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: #f8fafc;
+}
+
+.submode-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 106, 26, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(255, 106, 26, 0.3);
+  direction: ltr;
+  white-space: nowrap;
+}
+
+.submode-desc {
+  font-size: 0.84rem;
+  color: #cbd5e1;
+  line-height: 1.65;
+}
+
+.submode-when {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--emerald);
+  font-weight: 600;
+}

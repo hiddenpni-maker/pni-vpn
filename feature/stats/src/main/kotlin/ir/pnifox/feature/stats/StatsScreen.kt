@@ -67,6 +67,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +83,7 @@ import ir.pnifox.core.model.CountryFlagHelper
 import ir.pnifox.core.model.TrafficChartPoint
 import ir.pnifox.core.model.TrafficTimeframe
 import ir.pnifox.core.ui.LocalAppLanguage
+import ir.pnifox.core.ui.LocalTouchExplorationEnabled
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxSectionLabel
 import ir.pnifox.core.ui.ResponsiveScreenContainer
@@ -241,14 +246,18 @@ private fun OoklaStyleSpeedTestCard(
     val normSpeed = if (snap.liveMbps <= 0.0) 0f else (ln(1.0 + snap.liveMbps) / ln(251.0)).toFloat().coerceIn(0f, 1f)
     val animatedSweep by animateFloatAsState(targetValue = normSpeed, animationSpec = tween(180), label = "ookla_gauge")
 
-    val pulseTransition = rememberInfiniteTransition(label = "go_pulse")
-    val pulsePhase by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "go_phase",
-    )
-    val glowAlpha = 0.35f + 0.45f * (0.5f + 0.5f * sin(pulsePhase * 2.0 * PI).toFloat())
+    val touchExploration = LocalTouchExplorationEnabled.current
+    val pulsePhaseState = if (isIdle && !touchExploration) {
+        val pulseTransition = rememberInfiniteTransition(label = "go_pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+            label = "go_phase",
+        )
+    } else {
+        null
+    }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
@@ -372,12 +381,26 @@ private fun OoklaStyleSpeedTestCard(
                 Spacer(Modifier.height(16.dp))
 
                 if (isIdle) {
+                    val startLabel = tr("Start speed test", "شروع تست سرعت")
                     Box(
-                        modifier = Modifier.size(184.dp).clip(CircleShape).clickable { onToggleRun() },
+                        modifier = Modifier
+                            .size(184.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = startLabel) { onToggleRun() }
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = startLabel
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val r = size.minDimension / 2f
+                            val phase = pulsePhaseState?.value ?: 0f
+                            val glowAlpha = if (pulsePhaseState != null) {
+                                0.35f + 0.45f * (0.5f + 0.5f * sin(phase * 2.0 * PI).toFloat())
+                            } else {
+                                0.5f
+                            }
                             drawCircle(brush = Brush.radialGradient(listOf(SpeedCyan.copy(alpha = glowAlpha * 0.35f), Color.Transparent)), radius = r)
                             drawCircle(brush = Brush.sweepGradient(listOf(SpeedCyan, SpeedBlue, SpeedPurple, SpeedCyan)), radius = r * 0.84f, style = Stroke(width = 4.dp.toPx()))
                             drawCircle(color = SpeedCardBg, radius = r * 0.78f)

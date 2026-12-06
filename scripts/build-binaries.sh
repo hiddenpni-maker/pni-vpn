@@ -56,7 +56,14 @@ for arch in aarch64 armv7 x86_64; do
 done
 
 echo "[3/5] Fetching SHA256-verified Aether + Psiphon Android binaries (patterniha/Aether)..."
-AETHER_TAG=$(curl -fsSL https://api.github.com/repos/patterniha/Aether/releases/latest | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -1 || true)
+gh_api() {
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" -A "pnifox-build" "$1"
+  else
+    curl -fsSL -H "Accept: application/vnd.github+json" -A "pnifox-build" "$1"
+  fi
+}
+AETHER_TAG=$(gh_api https://api.github.com/repos/patterniha/Aether/releases/latest 2>/dev/null | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -1 || true)
 AETHER_TAG="${AETHER_TAG:-v2.4.0}"
 AETHER_BASE="https://github.com/patterniha/Aether/releases/download/$AETHER_TAG"
 echo "Using Aether release: $AETHER_TAG"
@@ -92,7 +99,7 @@ git clone --depth=1 -b plugin https://github.com/Mygod/dnstt.git "$TMP/dnstt"
 )
 
 echo "[5/5] Fetching libmhrv_rs.so (therealaleph/MasterHttpRelayVPN-RUST)..."
-MHR_TAG=$(curl -fsSL https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -1 || true)
+MHR_TAG=$(gh_api https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest 2>/dev/null | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -1 || true)
 MHR_TAG="${MHR_TAG:-v1.9.38}"
 MHR_BASE="https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases/download/$MHR_TAG"
 echo "Using MHR release: $MHR_TAG"

@@ -11,6 +11,11 @@ New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
+$ghHeaders = @{ 'User-Agent' = 'pnifox-build'; 'Accept' = 'application/vnd.github+json' }
+if ($env:GITHUB_TOKEN) {
+    $ghHeaders['Authorization'] = "Bearer $($env:GITHUB_TOKEN)"
+}
+
 function Download-IfMissing([string]$Url, [string]$Dest) {
     if (-not (Test-Path $Dest)) {
         Write-Host "Downloading $Url..."
@@ -21,7 +26,7 @@ function Download-IfMissing([string]$Url, [string]$Dest) {
 Write-Host "[1/6] Fetching patterniha/Aether Windows x86_64 (aether.exe, psiphon-tunnel-core.exe, lyrebird.exe)..."
 $aetherTag = "v2.4.0"
 try {
-    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/patterniha/Aether/releases/latest' -Headers @{ 'User-Agent' = 'pnifox-build' }
+    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/patterniha/Aether/releases/latest' -Headers $ghHeaders
     if ($rel.tag_name) { $aetherTag = $rel.tag_name }
 } catch {}
 $aetherZip = Join-Path $TmpDir "aether-windows-$aetherTag.zip"
@@ -56,7 +61,7 @@ if (Test-Path (Join-Path $torExt "tor\pluggable_transports\lyrebird.exe")) {
 Write-Host "[3/6] Fetching XTLS/Xray-core Windows 64-bit (xray.exe)..."
 $xrayUrl = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
 try {
-    $xRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/XTLS/Xray-core/releases/latest' -Headers @{ 'User-Agent' = 'pnifox-build' }
+    $xRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/XTLS/Xray-core/releases/latest' -Headers $ghHeaders
     $xAsset = $xRel.assets | Where-Object { $_.name -eq "Xray-windows-64.zip" } | Select-Object -First 1
     if ($xAsset) { $xrayUrl = $xAsset.browser_download_url }
 } catch {}
@@ -69,7 +74,7 @@ Copy-Item (Join-Path $xrayExt "xray.exe") (Join-Path $OutDir "xray.exe") -Force
 Write-Host "[4/6] Fetching SagerNet/sing-box Windows amd64 + Wintun (sing-box.exe, wintun.dll)..."
 $sbUrl = "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-windows-amd64.zip"
 try {
-    $sbRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/SagerNet/sing-box/releases/latest' -Headers @{ 'User-Agent' = 'pnifox-build' }
+    $sbRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/SagerNet/sing-box/releases/latest' -Headers $ghHeaders
     $sbAsset = $sbRel.assets | Where-Object { $_.name -match "windows-amd64\.zip$" } | Select-Object -First 1
     if ($sbAsset) { $sbUrl = $sbAsset.browser_download_url }
 } catch {}
@@ -89,7 +94,7 @@ Copy-Item (Join-Path $wintunExt "wintun\bin\amd64\wintun.dll") (Join-Path $OutDi
 Write-Host "[5/6] Fetching MasterHttpRelayVPN-RUST (mhrv-rs.exe)..."
 $mhrTag = "v1.9.38"
 try {
-    $mRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest' -Headers @{ 'User-Agent' = 'pnifox-build' }
+    $mRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest' -Headers $ghHeaders
     if ($mRel.tag_name) { $mhrTag = $mRel.tag_name }
 } catch {}
 $mhrZip = Join-Path $TmpDir "mhrv-windows-$mhrTag.zip"

@@ -42,9 +42,13 @@ import ir.pnifox.core.network.FirefoxStatusSnapshot
 import ir.pnifox.core.network.MhrShareCodec
 import ir.pnifox.core.network.PnifoxBackupBundle
 import ir.pnifox.core.network.ShareLinkParser
+import ir.pnifox.core.network.VersionComparator
 import ir.pnifox.core.vpn.BlackoutDiagnosisSummary
 import ir.pnifox.core.vpn.DnsE2EResult
 import ir.pnifox.core.vpn.DnsE2EScanner
+import ir.pnifox.core.vpn.DnsRangePresetId
+import ir.pnifox.core.vpn.DnsScanGoal
+import ir.pnifox.core.vpn.DnsScanProtocol
 import ir.pnifox.core.vpn.EchBootstrapResolver
 import ir.pnifox.core.vpn.JvmScanCandidateResult
 import ir.pnifox.core.vpn.JvmScanProgress
@@ -308,6 +312,16 @@ class DesktopStateHolder {
     }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
 
     init {
+        scope.launch {
+            val updatesDir = File(store.dataDir, "updates")
+            if (updatesDir.exists() && updatesDir.isDirectory) {
+                updatesDir.listFiles()?.forEach { f ->
+                    if (f.isFile && VersionComparator.isStaleCachedInstaller(f.name, uiState.value.appVersion)) {
+                        runCatching { f.delete() }
+                    }
+                }
+            }
+        }
         if (store.stateFlow.value.appSettings.autoCheckUpdates) {
             scope.launch {
                 val res = updateChecker.checkLatestRelease(uiState.value.appVersion)
@@ -502,16 +516,36 @@ class DesktopStateHolder {
         }
     }
 
-    fun runDnsE2EScan(extraCsv: String = "") {
+    fun runDnsE2EScan(
+        extraCsv: String = "",
+        rangePreset: DnsRangePresetId = DnsRangePresetId.RECOMMENDED_ALL,
+        scanGoal: DnsScanGoal? = null,
+        protocol: DnsScanProtocol = DnsScanProtocol.UDP_53,
+        customProbeDomain: String = "",
+    ) {
         if (flags.value.isScanningDnsE2e) return
         scope.launch {
-            flags.value = flags.value.copy(isScanningDnsE2e = true, dnsE2eProgressText = "Scanning Port-53 resolvers & external NS leak...")
-            val results = controller.scanDnsE2E(extraCsv) { done, total ->
-                flags.value = flags.value.copy(dnsE2eProgressText = "Scanned $done/$total resolvers (UDP Port 53)...")
+            val dns = store.stateFlow.value.dnsSettings
+            val effectiveGoal = scanGoal ?: if (dns.engineType == DnsEngineType.DNS_CHANGER) {
+                DnsScanGoal.ANTI_SANCTION_UNBLOCK
+            } else {
+                DnsScanGoal.BLACKOUT_NS_LEAK
+            }
+            flags.value = flags.value.copy(
+                isScanningDnsE2e = true,
+                dnsE2eProgressText = "Scanning ${rangePreset.labelEn} (${protocol.labelEn})...",
+            )
+            val results = controller.scanDnsE2EPro(
+                rangePreset = rangePreset,
+                scanGoal = effectiveGoal,
+                protocol = protocol,
+                extraCsv = extraCsv,
+                customProbeDomain = customProbeDomain,
+            ) { done, total ->
+                flags.value = flags.value.copy(dnsE2eProgressText = "Scanned $done/$total (${protocol.labelEn})...")
             }
             val clean = results.count { it.isReachable && !it.isPoisoned }
             val poisoned = results.count { it.isPoisoned }
-            val dns = store.stateFlow.value.dnsSettings
             val diagnosis = DnsE2EScanner.diagnoseBlackout(
                 results = results,
                 hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
@@ -520,9 +554,47 @@ class DesktopStateHolder {
                 isScanningDnsE2e = false,
                 dnsE2eResults = results,
                 dnsBlackoutDiagnosis = diagnosis,
-                dnsE2eProgressText = "Done: $clean clean, $poisoned poisoned (10.10.34.x)",
+                dnsE2eProgressText = "Done: $clean clean, $poisoned poisoned (${results.size} tested)",
             )
         }
+    }
+
+    fun applyScannedDnsResolver(
+        ipOrUrl: String,
+        protocol: DnsScanProtocol = DnsScanProtocol.UDP_53,
+        asSecondary: Boolean = false,
+    ) {
+        val currentEngine = store.stateFlow.value.dnsSettings.engineType
+        val formatted = when (protocol) {
+            DnsScanProtocol.UDP_53 -> if (ipOrUrl.contains(':')) ipOrUrl else "$ipOrUrl:53"
+            DnsScanProtocol.DOH_HTTPS -> if (ipOrUrl.startsWith("http", ignoreCase = true)) ipOrUrl else "https://$ipOrUrl/dns-query"
+            DnsScanProtocol.DOT_853 -> {
+                val base = ipOrUrl.removePrefix("tls://")
+                if (base.contains(':')) "tls://$base" else "tls://$base:853"
+            }
+        }
+        val targetMode = when (protocol) {
+            DnsScanProtocol.UDP_53 -> DnsTunnelMode.UDP
+            DnsScanProtocol.DOH_HTTPS -> DnsTunnelMode.DOH
+            DnsScanProtocol.DOT_853 -> DnsTunnelMode.DOT
+        }
+        val matchedId = IranPresetsCatalog.findMatchingDnsPreset(formatted)?.id.orEmpty()
+        updateDns {
+            if (asSecondary) {
+                it.copy(secondaryResolverAddress = formatted)
+            } else {
+                it.copy(
+                    mode = targetMode,
+                    selectedPresetId = matchedId,
+                    resolverAddress = formatted,
+                    secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(formatted).ifBlank { it.secondaryResolverAddress },
+                )
+            }
+        }
+        if (!asSecondary && currentEngine == DnsEngineType.DNS_CHANGER && protocol == DnsScanProtocol.UDP_53) {
+            updateGaming { it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(ipOrUrl)) }
+        }
+        setBanner(if (asSecondary) "Set backup DNS: $formatted" else "Applied clean DNS: $formatted")
     }
 
     fun importSlipnetLink(rawLink: String, isFa: Boolean) {
@@ -1800,10 +1872,11 @@ class DesktopStateHolder {
                         kotlinx.coroutines.delay(500L)
                         kotlin.system.exitProcess(0)
                     } else {
-                        if (isDeb && File("/usr/bin/pkexec").exists() && File("/usr/bin/apt-get").exists()) {
+                        if (isDeb && File("/usr/bin/pkexec").exists() && (File("/usr/bin/dpkg").exists() || File("/usr/bin/apt-get").exists())) {
                             controller.disconnectSync(updateState = false)
-                            ProcessBuilder("pkexec", "apt-get", "install", "-y", file.absolutePath).start()
-                            setBanner("در حال نصب بسته deb... برای نصب دستی: sudo apt install ${file.absolutePath}")
+                            ProcessBuilder("pkexec", "sh", "-c", "dpkg -i '${file.absolutePath.replace("'", "'\"'\"'")}' || apt-get install -f -y")
+                                .start()
+                            setBanner("در حال نصب بسته deb... در صورت نیاز دستی: sudo dpkg -i ${file.absolutePath}")
                         } else {
                             runCatching { ProcessBuilder("xdg-open", file.parentFile.absolutePath).start() }
                             setBanner("فایل آپدیت ذخیره شد: ${file.absolutePath}")
@@ -2202,12 +2275,12 @@ class DesktopStateHolder {
     }
 
     fun relaunchAsAdmin() {
-        WindowsPrivilegeHelper.relaunchAsAdministrator()
+        WindowsPrivilegeHelper.relaunchAsAdministrator(dataDirPath = store.dataDir.absolutePath)
             .onSuccess {
                 controller.disconnectSync()
                 System.exit(0)
             }
-            .onFailure { setBanner("Could not trigger UAC elevation: ${it.message}") }
+            .onFailure { setBanner("Could not trigger privilege elevation: ${it.message}") }
     }
 
     fun pickFirstLaunchLanguage(lang: AppLanguage) {

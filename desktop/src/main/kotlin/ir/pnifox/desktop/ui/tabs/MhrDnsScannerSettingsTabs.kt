@@ -100,8 +100,10 @@ import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.AccentColorPref
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.DnsEducationCatalog
 import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsInnerProtocol
+import ir.pnifox.core.model.DnsOptionGuide
 import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.MhrDefaultSniPool
@@ -122,6 +124,9 @@ import ir.pnifox.desktop.ui.DesktopStateHolder
 import ir.pnifox.desktop.ui.DesktopSwitchRow
 import ir.pnifox.core.vpn.BlackoutDiagnosisLevel
 import ir.pnifox.core.vpn.DnsLeakStatus
+import ir.pnifox.core.vpn.DnsRangePresetId
+import ir.pnifox.core.vpn.DnsScanGoal
+import ir.pnifox.core.vpn.DnsScanProtocol
 import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.desktop.ui.DesktopSwitchRow
 import ir.pnifox.desktop.ui.DesktopUiState
@@ -574,6 +579,11 @@ fun DnsDesktopTab(
                                 ),
                             )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        DesktopDnsGuideBox(
+                            guide = DnsEducationCatalog.guideForEngine(dns.engineType),
+                            isFa = isFa,
+                        )
                     }
                     Spacer(Modifier.width(16.dp))
                     DesktopConnectButton(
@@ -616,6 +626,11 @@ fun DnsDesktopTab(
                     selectedItem = dns.mode,
                     optionLabel = { m -> "${m.label} — ${if (isFa) m.subtitleFa else m.subtitleEn}" },
                     onSelect = { m -> holder.updateDns { it.copy(mode = m) } },
+                )
+                Spacer(Modifier.height(8.dp))
+                DesktopDnsGuideBox(
+                    guide = DnsEducationCatalog.guideForProtocol(dns.mode),
+                    isFa = isFa,
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -689,6 +704,11 @@ fun DnsDesktopTab(
                             )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    DesktopDnsGuideBox(
+                        guide = DnsEducationCatalog.guideForInnerProtocol(dns.innerProtocol),
+                        isFa = isFa,
+                    )
                     if (dns.innerProtocol == DnsInnerProtocol.SSH) {
                         var showSshPassword by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(8.dp))
@@ -854,43 +874,100 @@ fun DnsDesktopTab(
             }
         }
 
-        // 3. Zero-ICMP Port-53 Blackout Leak Scanner & Diagnosis
+        // 3. SlipNet-Grade Pro DNS & CIDR Leak Scanner + Diagnosis
         item {
+            var selectedRange by remember { mutableStateOf(DnsRangePresetId.RECOMMENDED_ALL) }
+            var selectedProtocol by remember { mutableStateOf(DnsScanProtocol.UDP_53) }
+            var selectedGoal by remember { mutableStateOf(DnsScanGoal.BLACKOUT_NS_LEAK) }
+            var customProbeDomain by remember { mutableStateOf("") }
+            var onlyCleanResults by remember { mutableStateOf(false) }
+
             DesktopCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            dtr("Port-53 Blackout Leak Scanner (TCI, Shatel & Global)", "اسکنر نشتی پورت ۵۳ (مخابرات، شاتل، رادار و جهانی)"),
+                            dtr("SlipNet Pro DNS & CIDR Scanner", "اسکنر حرفه‌ای DNS و رنج‌های آماده (الگوی SlipNet)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
                             dtr(
-                                "Tests real UDP/53 external NS/TXT leak instead of ICMP ping and rejects ISP DNS poisoning (10.10.34.x).",
-                                "نشتی واقعی خروج DNS روی پورت ۵۳ را می‌سنجد و سرورهای مسموم (10.10.34.x) را جدا می‌کند.",
+                                "Sweeps ready ISP/Anycast CIDR ranges over UDP/53, DoH, or DoT; rejects ISP 10.10.34.x poisoning & detects NS leaks.",
+                                "اسکن رنج‌های آماده اپراتور، گیم و کلودفلر روی UDP/53، DoH یا DoT همراه با تشخیص مسموم‌سازی و نشتی واقعی.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Button(
-                        onClick = { holder.runDnsE2EScan(customScanIps) },
+                        onClick = {
+                            holder.runDnsE2EScan(
+                                extraCsv = customScanIps,
+                                rangePreset = selectedRange,
+                                scanGoal = selectedGoal,
+                                protocol = selectedProtocol,
+                                customProbeDomain = customProbeDomain,
+                            )
+                        },
                         enabled = !state.isScanningDnsE2e,
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         if (state.isScanningDnsE2e) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (state.isScanningDnsE2e) dtr("Scanning...", "در حال اسکن...") else dtr("Scan Port-53 Leak", "اسکن نشتی پورت ۵۳"))
+                        Text(if (state.isScanningDnsE2e) dtr("Scanning...", "در حال اسکن...") else dtr("Start Pro Scan", "شروع اسکن حرفه‌ای"))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = customScanIps,
-                    onValueChange = { customScanIps = it },
-                    label = { Text(dtr("Extra Custom Resolver IPs (comma-separated, optional)", "آی‌پی رِزالور دلخواه اضافه (با کاما جدا کنید)")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DnsScanProtocol.entries.forEach { proto ->
+                        FilterChip(
+                            selected = selectedProtocol == proto,
+                            onClick = { selectedProtocol = proto },
+                            label = { Text(if (isFa) proto.labelFa else proto.labelEn) },
+                        )
+                    }
+                    DnsScanGoal.entries.forEach { goal ->
+                        FilterChip(
+                            selected = selectedGoal == goal,
+                            onClick = { selectedGoal = goal },
+                            label = { Text(if (isFa) goal.labelFa else goal.labelEn) },
+                        )
+                    }
+                }
+                if (selectedProtocol == DnsScanProtocol.UDP_53) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DnsRangePresetId.entries.forEach { preset ->
+                            FilterChip(
+                                selected = selectedRange == preset,
+                                onClick = { selectedRange = preset },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn) },
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (isFa) selectedRange.hintFa else selectedRange.hintEn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = customScanIps,
+                        onValueChange = { customScanIps = it },
+                        label = { Text(dtr("Extra IPs / CIDR / Range (e.g. 178.22.122.0/24 or 10.202.10.1-50)", "IP یا رنج دلخواه (مثلاً 178.22.122.0/24 یا 10.202.10.1-50)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.4f),
+                    )
+                    OutlinedTextField(
+                        value = customProbeDomain,
+                        onValueChange = { customProbeDomain = it },
+                        label = { Text(dtr("Test Domain (optional)", "دامنه تست (اختیاری)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.9f),
+                    )
+                }
                 if (state.dnsE2eProgressText.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(state.dnsE2eProgressText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -919,21 +996,7 @@ fun DnsDesktopTab(
                             }
                             diag.bestLeakIp?.let { bestIp ->
                                 Button(
-                                    onClick = {
-                                        val matchedId = IranPresetsCatalog.findMatchingDnsPreset("$bestIp:53")?.id.orEmpty()
-                                        holder.updateDns {
-                                            it.copy(
-                                                mode = DnsTunnelMode.UDP,
-                                                selectedPresetId = matchedId,
-                                                resolverAddress = "$bestIp:53",
-                                                secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(bestIp),
-                                            )
-                                        }
-                                        if (dns.engineType == DnsEngineType.DNS_CHANGER) {
-                                            holder.updateGaming { it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(bestIp)) }
-                                        }
-                                        holder.setBanner("Applied clean DNS $bestIp:53")
-                                    },
+                                    onClick = { holder.applyScannedDnsResolver(bestIp, protocol = selectedProtocol) },
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
                                     Text(dtr("Apply Best ($bestIp)", "اعمال بهترین ($bestIp)"))
@@ -944,8 +1007,25 @@ fun DnsDesktopTab(
                 }
                 if (state.dnsE2eResults.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
+                    val displayed = remember(state.dnsE2eResults, onlyCleanResults) {
+                        val list = if (onlyCleanResults) state.dnsE2eResults.filter { it.isReachable && !it.isPoisoned } else state.dnsE2eResults
+                        list.take(80)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(
+                            selected = onlyCleanResults,
+                            onClick = { onlyCleanResults = !onlyCleanResults },
+                            label = { Text(dtr("Clean / Open Only (${state.dnsE2eResults.count { it.isReachable && !it.isPoisoned }})", "فقط سالم / باز (${state.dnsE2eResults.count { it.isReachable && !it.isPoisoned }})")) },
+                        )
+                        Text(
+                            text = dtr("Showing ${displayed.size} of ${state.dnsE2eResults.size}", "نمایش ${displayed.size} از ${state.dnsE2eResults.size}"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.dnsE2eResults.forEach { res ->
+                        displayed.forEach { res ->
                             val statusColor = when {
                                 res.isPoisoned || res.leakStatus == DnsLeakStatus.TIMEOUT -> Color(0xFFEF4444)
                                 res.nsLeakVerified -> Color(0xFF10B981)
@@ -974,25 +1054,22 @@ fun DnsDesktopTab(
                                         Text("${res.latencyMs}ms", style = MaterialTheme.typography.labelMedium, color = statusColor, fontWeight = FontWeight.Bold)
                                     }
                                     if (res.isReachable && !res.isPoisoned) {
+                                        val rowProto = when {
+                                            res.ip.startsWith("https://", ignoreCase = true) -> DnsScanProtocol.DOH_HTTPS
+                                            res.ip.startsWith("tls://", ignoreCase = true) || res.ip.endsWith(":853") -> DnsScanProtocol.DOT_853
+                                            else -> DnsScanProtocol.UDP_53
+                                        }
                                         OutlinedButton(
-                                            onClick = {
-                                                val matchedId = IranPresetsCatalog.findMatchingDnsPreset("${res.ip}:53")?.id.orEmpty()
-                                                holder.updateDns {
-                                                    it.copy(
-                                                        mode = DnsTunnelMode.UDP,
-                                                        selectedPresetId = matchedId,
-                                                        resolverAddress = "${res.ip}:53",
-                                                        secondaryResolverAddress = ir.pnifox.core.vpn.DnsE2EScanner.pairedSecondaryFor(res.ip),
-                                                    )
-                                                }
-                                                if (dns.engineType == DnsEngineType.DNS_CHANGER) {
-                                                    holder.updateGaming { it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(res.ip)) }
-                                                }
-                                                holder.setBanner("Applied clean DNS ${res.ip}:53")
-                                            },
+                                            onClick = { holder.applyScannedDnsResolver(res.ip, protocol = rowProto, asSecondary = false) },
                                             shape = RoundedCornerShape(8.dp),
                                         ) {
-                                            Text(dtr("Apply", "اعمال"), style = MaterialTheme.typography.labelSmall)
+                                            Text(dtr("1st", "اول"), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { holder.applyScannedDnsResolver(res.ip, protocol = rowProto, asSecondary = true) },
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            Text(dtr("2nd", "دوم"), style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
@@ -2697,6 +2774,50 @@ fun FirefoxVpnDesktopTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopDnsGuideBox(
+    guide: DnsOptionGuide,
+    isFa: Boolean,
+) {
+    var expanded by remember(guide.titleEn) { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = if (isFa) "${guide.titleFa}: ${guide.bestForFa}" else "${guide.titleEn}: ${guide.bestForEn}",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = if (expanded) 4 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
+            }
+            if (expanded) {
+                Text(
+                    text = if (isFa) "• چه زمانی به کارت نمی‌آید: ${guide.notForFa}" else "• When NOT needed: ${guide.notForEn}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFF59E0B),
+                )
+                Text(
+                    text = if (isFa) "• مزایا: ${guide.prosFa}" else "• Pros: ${guide.prosEn}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF10B981),
+                )
+                Text(
+                    text = if (isFa) "• معایب: ${guide.consFa}" else "• Cons: ${guide.consEn}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

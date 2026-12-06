@@ -20,3 +20,6 @@ desktop/build/
 release-windows/
 *.jks
 *.keystore
+*.session
+*.session-journal
+*.session-wal

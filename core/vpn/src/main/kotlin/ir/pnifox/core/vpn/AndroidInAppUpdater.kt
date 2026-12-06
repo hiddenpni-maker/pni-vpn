@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import ir.pnifox.core.model.AppUpdateInfo
 import ir.pnifox.core.model.UpdateDownloadState
 import ir.pnifox.core.network.AppUpdateChecker
+import ir.pnifox.core.network.VersionComparator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -95,5 +96,37 @@ object AndroidInAppUpdater {
             context.startActivity(installIntent)
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * Removes already-installed or older APK files in `cacheDir/updates` and orphaned `ping-*.json` temp configs
+     * without touching connection caches (`psiphon-cache`, `tor-cache`, WARP keys, or geo routing files).
+     */
+    fun cleanupStaleCaches(context: Context, currentVersionName: String): Long {
+        var reclaimedBytes = 0L
+        val cutoffMs = System.currentTimeMillis() - 3_600_000L
+        runCatching {
+            val updatesDir = File(context.cacheDir, "updates")
+            if (updatesDir.exists() && updatesDir.isDirectory) {
+                updatesDir.listFiles()?.forEach { f ->
+                    if (!f.isFile) return@forEach
+                    val shouldDelete = VersionComparator.isStaleCachedInstaller(f.name, currentVersionName) ||
+                        f.lastModified() < System.currentTimeMillis() - 7L * 86_400_000L
+                    if (shouldDelete) {
+                        val len = f.length()
+                        if (f.delete()) reclaimedBytes += len
+                    }
+                }
+            }
+        }
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.startsWith("ping-") && f.name.endsWith(".json") && f.lastModified() < cutoffMs) {
+                    val len = f.length()
+                    if (f.delete()) reclaimedBytes += len
+                }
+            }
+        }
+        return reclaimedBytes
     }
 }

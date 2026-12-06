@@ -1,6 +1,7 @@
 package ir.pnifox.core.vpn
 
 import ir.pnifox.core.model.DnsEngineType
+import ir.pnifox.core.model.IranPresetsCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -14,6 +15,69 @@ data class DnsResolverCandidate(
     val ip: String,
     val category: String,
 )
+
+enum class DnsRangePresetId(
+    val labelEn: String,
+    val labelFa: String,
+    val hintEn: String,
+    val hintFa: String,
+) {
+    RECOMMENDED_ALL(
+        labelEn = "Smart Mix",
+        labelFa = "گلچین هوشمند",
+        hintEn = "Iran ISPs + Anti-Sanction + Global resolvers",
+        hintFa = "ترکیب منتخب اپراتورهای ایران + ضدتحریم + جهانی",
+    ),
+    IRAN_ISP_LEAK(
+        labelEn = "Iran ISPs (Leak)",
+        labelFa = "اپراتور ایران (نشتی)",
+        hintEn = "TCI, Shatel, Asiatech, ParsOnline, Mobinnet CIDRs for Port-53 blackout leak",
+        hintFa = "رنج مخابرات، شاتل، آسیاتک، پارس‌آنلاین و مبین‌نت برای کشف نشتی پورت ۵۳",
+    ),
+    ANTI_SANCTION_GAMING(
+        labelEn = "Anti-Sanction",
+        labelFa = "ضدتحریم و گیم",
+        hintEn = "Shecan, Electro, Radar, 403, Begzar & Shelter ranges",
+        hintFa = "رنج شکن، الکترو، رادار، ۴۰۳، بگذر و شلتر",
+    ),
+    GLOBAL_ANYCAST(
+        labelEn = "Global Anycast",
+        labelFa = "جهانی Anycast",
+        hintEn = "Cloudflare, Google, Quad9, OpenDNS, Level3, Yandex & AdGuard",
+        hintFa = "کلودفلر، گوگل، کواد۹، اوپن‌دی‌ان‌اس، لول۳، یاندکس و ادگارد",
+    ),
+    CLOUDFLARE_SUBNET(
+        labelEn = "CF /24 Sweep",
+        labelFa = "رنج کلودفلر /24",
+        hintEn = "Sweeps 1.1.1.0/25 & 1.0.0.0/25 SlipNet-style for responsive Anycast edges",
+        hintFa = "اسکن رنج 1.1.1.0/25 و 1.0.0.0/25 مشابه SlipNet برای یافتن IP پاسخ‌گو",
+    ),
+    CUSTOM_ONLY(
+        labelEn = "Custom CIDR",
+        labelFa = "فقط رنج دلخواه",
+        hintEn = "Scans ONLY your pasted IPs, ranges (a-b), or CIDR (x.x.x.0/24)",
+        hintFa = "فقط IP، بازه (a-b) یا ساب‌نت CIDR واردشده توسط خودتان را اسکن می‌کند",
+    ),
+}
+
+enum class DnsScanProtocol(
+    val labelEn: String,
+    val labelFa: String,
+) {
+    UDP_53("UDP :53", "UDP پورت ۵۳"),
+    DOH_HTTPS("DoH :443", "DoH (HTTPS)"),
+    DOT_853("DoT :853", "DoT (TLS)"),
+}
+
+enum class DnsScanGoal(
+    val labelEn: String,
+    val labelFa: String,
+    val defaultDomain: String,
+) {
+    BLACKOUT_NS_LEAK("Blackout Leak (NS/TXT)", "نشتی نت ملی (NS/TXT)", "youtube.com"),
+    ANTI_SANCTION_UNBLOCK("Gaming / Anti-Sanction", "رفع تحریم و گیم", "auth.riotgames.com"),
+    CLEAN_E2E("General Clean DNS", "تست سلامت و مسمومیت", "cloudflare.com"),
+}
 
 enum class DnsLeakStatus {
     EXTERNAL_LEAK_OPEN,
@@ -92,6 +156,198 @@ object DnsE2EScanner {
         DnsResolverCandidate("Verisign DNS", "64.6.64.6", "DNSTT"),
     )
 
+    val dohScanCandidates: List<DnsResolverCandidate> = listOf(
+        DnsResolverCandidate("Cloudflare DoH", "https://cloudflare-dns.com/dns-query", "DoH"),
+        DnsResolverCandidate("Cloudflare IP DoH", "https://1.1.1.1/dns-query", "DoH"),
+        DnsResolverCandidate("Google DoH", "https://dns.google/dns-query", "DoH"),
+        DnsResolverCandidate("AdGuard DoH", "https://dns.adguard-dns.com/dns-query", "DoH"),
+        DnsResolverCandidate("Quad9 DoH", "https://dns.quad9.net/dns-query", "DoH"),
+        DnsResolverCandidate("ControlD Unfiltered DoH", "https://freedns.controld.com/p0", "DoH"),
+        DnsResolverCandidate("Shecan Anti-Sanction DoH", "https://free.shecan.ir/dns-query", "DoH"),
+    )
+
+    val dotScanCandidates: List<DnsResolverCandidate> = listOf(
+        DnsResolverCandidate("Cloudflare DoT", "1.1.1.1:853", "DoT"),
+        DnsResolverCandidate("Cloudflare Alt DoT", "1.0.0.1:853", "DoT"),
+        DnsResolverCandidate("Google DoT", "dns.google:853", "DoT"),
+        DnsResolverCandidate("Quad9 DoT", "dns.quad9.net:853", "DoT"),
+        DnsResolverCandidate("AdGuard DoT", "dns.adguard-dns.com:853", "DoT"),
+    )
+
+    private val ispLeakSeeds: List<Pair<String, String>> = listOf(
+        "TCI Subnet" to "217.218.127.124-131",
+        "TCI Alt Subnet" to "217.218.155.150-158",
+        "Shatel Range" to "85.15.1.10-18",
+        "Asiatech Range" to "94.232.174.190-198",
+        "ParsOnline" to "91.98.128.1-6",
+        "Afranet" to "195.146.39.1-6",
+        "Mobinnet" to "46.224.1.218-224",
+    )
+
+    private val gamingSanctionSeeds: List<Pair<String, String>> = listOf(
+        "Radar Range" to "10.202.10.9-14",
+        "403 Online" to "10.202.10.102,10.202.10.202",
+        "Shecan Primary" to "178.22.122.98-103",
+        "Shecan Secondary" to "185.51.200.1-5",
+        "Electro Range" to "78.157.42.98-103",
+        "Begzar Range" to "185.55.226.24-28,185.55.225.24-26",
+        "Shelter Range" to "94.103.125.156-160",
+    )
+
+    private val globalAnycastSeeds: List<Pair<String, String>> = listOf(
+        "Cloudflare" to "1.1.1.1,1.0.0.1",
+        "Google" to "8.8.8.8,8.8.4.4",
+        "Quad9" to "9.9.9.9,9.9.9.10,149.112.112.112",
+        "OpenDNS" to "208.67.222.222,208.67.220.220",
+        "Level3" to "4.2.2.1-6",
+        "AdGuard" to "94.140.14.14,94.140.15.15",
+        "Verisign" to "64.6.64.6,64.6.65.6",
+        "Yandex" to "77.88.8.8,77.88.8.1",
+    )
+
+    /**
+     * Expands comma/space/newline-separated IPv4s, `ip:port`, CIDR (`x.x.x.0/24`),
+     * and dash ranges (`10.202.10.1-50` or `10.202.10.1-10.202.10.50`) safely capped at [maxHosts].
+     */
+    fun expandIpInputs(rawInput: String, maxHosts: Int = 192): List<String> {
+        val out = LinkedHashSet<String>()
+        val tokens = rawInput.split(',', '\n', ';', ' ', '\t')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        for (token in tokens) {
+            if (out.size >= maxHosts) break
+            if (token.startsWith("https://", ignoreCase = true) || token.startsWith("tls://", ignoreCase = true)) {
+                out.add(token)
+                continue
+            }
+            if (token.contains('/')) {
+                expandCidr(token, maxHosts - out.size).forEach { ip ->
+                    if (out.size < maxHosts) out.add(ip)
+                }
+                continue
+            }
+            if (token.contains('-')) {
+                expandDashRange(token, maxHosts - out.size).forEach { ip ->
+                    if (out.size < maxHosts) out.add(ip)
+                }
+                continue
+            }
+            val cleanHost = token.substringBefore(':').trim()
+            val portSuffix = token.substringAfter(':', "").toIntOrNull()?.let { ":$it" }.orEmpty()
+            if (IranPresetsCatalog.isValidIpv4(cleanHost)) {
+                out.add("$cleanHost$portSuffix")
+            }
+        }
+        return out.toList()
+    }
+
+    private fun ipv4ToLong(ip: String): Long? {
+        if (!IranPresetsCatalog.isValidIpv4(ip)) return null
+        val parts = ip.trim().split('.').map { it.toLong() }
+        return (parts[0] shl 24) or (parts[1] shl 16) or (parts[2] shl 8) or parts[3]
+    }
+
+    private fun longToIpv4(v: Long): String =
+        "${(v ushr 24) and 0xFF}.${(v ushr 16) and 0xFF}.${(v ushr 8) and 0xFF}.${v and 0xFF}"
+
+    private fun expandCidr(cidr: String, limit: Int): List<String> {
+        if (limit <= 0) return emptyList()
+        val ipStr = cidr.substringBefore('/').trim()
+        val prefix = cidr.substringAfter('/', "").toIntOrNull() ?: return emptyList()
+        if (prefix !in 16..32) return emptyList()
+        val base = ipv4ToLong(ipStr) ?: return emptyList()
+        if (prefix == 32) return listOf(longToIpv4(base))
+
+        val hostBits = 32 - prefix
+        val mask = (-1L shl hostBits) and 0xFFFF_FFFFL
+        val netStart = base and mask
+        val netEnd = netStart or ((1L shl hostBits) - 1L)
+        val firstUsable = if (prefix <= 30) netStart + 1L else netStart
+        val lastUsable = if (prefix <= 30) netEnd - 1L else netEnd
+        val count = (lastUsable - firstUsable + 1L).coerceAtLeast(1L)
+        val step = if (count <= limit) 1L else (count / limit).coerceAtLeast(1L)
+        val res = ArrayList<String>(minOf(count.toInt(), limit))
+        var cur = firstUsable
+        while (cur <= lastUsable && res.size < limit) {
+            res += longToIpv4(cur)
+            cur += step
+        }
+        return res
+    }
+
+    private fun expandDashRange(expr: String, limit: Int): List<String> {
+        if (limit <= 0) return emptyList()
+        val left = expr.substringBefore('-').trim()
+        val right = expr.substringAfter('-').trim()
+        val startLong = ipv4ToLong(left) ?: return emptyList()
+        val endIp = if (right.contains('.')) {
+            right
+        } else {
+            val endLast = right.toIntOrNull() ?: return emptyList()
+            if (endLast !in 0..255) return emptyList()
+            "${left.substringBeforeLast('.')}.$endLast"
+        }
+        val endLong = ipv4ToLong(endIp) ?: return emptyList()
+        val lo = minOf(startLong, endLong)
+        val hi = maxOf(startLong, endLong)
+        val count = (hi - lo + 1L).coerceAtLeast(1L)
+        val step = if (count <= limit) 1L else (count / limit).coerceAtLeast(1L)
+        val res = ArrayList<String>(minOf(count.toInt(), limit))
+        var cur = lo
+        while (cur <= hi && res.size < limit) {
+            res += longToIpv4(cur)
+            cur += step
+        }
+        return res
+    }
+
+    fun candidatesForPreset(
+        preset: DnsRangePresetId,
+        extraInput: String = "",
+        protocol: DnsScanProtocol = DnsScanProtocol.UDP_53,
+    ): List<DnsResolverCandidate> {
+        val customEntries = expandIpInputs(extraInput).map { ip ->
+            DnsResolverCandidate("Custom ($ip)", ip, "Custom")
+        }
+        if (protocol == DnsScanProtocol.DOH_HTTPS) {
+            val urls = extraInput.split(',', '\n', ' ')
+                .map { it.trim() }
+                .filter { it.startsWith("https://", ignoreCase = true) }
+                .map { DnsResolverCandidate("Custom DoH", it, "DoH") }
+            return if (preset == DnsRangePresetId.CUSTOM_ONLY && urls.isNotEmpty()) {
+                urls.distinctBy { it.ip }
+            } else {
+                (dohScanCandidates + urls).distinctBy { it.ip }
+            }
+        }
+        if (protocol == DnsScanProtocol.DOT_853) {
+            return if (preset == DnsRangePresetId.CUSTOM_ONLY && customEntries.isNotEmpty()) {
+                customEntries.distinctBy { it.ip }
+            } else {
+                (dotScanCandidates + customEntries).distinctBy { it.ip }
+            }
+        }
+        val base = when (preset) {
+            DnsRangePresetId.RECOMMENDED_ALL -> builtInCandidates
+            DnsRangePresetId.IRAN_ISP_LEAK -> ispLeakSeeds.flatMap { (label, expr) ->
+                expandIpInputs(expr, maxHosts = 24).map { ip -> DnsResolverCandidate(label, ip, "Iran-ISP") }
+            }
+            DnsRangePresetId.ANTI_SANCTION_GAMING -> gamingSanctionSeeds.flatMap { (label, expr) ->
+                expandIpInputs(expr, maxHosts = 24).map { ip -> DnsResolverCandidate(label, ip, "Gaming") }
+            }
+            DnsRangePresetId.GLOBAL_ANYCAST -> globalAnycastSeeds.flatMap { (label, expr) ->
+                expandIpInputs(expr, maxHosts = 24).map { ip -> DnsResolverCandidate(label, ip, "Global") }
+            }
+            DnsRangePresetId.CLOUDFLARE_SUBNET -> (
+                expandIpInputs("1.1.1.1/26", maxHosts = 48).map { DnsResolverCandidate("CF 1.1.1.x", it, "Global") } +
+                    expandIpInputs("1.0.0.1/26", maxHosts = 48).map { DnsResolverCandidate("CF 1.0.0.x", it, "Global") }
+                )
+            DnsRangePresetId.CUSTOM_ONLY -> emptyList()
+        }
+        return (base + customEntries).distinctBy { it.ip }
+    }
+
     fun pairedSecondaryFor(primaryAddress: String): String {
         val cleanIp = primaryAddress.trim()
             .removePrefix("https://").removePrefix("http://")
@@ -129,14 +385,11 @@ object DnsE2EScanner {
         candidates: List<DnsResolverCandidate> = builtInCandidates,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): List<DnsE2EResult> = coroutineScope {
-        val extras = extraIpsCsv.split(',', '\n', ' ')
-            .map { it.trim().substringBefore(':') }
-            .filter { it.count { ch -> ch == '.' } == 3 }
-            .map { DnsResolverCandidate("Custom ($it)", it, "Custom") }
+        val extras = expandIpInputs(extraIpsCsv).map { DnsResolverCandidate("Custom ($it)", it, "Custom") }
         val allCandidates = (candidates + extras).distinctBy { it.ip }
-        val total = allCandidates.size
+        val total = allCandidates.size.coerceAtLeast(1)
         val doneCount = AtomicInteger(0)
-        val sem = Semaphore(concurrency.coerceIn(1, 16))
+        val sem = Semaphore(concurrency.coerceIn(1, 20))
 
         allCandidates.map { candidate ->
             async(Dispatchers.IO) {
@@ -160,6 +413,65 @@ object DnsE2EScanner {
                 { it.latencyMs },
             ),
         )
+    }
+
+    /**
+     * SlipNet-grade Pro Scanner supporting ready CIDR/ISP presets, custom CIDR & dash ranges,
+     * multi-protocol probes (`UDP :53`, `DoH :443`, `DoT :853`), and goal-specific ranking.
+     */
+    suspend fun scanPro(
+        rangePreset: DnsRangePresetId = DnsRangePresetId.RECOMMENDED_ALL,
+        scanGoal: DnsScanGoal = DnsScanGoal.BLACKOUT_NS_LEAK,
+        protocol: DnsScanProtocol = DnsScanProtocol.UDP_53,
+        extraInput: String = "",
+        customProbeDomain: String = "",
+        tunnelNameserver: String = "",
+        timeoutMs: Int = 1_600,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
+    ): List<DnsE2EResult> = coroutineScope {
+        val candidates = candidatesForPreset(rangePreset, extraInput, protocol)
+        if (candidates.isEmpty()) return@coroutineScope emptyList()
+        val domain = customProbeDomain.trim().ifBlank { scanGoal.defaultDomain }
+        val checkLeak = scanGoal == DnsScanGoal.BLACKOUT_NS_LEAK && protocol == DnsScanProtocol.UDP_53
+        val total = candidates.size
+        val doneCount = AtomicInteger(0)
+        val sem = Semaphore(if (candidates.size > 40) 16 else 10)
+
+        val raw = candidates.map { candidate ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    val res = probeSingleWithProtocol(
+                        candidate = candidate,
+                        protocol = protocol,
+                        probeDomain = domain,
+                        timeoutMs = timeoutMs,
+                        blackoutLeakCheck = checkLeak,
+                        tunnelNameserver = tunnelNameserver,
+                    )
+                    val cur = doneCount.incrementAndGet()
+                    onProgress?.invoke(cur, total)
+                    res
+                }
+            }
+        }.awaitAll()
+
+        if (scanGoal == DnsScanGoal.ANTI_SANCTION_UNBLOCK) {
+            raw.sortedWith(
+                compareBy<DnsE2EResult>(
+                    { !(it.isReachable && !it.isPoisoned) },
+                    { it.category != "Gaming" && it.category != "Custom" },
+                    { it.latencyMs },
+                ),
+            )
+        } else {
+            raw.sortedWith(
+                compareBy<DnsE2EResult>(
+                    { !(it.isReachable && !it.isPoisoned) },
+                    { !it.nsLeakVerified },
+                    { it.latencyMs },
+                ),
+            )
+        }
     }
 
     /** Anti-sanction + clean global resolvers (excludes domestic ISP resolvers that censor games/apps). */
@@ -218,6 +530,62 @@ object DnsE2EScanner {
             port = effectivePort,
             timeoutMs = timeoutMs,
         )
+        return buildResultFromOutcome(
+            candidate = candidate,
+            protoTag = "UDP/53",
+            aOutcome = aOutcome,
+            leakProbe = if (blackoutLeakCheck) {
+                { targetNs, qType ->
+                    DnsWireCodec.sendUdpDnsQuery(
+                        resolverIp = cleanIp,
+                        domain = targetNs,
+                        qType = qType,
+                        port = effectivePort,
+                        timeoutMs = timeoutMs,
+                    )
+                }
+            } else {
+                null
+            },
+            tunnelNameserver = tunnelNameserver,
+        )
+    }
+
+    fun probeSingleWithProtocol(
+        candidate: DnsResolverCandidate,
+        protocol: DnsScanProtocol,
+        probeDomain: String = "youtube.com",
+        timeoutMs: Int = 1_800,
+        blackoutLeakCheck: Boolean = false,
+        tunnelNameserver: String = "",
+    ): DnsE2EResult = when (protocol) {
+        DnsScanProtocol.UDP_53 -> probeSingle(
+            candidate = candidate,
+            probeDomain = probeDomain,
+            timeoutMs = timeoutMs,
+            blackoutLeakCheck = blackoutLeakCheck,
+            tunnelNameserver = tunnelNameserver,
+        )
+        DnsScanProtocol.DOH_HTTPS -> {
+            val url = if (candidate.ip.startsWith("http", ignoreCase = true)) candidate.ip else "https://${candidate.ip}/dns-query"
+            val outcome = DnsWireCodec.probeDohWire(url, probeDomain, DnsWireCodec.QTYPE_A, timeoutMs = timeoutMs.coerceAtLeast(2500))
+            buildResultFromOutcome(candidate, "DoH", outcome, leakProbe = null, tunnelNameserver = tunnelNameserver)
+        }
+        DnsScanProtocol.DOT_853 -> {
+            val cleanHost = candidate.ip.removePrefix("tls://").substringBefore(':')
+            val dotPort = candidate.ip.removePrefix("tls://").substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: 853
+            val outcome = DnsWireCodec.probeDotWire(cleanHost, probeDomain, DnsWireCodec.QTYPE_A, port = dotPort, timeoutMs = timeoutMs.coerceAtLeast(2500))
+            buildResultFromOutcome(candidate, "DoT", outcome, leakProbe = null, tunnelNameserver = tunnelNameserver)
+        }
+    }
+
+    private fun buildResultFromOutcome(
+        candidate: DnsResolverCandidate,
+        protoTag: String,
+        aOutcome: DnsWireCodec.DnsProbeOutcome,
+        leakProbe: ((domain: String, qType: Int) -> DnsWireCodec.DnsProbeOutcome)?,
+        tunnelNameserver: String,
+    ): DnsE2EResult {
         val decoded = aOutcome.decoded
         if (decoded == null) {
             return DnsE2EResult(
@@ -228,8 +596,8 @@ object DnsE2EScanner {
                 isReachable = false,
                 isPoisoned = false,
                 resolvedSampleIp = null,
-                statusNoteEn = "UDP/53 timed out",
-                statusNoteFa = "عدم پاسخ پورت ۵۳",
+                statusNoteEn = "$protoTag timed out",
+                statusNoteFa = "عدم پاسخ $protoTag",
                 nsLeakVerified = false,
                 leakStatus = DnsLeakStatus.TIMEOUT,
             )
@@ -286,16 +654,10 @@ object DnsE2EScanner {
             )
         }
 
-        if (blackoutLeakCheck) {
+        if (leakProbe != null) {
             val targetNs = tunnelNameserver.trim().ifBlank { "cloudflare.com" }
             val qType = if (tunnelNameserver.isNotBlank()) DnsWireCodec.QTYPE_TXT else DnsWireCodec.QTYPE_NS
-            val leakOutcome = DnsWireCodec.sendUdpDnsQuery(
-                resolverIp = cleanIp,
-                domain = targetNs,
-                qType = qType,
-                port = effectivePort,
-                timeoutMs = timeoutMs,
-            )
+            val leakOutcome = leakProbe(targetNs, qType)
             val leakDecoded = leakOutcome.decoded
             val forwarded = leakDecoded != null &&
                 leakDecoded.isSuccessNoError &&
@@ -344,8 +706,8 @@ object DnsE2EScanner {
             isReachable = true,
             isPoisoned = false,
             resolvedSampleIp = answerIp,
-            statusNoteEn = "Clean E2E ($answerIp)",
-            statusNoteFa = "پاسخ سالم ($answerIp)",
+            statusNoteEn = "Clean $protoTag ($answerIp)",
+            statusNoteFa = "پاسخ سالم $protoTag ($answerIp)",
             nsLeakVerified = false,
             leakStatus = DnsLeakStatus.EXTERNAL_LEAK_OPEN,
         )

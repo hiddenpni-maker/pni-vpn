@@ -513,7 +513,7 @@ class AetherArgBuilder @Inject constructor() {
             }
             DnsTunnelMode.DOT, DnsTunnelMode.PDOQ -> {
                 add("-dot")
-                add(addr.removePrefix("quic://").removePrefix("https://"))
+                add(addr.removePrefix("quic://").removePrefix("tls://").removePrefix("https://"))
             }
             DnsTunnelMode.UDP, DnsTunnelMode.SUPER_DNS, DnsTunnelMode.FAST_DNS -> {
                 add("-udp")

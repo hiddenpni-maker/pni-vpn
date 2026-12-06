@@ -191,6 +191,8 @@ class WindowsStore(
 
     companion object {
         fun defaultDataDir(): File {
+            val overrideDir = System.getenv("PNIFOX_DATA_DIR")?.takeIf { it.isNotBlank() }
+            if (overrideDir != null) return File(overrideDir)
             val appData = System.getenv("APPDATA")?.takeIf { it.isNotBlank() }
                 ?: System.getProperty("user.home")
             return File(appData, "pnifox")

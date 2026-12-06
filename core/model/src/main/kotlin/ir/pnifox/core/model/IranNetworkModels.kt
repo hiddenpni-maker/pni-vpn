@@ -86,6 +86,12 @@ object IranPresetsCatalog {
         DnsResolverPreset("google_doh", "Google DoH", "گوگل DoH امن", "https://dns.google/dns-query", DnsTunnelMode.DOH, "HTTPS encrypted DNS", "ضد شنود DNS", "DoH"),
         DnsResolverPreset("cf_doh", "Cloudflare DoH", "کلودفلر DoH امن", "https://cloudflare-dns.com/dns-query", DnsTunnelMode.DOH, "Encrypted HTTPS port 443", "رمزنگاری HTTPS پورت ۴۴۳", "DoH"),
         DnsResolverPreset("cf_pdoq", "Cloudflare PDoQ", "کلودفلر PDoQ", "quic://dns.cloudflare.com", DnsTunnelMode.PDOQ, "QUIC low-latency DNS", "پاسخ سریع روی QUIC", "PDoQ"),
+        DnsResolverPreset("adguard_doh", "AdGuard DoH (AdBlock)", "ادگارد DoH (تبلیغ‌گیر)", "https://dns.adguard-dns.com/dns-query", DnsTunnelMode.DOH, "HTTPS + built-in AdBlock", "HTTPS + مسدودساز تبلیغات", "DoH"),
+        DnsResolverPreset("quad9_doh", "Quad9 DoH", "کواد۹ DoH امن", "https://dns.quad9.net/dns-query", DnsTunnelMode.DOH, "Malware-protected HTTPS DNS", "DNS امن ضدبدافزار HTTPS", "DoH"),
+        DnsResolverPreset("shecan_doh", "Shecan DoH", "شکن DoH ضدتحریم", "https://free.shecan.ir/dns-query", DnsTunnelMode.DOH, "Encrypted Iranian anti-sanction DoH", "شکن رمزنگاری‌شده روی HTTPS", "DoH"),
+        DnsResolverPreset("cf_dot", "Cloudflare DoT (:853)", "کلودفلر DoT امن", "tls://one.one.one.one:853", DnsTunnelMode.DOT, "TLS :853 encrypted DNS", "رمزنگاری TLS روی پورت ۸۵۳", "DoT"),
+        DnsResolverPreset("google_dot", "Google DoT (:853)", "گوگل DoT امن", "tls://dns.google:853", DnsTunnelMode.DOT, "Google TLS :853 DNS", "گوگل TLS پورت ۸۵۳", "DoT"),
+        DnsResolverPreset("adguard_dot", "AdGuard DoT (:853)", "ادگارد DoT امن", "tls://dns.adguard-dns.com:853", DnsTunnelMode.DOT, "AdBlock over TLS :853", "تبلیغ‌گیر روی TLS ۸۵۳", "DoT"),
         DnsResolverPreset("quad9_unfiltered", "Quad9 Unfiltered", "کواد۹ بدون فیلتر", "9.9.9.10:53", DnsTunnelMode.UDP, "Global fast UDP resolver (DNSTT & Gaming)", "DNS سریع جهانی بدون سانسور داخلی", "Global"),
         // Gaming & Anti-Sanction low-ping DNS presets
         DnsResolverPreset("radar_game", "Radar Game Anti-Sanction", "رادار گیم (ضدتحریم)", "10.202.10.10:53", DnsTunnelMode.UDP, "Lowest ping for sanctioned games (COD/Valorant/FIFA)", "کمترین پینگ برای بازی‌های تحریمی (کالاف/ولورانت/فیفا)", "Game"),

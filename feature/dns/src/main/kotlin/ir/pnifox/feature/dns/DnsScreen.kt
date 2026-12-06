@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -77,8 +78,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.ConnectionMode
+import ir.pnifox.core.model.DnsEducationCatalog
 import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsInnerProtocol
+import ir.pnifox.core.model.DnsOptionGuide
 import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.TunnelState
@@ -100,6 +103,9 @@ import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
 import ir.pnifox.core.vpn.BlackoutDiagnosisLevel
 import ir.pnifox.core.vpn.DnsLeakStatus
+import ir.pnifox.core.vpn.DnsRangePresetId
+import ir.pnifox.core.vpn.DnsScanGoal
+import ir.pnifox.core.vpn.DnsScanProtocol
 import ir.pnifox.core.vpn.TelegramProxyToolkit
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -363,6 +369,11 @@ fun DnsRoute(
                             )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    DnsOptionGuidePanel(
+                        guide = DnsEducationCatalog.guideForEngine(state.settings.engineType),
+                        isFa = isFa,
+                    )
                 }
             }
 
@@ -433,6 +444,11 @@ fun DnsRoute(
                         onSelect = viewModel::setMode,
                         icon = Icons.Rounded.Dns,
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DnsOptionGuidePanel(
+                        guide = DnsEducationCatalog.guideForProtocol(state.settings.mode),
+                        isFa = isFa,
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -621,19 +637,25 @@ fun DnsRoute(
                 }
             }
 
-            // 3. Zero-ICMP Port-53 Blackout Leak & Resolver Scanner + Plain-Language Diagnosis
+            // 3. SlipNet-Grade Pro DNS & CIDR Leak Scanner + Plain-Language Diagnosis
             item {
                 var customScanCsv by remember { mutableStateOf("") }
+                var customTestDomain by remember { mutableStateOf("") }
+                var selectedRange by remember { mutableStateOf(DnsRangePresetId.RECOMMENDED_ALL) }
+                var selectedProtocol by remember { mutableStateOf(DnsScanProtocol.UDP_53) }
+                var selectedGoal by remember { mutableStateOf(DnsScanGoal.BLACKOUT_NS_LEAK) }
+                var onlyCleanResults by remember { mutableStateOf(false) }
+
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             PnifoxSectionLabel(
-                                title = tr("Port-53 Blackout Leak Scanner", "اسکنر نشتی پورت ۵۳ (مخابرات، شاتل و جهانی)"),
+                                title = tr("SlipNet Pro DNS & CIDR Scanner", "اسکنر حرفه‌ای DNS و رنج‌های آماده (الگوی SlipNet)"),
                             )
                             Text(
                                 text = tr(
-                                    "Probes domestic ISP & global DNS over UDP/53, rejects 10.10.34.x poisoning, and checks real NS leak.",
-                                    "DNSهای مخابرات، شاتل، رادار، شکن و جهانی را با تست نشتی خارجی روی پورت ۵۳ می‌سنجد.",
+                                    "Scan ISP/Anycast CIDR presets over UDP/53, DoH, or DoT; detect 10.10.34.x poisoning & external NS leaks.",
+                                    "اسکن رنج‌های آماده اپراتور، گیم و کلودفلر روی UDP/53، DoH یا DoT همراه با تشخیص مسموم‌سازی و نشتی واقعی.",
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -642,14 +664,22 @@ fun DnsRoute(
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
-                            onClick = { viewModel.runE2eDnsScan(customScanCsv, blackoutLeakCheck = true) },
+                            onClick = {
+                                viewModel.runE2eDnsScan(
+                                    extraCsv = customScanCsv,
+                                    rangePreset = selectedRange,
+                                    scanGoal = selectedGoal,
+                                    protocol = selectedProtocol,
+                                    customProbeDomain = customTestDomain,
+                                )
+                            },
                             enabled = !state.isScanningE2e,
                             shape = RoundedCornerShape(10.dp),
                         ) {
                             if (state.isScanningE2e) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Scan Leak", "اسکن نشتی"),
+                                if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Start Scan", "شروع اسکن"),
                                 maxLines = 2,
                                 textAlign = TextAlign.Center,
                                 overflow = TextOverflow.Ellipsis,
@@ -657,10 +687,71 @@ fun DnsRoute(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = tr("Scan Protocol & Purpose:", "پروتکل و هدف اسکن:"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DnsScanProtocol.entries.forEach { proto ->
+                            FilterChip(
+                                selected = selectedProtocol == proto,
+                                onClick = { selectedProtocol = proto },
+                                label = { Text(if (isFa) proto.labelFa else proto.labelEn, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                        DnsScanGoal.entries.forEach { goal ->
+                            FilterChip(
+                                selected = selectedGoal == goal,
+                                onClick = { selectedGoal = goal },
+                                label = { Text(if (isFa) goal.labelFa else goal.labelEn, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    if (selectedProtocol == DnsScanProtocol.UDP_53) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = tr("Ready IP Ranges (1-Tap):", "رنج‌های آی‌پی آماده (تک‌کلیک):"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DnsRangePresetId.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = selectedRange == preset,
+                                    onClick = { selectedRange = preset },
+                                    label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (isFa) selectedRange.hintFa else selectedRange.hintEn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = customScanCsv,
                         onValueChange = { customScanCsv = it },
-                        label = { Text(tr("Extra Custom IPs (comma-separated, optional)", "آی‌پی رِزالور دلخواه اضافه (با کاما)")) },
+                        label = {
+                            Text(
+                                tr(
+                                    "Extra IPs / CIDR / Range (e.g. 178.22.122.0/24 or 10.202.10.1-50)",
+                                    "IP یا رنج دلخواه (مثلاً 178.22.122.0/24 یا 10.202.10.1-50)",
+                                ),
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = customTestDomain,
+                        onValueChange = { customTestDomain = it },
+                        label = { Text(tr("Custom Test Domain (Optional, e.g. youtube.com)", "دامنه تست دلخواه (اختیاری، مثلاً youtube.com)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -694,7 +785,7 @@ fun DnsRoute(
                                 )
                                 diag.bestLeakIp?.let { bestIp ->
                                     Button(
-                                        onClick = { viewModel.applyScannedDnsIp(bestIp) },
+                                        onClick = { viewModel.applyScannedDnsIp(bestIp, protocol = selectedProtocol) },
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
                                         Text(tr("Apply Best DNS ($bestIp)", "اعمال بهترین DNS ($bestIp)"), maxLines = 1)
@@ -705,8 +796,25 @@ fun DnsRoute(
                     }
                     if (state.e2eResults.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
+                        val displayed = remember(state.e2eResults, onlyCleanResults) {
+                            val list = if (onlyCleanResults) state.e2eResults.filter { it.isReachable && !it.isPoisoned } else state.e2eResults
+                            list.take(60)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = onlyCleanResults,
+                                onClick = { onlyCleanResults = !onlyCleanResults },
+                                label = { Text(tr("Clean / Open Only (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})", "فقط سالم / باز (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})"), style = MaterialTheme.typography.labelSmall) },
+                            )
+                            Text(
+                                text = tr("Showing ${displayed.size}/${state.e2eResults.size}", "نمایش ${displayed.size} از ${state.e2eResults.size}"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.e2eResults.forEach { res ->
+                            displayed.forEach { res ->
                                 val statusColor = when {
                                     res.isPoisoned || res.leakStatus == DnsLeakStatus.TIMEOUT -> Color(0xFFEF4444)
                                     res.nsLeakVerified -> Color(0xFF10B981)
@@ -722,7 +830,7 @@ fun DnsRoute(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Column(modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                                             Text("${res.label} (${res.ip})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                                             Text(
                                                 text = if (isFa) res.statusNoteFa else res.statusNoteEn,
@@ -736,11 +844,23 @@ fun DnsRoute(
                                         }
                                         if (res.isReachable && !res.isPoisoned) {
                                             Spacer(Modifier.width(6.dp))
+                                            val rowProto = when {
+                                                res.ip.startsWith("https://", ignoreCase = true) -> DnsScanProtocol.DOH_HTTPS
+                                                res.ip.startsWith("tls://", ignoreCase = true) || res.ip.endsWith(":853") -> DnsScanProtocol.DOT_853
+                                                else -> DnsScanProtocol.UDP_53
+                                            }
                                             OutlinedButton(
-                                                onClick = { viewModel.applyScannedDnsIp(res.ip) },
+                                                onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = false) },
                                                 shape = RoundedCornerShape(8.dp),
                                             ) {
-                                                Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall)
+                                                Text(tr("1st", "اول"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Spacer(Modifier.width(4.dp))
+                                            OutlinedButton(
+                                                onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = true) },
+                                                shape = RoundedCornerShape(8.dp),
+                                            ) {
+                                                Text(tr("2nd", "دوم"), style = MaterialTheme.typography.labelSmall)
                                             }
                                         }
                                     }
@@ -1035,6 +1155,11 @@ fun DnsRoute(
                                 )
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        DnsOptionGuidePanel(
+                            guide = DnsEducationCatalog.guideForInnerProtocol(state.settings.innerProtocol),
+                            isFa = isFa,
+                        )
 
                         AnimatedVisibility(visible = state.settings.innerProtocol == DnsInnerProtocol.SSH) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -1231,5 +1356,70 @@ fun DnsRoute(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun DnsOptionGuidePanel(
+    guide: DnsOptionGuide,
+    isFa: Boolean,
+) {
+    var expanded by remember(guide.titleEn) { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = if (isFa) "${guide.titleFa}: ${guide.bestForFa}" else "${guide.titleEn}: ${guide.bestForEn}",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = if (expanded) 5 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = tr("Toggle guide details", "باز و بسته کردن راهنما"),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).semantics(mergeDescendants = true) {},
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (isFa) "• چه زمانی به کارت نمی‌آید: ${guide.notForFa}" else "• When NOT needed: ${guide.notForEn}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFF59E0B),
+                    )
+                    Text(
+                        text = if (isFa) "• مزایا: ${guide.prosFa}" else "• Pros: ${guide.prosEn}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF10B981),
+                    )
+                    Text(
+                        text = if (isFa) "• معایب: ${guide.consFa}" else "• Cons: ${guide.consEn}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }

@@ -124,7 +124,17 @@ fun main(args: Array<String>) {
     }
     application {
     val holder = remember { DesktopStateHolder() }
-    val instanceLock = remember { WindowsSecurityHelper.acquireSingleInstanceLock(holder.store.dataDir) }
+    val instanceLock = remember {
+        var lock = WindowsSecurityHelper.acquireSingleInstanceLock(holder.store.dataDir)
+        if (lock == null && args.contains("--elevated-attempt")) {
+            repeat(15) {
+                if (lock != null) return@repeat
+                Thread.sleep(120L)
+                lock = WindowsSecurityHelper.acquireSingleInstanceLock(holder.store.dataDir)
+            }
+        }
+        lock
+    }
     val state by holder.uiState.collectAsState()
     var windowVisible by remember { mutableStateOf(true) }
 

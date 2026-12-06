@@ -1,5 +1,7 @@
 package ir.pnifox.core.ui
 
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -7,8 +9,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -23,6 +31,7 @@ import ir.pnifox.core.model.ThemeModePref
 
 val LocalAppLanguage = compositionLocalOf { AppLanguage.ENGLISH }
 val LocalPnifoxDarkMode = compositionLocalOf { true }
+val LocalTouchExplorationEnabled = compositionLocalOf { false }
 
 @Composable
 fun tr(en: String, fa: String): String =
@@ -161,11 +170,29 @@ fun PnifoxTheme(
         )
     }
 
+    val context = LocalContext.current
+    val accessibilityManager = remember(context) {
+        context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    }
+    var touchExplorationEnabled by remember(accessibilityManager) {
+        mutableStateOf(accessibilityManager?.isTouchExplorationEnabled == true)
+    }
+    DisposableEffect(accessibilityManager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
+            touchExplorationEnabled = enabled
+        }
+        accessibilityManager?.addTouchExplorationStateChangeListener(listener)
+        onDispose {
+            accessibilityManager?.removeTouchExplorationStateChangeListener(listener)
+        }
+    }
+
     val layoutDir = if (language == AppLanguage.PERSIAN) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDir,
         LocalAppLanguage provides language,
         LocalPnifoxDarkMode provides isDark,
+        LocalTouchExplorationEnabled provides touchExplorationEnabled,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

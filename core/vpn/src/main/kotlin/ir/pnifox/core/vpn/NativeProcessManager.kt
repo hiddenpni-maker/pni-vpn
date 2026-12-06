@@ -316,7 +316,7 @@ class NativeProcessManager @Inject constructor(
                 onEndpointDiscovered = onEndpointDiscovered,
                 bindTimeoutOverrideMs = if (gaming.preferQuicV2H3) 15_000L else null,
             )
-            if (primaryErr != null && gaming.preferQuicV2H3) {
+            if (primaryErr != null && gaming.preferQuicV2H3 && currentCoroutineContext().isActive) {
                 logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 15s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
                 onStageUpdate(
                     "QUIC UDP blocked — switching to fast MASQUE HTTP/2...",
@@ -328,6 +328,8 @@ class NativeProcessManager @Inject constructor(
                     quicV2Enabled = false,
                 )
                 startAetherDaemon(gamingApp, fallbackH2, onStageUpdate, onEndpointDiscovered)
+            } else if (!currentCoroutineContext().isActive) {
+                null
             } else {
                 primaryErr
             }
@@ -583,6 +585,7 @@ class NativeProcessManager @Inject constructor(
             )
             if (fastAarErr == null) return null
             officialPsiphonSessionActive = false
+            if (!currentCoroutineContext().isActive) return null
             lastError = fastAarErr
         }
 
@@ -681,6 +684,7 @@ class NativeProcessManager @Inject constructor(
 
         // Stage 3 (Severe National Blackout Rescue): Official Psiphon-AAR with ALL protocols unlocked
         // (allows Inproxy WebRTC / TLS-OSSH / Conjure / QUIC when CDN domain-fronting itself is blocked)
+        if (!currentCoroutineContext().isActive) return null
         if (hasBundledOfficialAar) {
             onStageUpdate(
                 "Blackout Rescue: Trying All Official Psiphon Transports (Inproxy/TLS/CDN)...",

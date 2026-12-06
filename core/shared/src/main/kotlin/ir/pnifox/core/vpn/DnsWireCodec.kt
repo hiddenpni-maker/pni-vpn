@@ -13,6 +13,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.random.Random
 
 /**
@@ -326,6 +328,81 @@ object DnsWireCodec {
                 firstIpv4 = null,
                 isPoisoned = false,
                 errorMessage = err.message ?: "DoH connection error",
+            )
+        }
+    }
+
+    /**
+     * RFC 7858 DNS-over-TLS probe on TCP port 853 (or custom port) using 2-byte length framing.
+     */
+    fun probeDotWire(
+        resolverHost: String,
+        domain: String,
+        qType: Int = QTYPE_A,
+        port: Int = 853,
+        timeoutMs: Int = 3500,
+    ): DnsProbeOutcome {
+        val cleanHost = resolverHost.trim()
+            .removePrefix("tls://")
+            .removePrefix("quic://")
+            .substringBefore('/')
+            .substringBefore(':')
+        if (cleanHost.isBlank()) {
+            return DnsProbeOutcome(null, null, null, false, "Empty DoT host")
+        }
+        val txId = Random.nextInt(1, 0xFFFE)
+        val wireQuery = buildDnsQuery(domain, qType, txId)
+        return runCatching {
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            (factory.createSocket() as SSLSocket).use { sock ->
+                sock.soTimeout = timeoutMs
+                sock.connect(InetSocketAddress(cleanHost, port), timeoutMs)
+                sock.startHandshake()
+                val out = sock.outputStream
+                val framed = ByteArray(wireQuery.size + 2)
+                framed[0] = ((wireQuery.size ushr 8) and 0xFF).toByte()
+                framed[1] = (wireQuery.size and 0xFF).toByte()
+                System.arraycopy(wireQuery, 0, framed, 2, wireQuery.size)
+                val t0 = System.nanoTime()
+                out.write(framed)
+                out.flush()
+                val inp = sock.inputStream
+                val lenHi = inp.read()
+                val lenLo = inp.read()
+                if (lenHi < 0 || lenLo < 0) {
+                    return@use DnsProbeOutcome(null, null, null, false, "DoT stream closed (EOF)")
+                }
+                val msgLen = (lenHi shl 8) or lenLo
+                if (msgLen < 12 || msgLen > 4096) {
+                    return@use DnsProbeOutcome(null, null, null, false, "Invalid DoT length $msgLen")
+                }
+                val buf = ByteArray(msgLen)
+                var readTotal = 0
+                while (readTotal < msgLen) {
+                    val n = inp.read(buf, readTotal, msgLen - readTotal)
+                    if (n <= 0) break
+                    readTotal += n
+                }
+                val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                val decoded = decodeDnsResponse(buf, readTotal)
+                    ?: return@use DnsProbeOutcome(null, null, null, false, "Malformed DoT response")
+                val firstIp = decoded.firstIpv4
+                val poisoned = firstIp != null && isPoisonedOrSinkholeIp(firstIp)
+                DnsProbeOutcome(
+                    latencyMs = if (decoded.isSuccessNoError) rttMs else null,
+                    decoded = decoded,
+                    firstIpv4 = firstIp,
+                    isPoisoned = poisoned,
+                    errorMessage = if (!decoded.isSuccessNoError) rcodeLabel(decoded.rcode) else null,
+                )
+            }
+        }.getOrElse { err ->
+            DnsProbeOutcome(
+                latencyMs = null,
+                decoded = null,
+                firstIpv4 = null,
+                isPoisoned = false,
+                errorMessage = err.message ?: "DoT connection error",
             )
         }
     }

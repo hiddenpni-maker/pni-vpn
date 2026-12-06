@@ -390,7 +390,7 @@ class WindowsVpnController(
                                     onLastLine = { lastLogLine = it },
                                     bindTimeoutOverrideMs = if (gaming.preferQuicV2H3) 15_000L else null,
                                 )
-                                if (primaryErr != null && gaming.preferQuicV2H3) {
+                                if (primaryErr != null && gaming.preferQuicV2H3 && !userRequestedDisconnect && currentCoroutineContext().isActive) {
                                     logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 15s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
                                     if (_tunnelState.value is TunnelState.Connecting) {
                                         _tunnelState.value = TunnelState.Connecting(
@@ -421,6 +421,8 @@ class WindowsVpnController(
                                         },
                                         onLastLine = { lastLogLine = it },
                                     )
+                                } else if (userRequestedDisconnect || !currentCoroutineContext().isActive) {
+                                    null
                                 } else {
                                     primaryErr
                                 }
@@ -603,7 +605,11 @@ class WindowsVpnController(
                 }
 
                 val exposedSocksPort = if (isMhrProxyOnly || tunMode == WindowsTunnelMode.TUN_WINTUN) internalSocksPort else gatewaySocksPort
-                val activeDnsLabel = if (section == ActiveSectionEngine.GAMING) persisted.gamingSettings.selectedDnsIp else app.localDns.ifBlank { "1.1.1.1" }
+                val activeDnsLabel = if (section == ActiveSectionEngine.GAMING) {
+                    IranPresetsCatalog.sanitizeGamingDnsIp(persisted.gamingSettings.selectedDnsIp)
+                } else {
+                    app.localDns.ifBlank { "1.1.1.1" }
+                }
                 val modeStr = if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) (if (WindowsPrivilegeHelper.isWindows()) "Wintun VPN" else "Linux TUN") else "System Proxy"
                 val netSummary = "$modeStr • DNS $activeDnsLabel" + if (app.bypassIranEnabled) " • Bypass IR" else ""
                 val connected = TunnelState.Connected(
@@ -843,7 +849,7 @@ class WindowsVpnController(
             else -> null
         }
 
-        if (effectiveErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null) {
+        if (effectiveErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null && !userRequestedDisconnect && currentCoroutineContext().isActive) {
             onStage("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
             logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast on Windows; retrying with fresh scan...")
             runCatching { proc.destroyForcibly() }
@@ -1483,6 +1489,10 @@ class WindowsVpnController(
             System.getenv("APPDATA")?.takeIf { it.isNotBlank() }?.let { appData ->
                 File(File(appData, "mhrv-rs"), "ca").deleteRecursively()
             }
+            System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let { home ->
+                File(File(home, ".local/share/mhrv-rs"), "ca").deleteRecursively()
+                File(File(home, ".config/mhrv-rs"), "ca").deleteRecursively()
+            }
             val stillPresent = queryMhrCaInstalled()
             _isMhrCaInstalled.value = stillPresent
             if (stillPresent) {
@@ -1626,6 +1636,7 @@ class WindowsVpnController(
             .filter { iface ->
                 iface.isUp && !iface.isLoopback && !iface.isVirtual &&
                     !iface.name.contains("wintun", ignoreCase = true) &&
+                    !iface.name.contains("pnifox", ignoreCase = true) &&
                     !iface.displayName.contains("wintun", ignoreCase = true) &&
                     !iface.displayName.contains("pnifox", ignoreCase = true)
             }
@@ -2081,18 +2092,44 @@ class WindowsVpnController(
     suspend fun scanDnsE2E(
         extraCsv: String = "",
         onProgress: ((Int, Int) -> Unit)? = null,
+    ): List<DnsE2EResult> {
+        val dns = store.stateFlow.value.dnsSettings
+        val goal = if (dns.engineType == DnsEngineType.DNS_CHANGER) {
+            ir.pnifox.core.vpn.DnsScanGoal.ANTI_SANCTION_UNBLOCK
+        } else {
+            ir.pnifox.core.vpn.DnsScanGoal.BLACKOUT_NS_LEAK
+        }
+        return scanDnsE2EPro(
+            rangePreset = ir.pnifox.core.vpn.DnsRangePresetId.RECOMMENDED_ALL,
+            scanGoal = goal,
+            protocol = ir.pnifox.core.vpn.DnsScanProtocol.UDP_53,
+            extraCsv = extraCsv,
+            customProbeDomain = "",
+            onProgress = onProgress,
+        )
+    }
+
+    suspend fun scanDnsE2EPro(
+        rangePreset: ir.pnifox.core.vpn.DnsRangePresetId = ir.pnifox.core.vpn.DnsRangePresetId.RECOMMENDED_ALL,
+        scanGoal: ir.pnifox.core.vpn.DnsScanGoal = ir.pnifox.core.vpn.DnsScanGoal.BLACKOUT_NS_LEAK,
+        protocol: ir.pnifox.core.vpn.DnsScanProtocol = ir.pnifox.core.vpn.DnsScanProtocol.UDP_53,
+        extraCsv: String = "",
+        customProbeDomain: String = "",
+        onProgress: ((Int, Int) -> Unit)? = null,
     ): List<DnsE2EResult> = withContext(Dispatchers.IO) {
         val dns = store.stateFlow.value.dnsSettings
-        val results = DnsE2EScanner.scanResolversForEngine(
-            engineType = dns.engineType,
-            extraIpsCsv = extraCsv,
+        val results = ir.pnifox.core.vpn.DnsE2EScanner.scanPro(
+            rangePreset = rangePreset,
+            scanGoal = scanGoal,
+            protocol = protocol,
+            extraInput = extraCsv,
+            customProbeDomain = customProbeDomain,
             tunnelNameserver = dns.nameserver,
-            blackoutLeakCheck = true,
             onProgress = onProgress,
         )
         val cleanCount = results.count { it.isReachable && !it.isPoisoned }
         val poisonedCount = results.count { it.isPoisoned }
-        logs.append("DNS-E2E", LogLevel.INFO, "Zero-ICMP Port-53 scan complete (${dns.engineType.name}): $cleanCount clean, $poisonedCount poisoned (10.10.34.x).")
+        logs.append("DNS-E2E", LogLevel.INFO, "Pro DNS scan (${rangePreset.name}/${protocol.name}): $cleanCount clean, $poisonedCount poisoned.")
         results
     }
 }

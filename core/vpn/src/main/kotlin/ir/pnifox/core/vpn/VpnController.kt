@@ -3,6 +3,7 @@ package ir.pnifox.core.vpn
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.view.accessibility.AccessibilityManager
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ir.pnifox.core.database.PnifoxDataRepository
@@ -11,12 +12,14 @@ import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.ConnectionError
 import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.DnsEngineType
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.NativeBinaryStatus
 import ir.pnifox.core.model.TunnelState
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -71,10 +75,10 @@ class VpnStateHolder @Inject constructor() {
     }
 
     fun updateSpeed(rxBps: Long, txBps: Long, rxDelta: Long, txDelta: Long) {
-        _rxSpeedBps.value = rxBps
-        _txSpeedBps.value = txBps
-        _sessionRxBytes.value += rxDelta
-        _sessionTxBytes.value += txDelta
+        if (_rxSpeedBps.value != rxBps) _rxSpeedBps.value = rxBps
+        if (_txSpeedBps.value != txBps) _txSpeedBps.value = txBps
+        if (rxDelta > 0L) _sessionRxBytes.value += rxDelta
+        if (txDelta > 0L) _sessionTxBytes.value += txDelta
     }
 
     fun resetSessionCounters() {
@@ -82,6 +86,11 @@ class VpnStateHolder @Inject constructor() {
         _sessionTxBytes.value = 0L
     }
 }
+
+internal fun Context.isTouchExplorationEnabledNow(): Boolean = runCatching {
+    val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    am?.isEnabled == true && am.isTouchExplorationEnabled
+}.getOrDefault(false)
 
 @Singleton
 class VpnController @Inject constructor(
@@ -161,7 +170,7 @@ class VpnController @Inject constructor(
             connected.section == ActiveSectionEngine.GAMING && gaming.mode == ir.pnifox.core.model.GamingMode.DNS_ANTI_SANCTION ->
                 ir.pnifox.core.model.DnsTunnelSettings().copy(
                     mode = ir.pnifox.core.model.DnsTunnelMode.UDP,
-                    resolverAddress = gaming.selectedDnsIp,
+                    resolverAddress = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp),
                 )
             else -> null
         }
@@ -336,7 +345,8 @@ class VpnController @Inject constructor(
                     val endpoint = when (section) {
                         ActiveSectionEngine.AETHER -> "${discoveredIp ?: aetherSettings.endpointIp}:${discoveredPort ?: aetherSettings.endpointPort}"
                         ActiveSectionEngine.GAMING -> when (gamingSettings.mode) {
-                            ir.pnifox.core.model.GamingMode.DNS_ANTI_SANCTION -> "Game DNS • ${gamingSettings.selectedDnsIp}"
+                            ir.pnifox.core.model.GamingMode.DNS_ANTI_SANCTION ->
+                                "Game DNS • ${IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)}"
                             ir.pnifox.core.model.GamingMode.LOCAL_DPI_DESYNC -> "Local DPI Desync (0-Server)"
                             ir.pnifox.core.model.GamingMode.AETHER_UDP_QUIC -> "Game WARP • ${discoveredIp ?: aetherSettings.endpointIp}"
                             ir.pnifox.core.model.GamingMode.CUSTOM_SERVER -> "Game Server • ${profile?.name ?: "-"}"
@@ -351,7 +361,11 @@ class VpnController @Inject constructor(
                         ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
                     }
                     val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
-                    val dnsLabel = if (section == ActiveSectionEngine.GAMING) gamingSettings.selectedDnsIp else appSettings.localDns.ifBlank { "1.1.1.1" }
+                    val dnsLabel = if (section == ActiveSectionEngine.GAMING) {
+                        IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)
+                    } else {
+                        appSettings.localDns.ifBlank { "1.1.1.1" }
+                    }
                     val netSummary = "Proxy :$effectiveSocksPort • DNS $dnsLabel" + if (appSettings.bypassIranEnabled) " • IR Bypass" else ""
                     stateHolder.updateState(
                         TunnelState.Connected(
@@ -381,23 +395,56 @@ class VpnController @Inject constructor(
         }
     }
 
+    @Volatile private var proxyStatsBatcher: TrafficTelemetryBatcher? = null
+
     private fun startProxyTrafficLoop() {
         proxyStatsJob?.cancel()
+        val batcher = TrafficTelemetryBatcher()
+        proxyStatsBatcher = batcher
         proxyStatsJob = scope.launch {
             val uid = android.os.Process.myUid()
             var lastRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
             var lastTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
-            while (stateHolder.tunnelState.value is TunnelState.Connected) {
-                delay(1500L)
-                val curRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
-                val curTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
-                val dRx = (curRx - lastRx).coerceAtLeast(0L)
-                val dTx = (curTx - lastTx).coerceAtLeast(0L)
-                lastRx = curRx
-                lastTx = curTx
-                stateHolder.updateSpeed((dRx * 1000L) / 1500L, (dTx * 1000L) / 1500L, dRx, dTx)
-                if (dRx > 0L || dTx > 0L) {
-                    runCatching { dataRepo.recordTrafficDelta(rxDelta = dRx, txDelta = dTx) }
+            try {
+                while (true) {
+                    val connected = stateHolder.tunnelState.value as? TunnelState.Connected ?: break
+                    delay(1500L)
+                    if (stateHolder.tunnelState.value !is TunnelState.Connected) break
+                    if (!processManager.isPrimaryDaemonAlive()) {
+                        logs.append("Proxy", LogLevel.WARN, "Native proxy core exited unexpectedly.")
+                        processManager.stopAll()
+                        stateHolder.updateState(
+                            TunnelState.Error(
+                                connected.section,
+                                ConnectionError.ProcessExited(-1, "Proxy core exited unexpectedly."),
+                            ),
+                        )
+                        break
+                    }
+                    val curRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+                    val curTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
+                    val dRx = (curRx - lastRx).coerceAtLeast(0L)
+                    val dTx = (curTx - lastTx).coerceAtLeast(0L)
+                    lastRx = curRx
+                    lastTx = curTx
+                    batcher.recordTick(rxDelta = dRx, txDelta = dTx)
+                    batcher.popUiUpdateIfDue(context.isTouchExplorationEnabledNow())?.let { ui ->
+                        stateHolder.updateSpeed(ui.rxBps, ui.txBps, ui.rxDelta, ui.txDelta)
+                    }
+                    batcher.popDbFlushIfDue()?.let { (rxFlush, txFlush) ->
+                        runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    batcher.popRemainingUi()?.let { ui ->
+                        if (ui.rxDelta > 0L || ui.txDelta > 0L) {
+                            stateHolder.updateSpeed(0L, 0L, ui.rxDelta, ui.txDelta)
+                        }
+                    }
+                    batcher.popRemainingDb()?.let { (rxFlush, txFlush) ->
+                        runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+                    }
                 }
             }
         }
@@ -407,6 +454,12 @@ class VpnController @Inject constructor(
         logs.append("Controller", LogLevel.INFO, "Disconnecting tunnel.")
         proxyConnectJob?.cancel()
         proxyStatsJob?.cancel()
+        proxyStatsBatcher?.popRemainingDb()?.let { (rxFlush, txFlush) ->
+            scope.launch(Dispatchers.IO) {
+                runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+            }
+        }
+        proxyStatsBatcher = null
         processManager.stopAll()
         if (PniVpnService.isRunning) {
             val stopIntent = Intent(context, PniVpnService::class.java).apply {

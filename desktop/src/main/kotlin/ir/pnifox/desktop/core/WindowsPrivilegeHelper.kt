@@ -69,19 +69,22 @@ object WindowsPrivilegeHelper {
     fun relaunchAsAdministrator(
         extraArgs: List<String> = emptyList(),
         waitForUacDecision: Boolean = false,
+        dataDirPath: String? = null,
     ): Result<Unit> = runCatching {
         val info = ProcessHandle.current().info()
         val cmd = info.command().orElse(null)
             ?: error("Unable to locate current pnifox executable path")
         val existingArgs = info.arguments().orElse(emptyArray()).toList()
-        val args = (existingArgs + extraArgs).distinct()
+        val args = (existingArgs + extraArgs + "--elevated-attempt").distinct()
         val workDir = File(System.getProperty("user.dir")).absolutePath
         if (!isWindows()) {
             val envArgs = buildList {
                 add("pkexec")
                 add("env")
-                System.getenv("DISPLAY")?.takeIf { it.isNotBlank() }?.let { add("DISPLAY=$it") }
-                System.getenv("XAUTHORITY")?.takeIf { it.isNotBlank() }?.let { add("XAUTHORITY=$it") }
+                dataDirPath?.takeIf { it.isNotBlank() }?.let { add("PNIFOX_DATA_DIR=$it") }
+                listOf("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS").forEach { key ->
+                    System.getenv(key)?.takeIf { it.isNotBlank() }?.let { add("$key=$it") }
+                }
                 add(cmd)
                 addAll(args)
             }

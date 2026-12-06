@@ -39,6 +39,17 @@ object VersionComparator {
         // Stable release (no pre-release suffix) supersedes same numeric pre-release (e.g. 2.0.0 > 2.0.0-phase1)
         return curPre.isNotBlank() && remPre.isBlank()
     }
+
+    /**
+     * Returns true when a cached installer artifact (`pnifox-2.9.0.apk`, `pnifox-update-2.9.0.deb.part`, etc.)
+     * belongs to [currentVersion] or an older version and can be safely deleted without losing a newer pending download.
+     */
+    fun isStaleCachedInstaller(fileName: String, currentVersion: String): Boolean {
+        val base = fileName.trim().removeSuffix(".part")
+        val versionRegex = Regex("""(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)""")
+        val matched = versionRegex.find(base)?.groupValues?.getOrNull(1) ?: return false
+        return !isRemoteNewer(currentVersion, matched)
+    }
 }
 
 class AppUpdateChecker {

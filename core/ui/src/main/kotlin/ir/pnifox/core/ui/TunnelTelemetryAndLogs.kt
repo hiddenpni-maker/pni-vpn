@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -182,7 +188,10 @@ private fun TelemetryMetricTile(
     PnifoxCard(
         modifier = modifier
             .heightIn(min = 84.dp)
-            .let { m -> if (onClick != null) m.clip(RoundedCornerShape(PnifoxRadius.lg)).clickable(onClick = onClick) else m },
+            .let { m -> if (onClick != null) m.clip(RoundedCornerShape(PnifoxRadius.lg)).clickable(onClick = onClick) else m }
+            .semantics(mergeDescendants = true) {
+                if (onClick != null) role = Role.Button
+            },
         highlighted = highlighted,
         contentPadding = 12.dp,
     ) {
@@ -238,10 +247,11 @@ fun LiveActivityLogPanel(
     modifier: Modifier = Modifier,
 ) {
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
+    val touchExploration = LocalTouchExplorationEnabled.current
     val recent = remember(logs) { logs.takeLast(25) }
     val listState = rememberLazyListState()
-    LaunchedEffect(recent.size) {
-        if (recent.isNotEmpty()) {
+    LaunchedEffect(recent.size, touchExploration) {
+        if (!touchExploration && recent.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(recent.lastIndex) }
         }
     }
@@ -305,20 +315,29 @@ fun LiveActivityLogPanel(
                 )
             }
             IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Logs", modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.ContentCopy, contentDescription = tr("Copy Logs", "کپی لاگ"), modifier = Modifier.size(17.dp))
             }
             IconButton(onClick = onExpandAll, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Rounded.OpenInFull, contentDescription = "Open Full Logs", modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.OpenInFull, contentDescription = tr("Open Full Logs", "باز کردن لاگ کامل"), modifier = Modifier.size(17.dp))
             }
         }
         Spacer(Modifier.height(8.dp))
+        val latestLogSummary = recent.lastOrNull()?.let { "${it.tag}: ${it.message}" }.orEmpty()
+        val consoleTalkBackDesc = if (latestLogSummary.isNotBlank()) {
+            tr("Live core log window. Latest: $latestLogSummary", "پنجره لاگ زنده. آخرین وضعیت: $latestLogSummary")
+        } else {
+            tr("Live core log window. No log entries yet.", "پنجره لاگ زنده. هنوز پیامی ثبت نشده است.")
+        }
         Surface(
             shape = RoundedCornerShape(PnifoxRadius.md),
             color = PnifoxSpatialTokens.ConsoleBg,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(138.dp),
+                .height(138.dp)
+                .let { m ->
+                    if (touchExploration) m.clearAndSetSemantics { contentDescription = consoleTalkBackDesc } else m
+                },
         ) {
             if (recent.isEmpty()) {
                 Box(
@@ -344,7 +363,10 @@ fun LiveActivityLogPanel(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(recent) { entry ->
+                    itemsIndexed(
+                        items = recent,
+                        key = { idx, entry -> "${idx}_${entry.timestamp}_${entry.tag}_${entry.message.hashCode()}" },
+                    ) { _, entry ->
                         val msg = entry.message
                         val lineColor = when {
                             entry.level == LogLevel.ERROR -> PnifoxSpatialTokens.Error
@@ -408,7 +430,10 @@ fun CoreLogsModalSheet(
                         .height(340.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(logs) { entry ->
+                    itemsIndexed(
+                        items = logs,
+                        key = { idx, e -> "$idx-${e.timestamp}-${e.tag}-${e.message.hashCode()}" },
+                    ) { _, entry ->
                         val color = when (entry.level) {
                             LogLevel.ERROR -> PnifoxSpatialTokens.Error
                             LogLevel.WARN -> PnifoxSpatialTokens.Warning

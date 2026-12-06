@@ -136,8 +136,19 @@ class WindowsSystemProxy(
         }
     }
 
+    private fun runDesktopCmd(vararg args: String): Boolean = runCatching {
+        val proc = ProcessBuilder(*args).redirectErrorStream(true).start()
+        val finished = proc.waitFor(3, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            false
+        } else {
+            proc.exitValue() == 0
+        }
+    }.getOrDefault(false)
+
     private fun applyLinuxProxy(httpPort: Int, bypassIran: Boolean) {
-        val ignore = buildList {
+        val gnomeIgnore = buildList {
             add("'localhost'")
             add("'127.0.0.0/8'")
             add("'::1'")
@@ -145,19 +156,48 @@ class WindowsSystemProxy(
             add("'192.168.0.0/16'")
             if (bypassIran) add("'*.ir'")
         }.joinToString(", ", "[", "]")
-        runCatching {
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy", "mode", "manual").start().waitFor(3, TimeUnit.SECONDS)
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.http", "host", "127.0.0.1").start().waitFor(3, TimeUnit.SECONDS)
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.http", "port", httpPort.toString()).start().waitFor(3, TimeUnit.SECONDS)
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.https", "host", "127.0.0.1").start().waitFor(3, TimeUnit.SECONDS)
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy.https", "port", httpPort.toString()).start().waitFor(3, TimeUnit.SECONDS)
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", ignore).start().waitFor(3, TimeUnit.SECONDS)
+        val gnomeCommands = listOf(
+            arrayOf("gsettings", "set", "org.gnome.system.proxy", "mode", "manual"),
+            arrayOf("gsettings", "set", "org.gnome.system.proxy.http", "host", "127.0.0.1"),
+            arrayOf("gsettings", "set", "org.gnome.system.proxy.http", "port", httpPort.toString()),
+            arrayOf("gsettings", "set", "org.gnome.system.proxy.https", "host", "127.0.0.1"),
+            arrayOf("gsettings", "set", "org.gnome.system.proxy.https", "port", httpPort.toString()),
+            arrayOf("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", gnomeIgnore),
+        )
+        val gnomeApplied = gnomeCommands.all { runDesktopCmd(*it) }
+
+        val kdeNoProxy = buildList {
+            add("localhost")
+            add("127.0.0.0/8")
+            add("::1")
+            add("10.0.0.0/8")
+            add("192.168.0.0/16")
+            if (bypassIran) add("*.ir")
+        }.joinToString(",")
+        val kdeApplied = listOf("kwriteconfig6", "kwriteconfig5").any { tool ->
+            val ok = listOf(
+                arrayOf(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", "1"),
+                arrayOf(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", "http://127.0.0.1:$httpPort"),
+                arrayOf(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", "http://127.0.0.1:$httpPort"),
+                arrayOf(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor", kdeNoProxy),
+            ).all { runDesktopCmd(*it) }
+            if (ok) {
+                runDesktopCmd("dbus-send", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:")
+            }
+            ok
+        }
+
+        check(gnomeApplied || kdeApplied) {
+            "GNOME gsettings and KDE kwriteconfig unavailable or failed — set manual HTTP/HTTPS proxy 127.0.0.1:$httpPort in desktop settings or use SOCKS5 :${httpPort - 1}."
         }
     }
 
     private fun restoreLinuxProxy() {
-        runCatching {
-            ProcessBuilder("gsettings", "set", "org.gnome.system.proxy", "mode", "none").start().waitFor(3, TimeUnit.SECONDS)
+        runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "mode", "none")
+        listOf("kwriteconfig6", "kwriteconfig5").forEach { tool ->
+            if (runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", "0")) {
+                runDesktopCmd("dbus-send", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:")
+            }
         }
     }
 

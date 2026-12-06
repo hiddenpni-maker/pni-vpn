@@ -23,12 +23,14 @@ import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.AetherProtocol
@@ -80,16 +82,21 @@ fun AnimatedProtocolBrandLogo(
         BrandLogoKind.HTTP3 -> Icons.Rounded.Speed to Color(0xFF35C98A)
         BrandLogoKind.WARP_DIRECT -> Icons.Rounded.Cloud to Color(0xFFF97316)
     }
-    val transition = rememberInfiniteTransition(label = "brandLogoPulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse",
-    )
+    val reduceMotion = LocalTouchExplorationEnabled.current
+    val pulseState: State<Float> = if (reduceMotion) {
+        remember { mutableFloatStateOf(1f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "brandLogoPulse")
+        transition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pulse",
+        )
+    }
     Box(
         modifier = modifier
             .size(size + 4.dp)
@@ -103,7 +110,11 @@ fun AnimatedProtocolBrandLogo(
             tint = tint,
             modifier = Modifier
                 .size(size * 0.85f)
-                .scale(pulse),
+                .graphicsLayer {
+                    val s = pulseState.value
+                    scaleX = s
+                    scaleY = s
+                },
         )
     }
 }

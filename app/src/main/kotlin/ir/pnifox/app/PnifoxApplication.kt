@@ -2,6 +2,7 @@ package ir.pnifox.app
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import ir.pnifox.core.vpn.AndroidInAppUpdater
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -14,6 +15,12 @@ class PnifoxApplication : Application() {
         super.onCreate()
         installCrashRecorder()
         initGoSeqContext()
+        Thread({
+            AndroidInAppUpdater.cleanupStaleCaches(this, BuildConfig.VERSION_NAME)
+        }, "pnifox-cache-trim").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun initGoSeqContext() {

@@ -33,7 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +49,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,34 +92,7 @@ fun FoxConnectionMascot(
         else -> null
     }
 
-    val transition = rememberInfiniteTransition(label = "fox_mascot")
-    val runPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 480, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "run_phase",
-    )
-    val breathePulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "breathe",
-    )
-    val sparkleSpin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "sparkle_spin",
-    )
+    val reduceMotion = LocalTouchExplorationEnabled.current
 
     val (headline, destinationText, accent) = when (effectiveState) {
         is TunnelState.Connecting -> Triple(
@@ -165,11 +142,12 @@ fun FoxConnectionMascot(
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Vertical animated motion route timeline beam
+            // Vertical decorative route timeline beam (hidden from TalkBack traversal)
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 4.dp)
+                    .clearAndSetSemantics {},
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -211,7 +189,12 @@ fun FoxConnectionMascot(
 
             Spacer(Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) {},
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
                     text = headline,
                     style = MaterialTheme.typography.titleMedium,
@@ -239,14 +222,10 @@ fun FoxConnectionMascot(
 
             Spacer(Modifier.width(8.dp))
 
-            Canvas(modifier = Modifier.size(width = 76.dp, height = 58.dp)) {
-                when (effectiveState) {
-                    is TunnelState.Connecting -> drawRunningOrangeFox(runPhase)
-                    is TunnelState.Connected -> drawHappyOrangeFox(breathePulse, sparkleSpin)
-                    is TunnelState.Error -> drawSadOrangeFox(breathePulse)
-                    TunnelState.Disconnected -> drawIdleOrangeFox(breathePulse)
-                }
-            }
+            FoxMascotAnimatedCanvas(
+                effectiveState = effectiveState,
+                reduceMotion = reduceMotion,
+            )
         }
 
         AnimatedVisibility(visible = effectiveState is TunnelState.Error) {
@@ -416,4 +395,61 @@ private fun DrawScope.drawOrangeFoxHead(center: Offset, radius: Float, mood: Int
         drawCircle(FoxEarDark, radius = radius * 0.14f, center = Offset(center.x + radius * 0.34f, eyeY))
     }
     drawCircle(color = FoxEarDark, radius = radius * 0.14f, center = Offset(center.x, center.y + radius * 0.42f))
+}
+
+@Composable
+private fun FoxMascotAnimatedCanvas(
+    effectiveState: TunnelState,
+    reduceMotion: Boolean,
+) {
+    val runPhaseState: State<Float>
+    val breatheState: State<Float>
+    val sparkleState: State<Float>
+    if (reduceMotion) {
+        runPhaseState = remember { mutableFloatStateOf(0.8f) }
+        breatheState = remember { mutableFloatStateOf(0.5f) }
+        sparkleState = remember { mutableFloatStateOf(45f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "fox_mascot")
+        runPhaseState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "run_phase",
+        )
+        breatheState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "breathe",
+        )
+        sparkleState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "sparkle_spin",
+        )
+    }
+
+    Canvas(
+        modifier = Modifier
+            .size(width = 76.dp, height = 58.dp)
+            .clearAndSetSemantics {},
+    ) {
+        when (effectiveState) {
+            is TunnelState.Connecting -> drawRunningOrangeFox(runPhaseState.value)
+            is TunnelState.Connected -> drawHappyOrangeFox(breatheState.value, sparkleState.value)
+            is TunnelState.Error -> drawSadOrangeFox(breatheState.value)
+            TunnelState.Disconnected -> drawIdleOrangeFox(breatheState.value)
+        }
+    }
 }

@@ -88,11 +88,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -117,6 +125,7 @@ import ir.pnifox.core.network.AppUpdateChecker
 import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.ui.LocalPnifoxDarkMode
+import ir.pnifox.core.ui.LocalTouchExplorationEnabled
 import ir.pnifox.core.ui.PnifoxRadius
 import ir.pnifox.core.ui.PnifoxTheme
 import ir.pnifox.core.ui.R as UiR
@@ -234,6 +243,42 @@ class MainActivity : ComponentActivity() {
                 themeMode = appSettings.themeMode,
                 accentColor = appSettings.accentColor,
             ) {
+                val view = LocalView.current
+                val touchExploration = LocalTouchExplorationEnabled.current
+                val currentTunnelState by vpnController.tunnelState.collectAsStateWithLifecycle()
+                val isFaLang = appSettings.language == AppLanguage.PERSIAN
+                val announceKey = when (val st = currentTunnelState) {
+                    TunnelState.Disconnected -> "disconnected"
+                    is TunnelState.Connecting -> "connecting_${st.section.name}"
+                    is TunnelState.Connected -> "connected_${st.section.name}"
+                    is TunnelState.Error -> "error_${st.section.name}_${st.error::class.simpleName}"
+                }
+                val lastAnnounceKey = remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(announceKey, touchExploration, isFaLang) {
+                    val prev = lastAnnounceKey.value
+                    lastAnnounceKey.value = announceKey
+                    if (!touchExploration || prev == null || prev == announceKey) return@LaunchedEffect
+                    val msg = when (val st = currentTunnelState) {
+                        TunnelState.Disconnected -> if (isFaLang) "اتصال قطع شد" else "Disconnected"
+                        is TunnelState.Connecting -> if (isFaLang) {
+                            "در حال اتصال به ${st.section.titleFa}"
+                        } else {
+                            "Connecting to ${st.section.titleEn}"
+                        }
+                        is TunnelState.Connected -> if (isFaLang) {
+                            "متصل شد به ${st.section.titleFa}"
+                        } else {
+                            "Connected to ${st.section.titleEn}"
+                        }
+                        is TunnelState.Error -> if (isFaLang) {
+                            "خطای اتصال: ${st.error.titleFa}"
+                        } else {
+                            "Connection error: ${st.error.titleEn}"
+                        }
+                    }
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(msg)
+                }
                 PnifoxRootScreen(
                     language = appSettings.language,
                     availableUpdate = availableUpdate,
@@ -490,11 +535,12 @@ private fun PnifoxRootScreen(
                                     .padding(horizontal = 5.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
+                                val hubTouchExploration = LocalTouchExplorationEnabled.current
                                 HubSubSection.entries.forEach { sub ->
                                     val isSelected = activeHubSection == sub
                                     val lbl = if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn
-                                    val scale by animateFloatAsState(
-                                        targetValue = if (isSelected) 1.03f else 1f,
+                                    val scaleState = animateFloatAsState(
+                                        targetValue = if (isSelected && !hubTouchExploration) 1.03f else 1f,
                                         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
                                         label = "hub_chip_scale",
                                     )
@@ -503,7 +549,17 @@ private fun PnifoxRootScreen(
                                         shape = RoundedCornerShape(PnifoxRadius.pill),
                                         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
                                         border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
-                                        modifier = Modifier.heightIn(min = 34.dp).scale(scale),
+                                        modifier = Modifier
+                                            .heightIn(min = 34.dp)
+                                            .graphicsLayer {
+                                                val s = scaleState.value
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                            .semantics {
+                                                role = Role.Tab
+                                                selected = isSelected
+                                            },
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -646,11 +702,12 @@ private fun TelegramGlassBottomBar(
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
+                val navTouchExploration = LocalTouchExplorationEnabled.current
                 tabs.forEachIndexed { idx, tab ->
                     val selected = pagerState.currentPage == idx
                     val label = if (language == AppLanguage.PERSIAN) tab.labelFa else tab.labelEn
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1.0f,
+                    val iconScaleState = animateFloatAsState(
+                        targetValue = if (selected && !navTouchExploration) 1.12f else 1.0f,
                         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
                         label = "tab_icon_scale_$idx",
                     )
@@ -665,15 +722,32 @@ private fun TelegramGlassBottomBar(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(28.dp))
-                            .clickable { onSelectTab(tab) },
+                            .clickable(
+                                role = Role.Tab,
+                                onClickLabel = label,
+                                onClick = { onSelectTab(tab) },
+                            )
+                            .clearAndSetSemantics {
+                                contentDescription = label
+                                role = Role.Tab
+                                this.selected = selected
+                                onClick(label = label) {
+                                    onSelectTab(tab)
+                                    true
+                                }
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = contentColor,
-                            modifier = Modifier.size(21.dp).scale(iconScale),
+                            modifier = Modifier.size(21.dp).graphicsLayer {
+                                val s = iconScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            },
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(

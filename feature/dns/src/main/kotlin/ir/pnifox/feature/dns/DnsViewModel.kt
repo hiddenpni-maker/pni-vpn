@@ -20,6 +20,9 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.vpn.BlackoutDiagnosisSummary
 import ir.pnifox.core.vpn.DnsE2EResult
 import ir.pnifox.core.vpn.DnsE2EScanner
+import ir.pnifox.core.vpn.DnsRangePresetId
+import ir.pnifox.core.vpn.DnsScanGoal
+import ir.pnifox.core.vpn.DnsScanProtocol
 import ir.pnifox.core.vpn.DnsWireCodec
 import ir.pnifox.core.vpn.LanNetworkHelper
 import ir.pnifox.core.vpn.LogRingBuffer
@@ -237,7 +240,8 @@ class DnsViewModel @Inject constructor(
 
     fun runPort53Probe() {
         if (runtimeFlags.value.isProbing) return
-        val rawResolver = uiState.value.settings.resolverAddress.trim()
+        val settings = uiState.value.settings
+        val rawResolver = settings.resolverAddress.trim()
         val cleaned = rawResolver
             .removePrefix("https://")
             .removePrefix("http://")
@@ -246,48 +250,65 @@ class DnsViewModel @Inject constructor(
             .substringBefore('/')
             .trim()
         val hostIp = cleaned.substringBefore(':').ifBlank { "1.1.1.1" }
-        val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: 53
+        val defaultPort = if (settings.mode == DnsTunnelMode.DOT || settings.mode == DnsTunnelMode.PDOQ) 853 else 53
+        val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
 
-        val nameserver = uiState.value.settings.nameserver.trim()
+        val nameserver = settings.nameserver.trim()
         viewModelScope.launch {
             runtimeFlags.value = runtimeFlags.value.copy(
                 isProbing = true,
-                probeStatus = "Testing UDP/$port reachability & TXT query to $hostIp...",
+                probeStatus = "Testing ${settings.mode.label} reachability to $rawResolver...",
             )
-            logRingBuffer.append("DnsProbe", LogLevel.INFO, "Testing UDP/$port to $hostIp (cloudflare.com A + nameserver TXT)...")
+            logRingBuffer.append("DnsProbe", LogLevel.INFO, "Testing ${settings.mode.label} on $rawResolver...")
             val aOut = withContext(Dispatchers.IO) {
-                DnsWireCodec.sendUdpDnsQuery(hostIp, "cloudflare.com", DnsWireCodec.QTYPE_A, port = port, timeoutMs = 3000)
+                when (settings.mode) {
+                    DnsTunnelMode.DOH -> {
+                        val dohUrl = if (rawResolver.startsWith("http", ignoreCase = true)) rawResolver else "https://$hostIp/dns-query"
+                        DnsWireCodec.probeDohWire(dohUrl, "cloudflare.com", DnsWireCodec.QTYPE_A, timeoutMs = 3500)
+                    }
+                    DnsTunnelMode.DOT, DnsTunnelMode.PDOQ -> {
+                        DnsWireCodec.probeDotWire(hostIp, "cloudflare.com", DnsWireCodec.QTYPE_A, port = port, timeoutMs = 3500)
+                    }
+                    DnsTunnelMode.UDP, DnsTunnelMode.SUPER_DNS, DnsTunnelMode.FAST_DNS -> {
+                        DnsWireCodec.sendUdpDnsQuery(hostIp, "cloudflare.com", DnsWireCodec.QTYPE_A, port = port, timeoutMs = 3000)
+                    }
+                }
             }
-            val txtOut = if (nameserver.isNotBlank()) {
+            val txtOut = if (nameserver.isNotBlank() && settings.mode !in setOf(DnsTunnelMode.DOH, DnsTunnelMode.DOT, DnsTunnelMode.PDOQ)) {
                 withContext(Dispatchers.IO) {
                     DnsWireCodec.sendUdpDnsQuery(hostIp, nameserver, DnsWireCodec.QTYPE_TXT, port = port, timeoutMs = 3000)
                 }
             } else {
                 null
             }
+            val protoName = when (settings.mode) {
+                DnsTunnelMode.DOH -> "DoH/443"
+                DnsTunnelMode.DOT, DnsTunnelMode.PDOQ -> "${settings.mode.label}/$port"
+                else -> "UDP/$port"
+            }
             val status = buildString {
                 val aDec = aOut.decoded
                 when {
                     aDec == null -> {
-                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port blocked/timeout on $hostIp: ${aOut.errorMessage}")
-                        append("UDP/$port timeout/blocked: ${aOut.errorMessage}")
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "$protoName blocked/timeout on $hostIp: ${aOut.errorMessage}")
+                        append("$protoName timeout/blocked: ${aOut.errorMessage}")
                     }
                     !aDec.isSuccessNoError -> {
                         val rc = DnsWireCodec.rcodeLabel(aDec.rcode)
-                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port rejected query on $hostIp ($rc)")
-                        append("UDP/$port rejected ($rc)")
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "$protoName rejected query on $hostIp ($rc)")
+                        append("$protoName rejected ($rc)")
                     }
                     aOut.isPoisoned -> {
-                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port POISONED on $hostIp -> ${aOut.firstIpv4}")
-                        append("UDP/$port POISONED -> ${aOut.firstIpv4}")
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "$protoName POISONED on $hostIp -> ${aOut.firstIpv4}")
+                        append("$protoName POISONED -> ${aOut.firstIpv4}")
                     }
                     aOut.firstIpv4.isNullOrBlank() -> {
-                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "UDP/$port returned empty A record on $hostIp")
-                        append("UDP/$port empty A answer")
+                        logRingBuffer.append("DnsProbe", LogLevel.WARN, "$protoName returned empty A record on $hostIp")
+                        append("$protoName empty A answer")
                     }
                     else -> {
-                        logRingBuffer.append("DnsProbe", LogLevel.INFO, "UDP/$port open on $hostIp (${aOut.latencyMs}ms -> ${aOut.firstIpv4})")
-                        append("UDP/$port OK ($hostIp: ${aOut.latencyMs}ms -> ${aOut.firstIpv4})")
+                        logRingBuffer.append("DnsProbe", LogLevel.INFO, "$protoName open on $hostIp (${aOut.latencyMs}ms -> ${aOut.firstIpv4})")
+                        append("$protoName OK ($hostIp: ${aOut.latencyMs}ms -> ${aOut.firstIpv4})")
                     }
                 }
                 if (txtOut != null) {
@@ -312,21 +333,37 @@ class DnsViewModel @Inject constructor(
         }
     }
 
-    fun runE2eDnsScan(extraCsv: String = "", blackoutLeakCheck: Boolean = true) {
+    fun runE2eDnsScan(
+        extraCsv: String = "",
+        blackoutLeakCheck: Boolean = true,
+        rangePreset: DnsRangePresetId = DnsRangePresetId.RECOMMENDED_ALL,
+        scanGoal: DnsScanGoal? = null,
+        protocol: DnsScanProtocol = DnsScanProtocol.UDP_53,
+        customProbeDomain: String = "",
+    ) {
         if (runtimeFlags.value.isScanningE2e) return
         viewModelScope.launch {
+            val dns = uiState.value.settings
+            val effectiveGoal = scanGoal ?: when {
+                dns.engineType == DnsEngineType.DNS_CHANGER -> DnsScanGoal.ANTI_SANCTION_UNBLOCK
+                blackoutLeakCheck -> DnsScanGoal.BLACKOUT_NS_LEAK
+                else -> DnsScanGoal.CLEAN_E2E
+            }
             runtimeFlags.value = runtimeFlags.value.copy(
                 isScanningE2e = true,
-                e2eScanProgress = "Scanning Port-53 resolvers & external NS leak...",
+                e2eScanProgress = "Scanning ${rangePreset.labelEn} (${protocol.labelEn})...",
             )
-            val dns = uiState.value.settings
-            val results = DnsE2EScanner.scanResolversForEngine(
-                engineType = dns.engineType,
-                extraIpsCsv = extraCsv,
+            val results = DnsE2EScanner.scanPro(
+                rangePreset = rangePreset,
+                scanGoal = effectiveGoal,
+                protocol = protocol,
+                extraInput = extraCsv,
+                customProbeDomain = customProbeDomain,
                 tunnelNameserver = dns.nameserver,
-                blackoutLeakCheck = blackoutLeakCheck,
             ) { done, total ->
-                runtimeFlags.value = runtimeFlags.value.copy(e2eScanProgress = "Scanned $done/$total resolvers (UDP/53)...")
+                runtimeFlags.value = runtimeFlags.value.copy(
+                    e2eScanProgress = "Scanned $done/$total (${protocol.labelEn})...",
+                )
             }
             val clean = results.count { it.isReachable && !it.isPoisoned }
             val poisoned = results.count { it.isPoisoned }
@@ -334,12 +371,12 @@ class DnsViewModel @Inject constructor(
                 results = results,
                 hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
             )
-            logRingBuffer.append("DNS-E2E", LogLevel.INFO, "Port-53 scan: $clean clean, $poisoned poisoned. Verdict: ${diagnosis.titleEn}")
+            logRingBuffer.append("DNS-E2E", LogLevel.INFO, "Pro scan (${rangePreset.name}/${protocol.name}): $clean clean, $poisoned poisoned. Verdict: ${diagnosis.titleEn}")
             runtimeFlags.value = runtimeFlags.value.copy(
                 isScanningE2e = false,
                 e2eResults = results,
                 blackoutDiagnosis = diagnosis,
-                e2eScanProgress = "Done: $clean clean, $poisoned poisoned",
+                e2eScanProgress = "Done: $clean clean, $poisoned poisoned (${results.size} tested)",
             )
         }
     }
@@ -431,24 +468,47 @@ class DnsViewModel @Inject constructor(
         }
     }
 
-    fun applyScannedDnsIp(ip: String) {
+    fun applyScannedDnsIp(
+        ipOrUrl: String,
+        protocol: DnsScanProtocol = DnsScanProtocol.UDP_53,
+        asSecondary: Boolean = false,
+    ) {
         val currentEngine = uiState.value.settings.engineType
-        val matchedPresetId = IranPresetsCatalog.findMatchingDnsPreset("$ip:53")?.id.orEmpty()
+        val formatted = when (protocol) {
+            DnsScanProtocol.UDP_53 -> if (ipOrUrl.contains(':')) ipOrUrl else "$ipOrUrl:53"
+            DnsScanProtocol.DOH_HTTPS -> if (ipOrUrl.startsWith("http", ignoreCase = true)) ipOrUrl else "https://$ipOrUrl/dns-query"
+            DnsScanProtocol.DOT_853 -> {
+                val base = ipOrUrl.removePrefix("tls://")
+                if (base.contains(':')) "tls://$base" else "tls://$base:853"
+            }
+        }
+        val targetMode = when (protocol) {
+            DnsScanProtocol.UDP_53 -> DnsTunnelMode.UDP
+            DnsScanProtocol.DOH_HTTPS -> DnsTunnelMode.DOH
+            DnsScanProtocol.DOT_853 -> DnsTunnelMode.DOT
+        }
+        val matchedPresetId = IranPresetsCatalog.findMatchingDnsPreset(formatted)?.id.orEmpty()
         viewModelScope.launch {
             preferencesRepo.updateDnsSettings {
-                it.copy(
-                    mode = DnsTunnelMode.UDP,
-                    selectedPresetId = matchedPresetId,
-                    resolverAddress = "$ip:53",
-                    secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(ip),
-                )
-            }
-            if (currentEngine == DnsEngineType.DNS_CHANGER) {
-                preferencesRepo.updateGamingSettings {
-                    it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(ip))
+                if (asSecondary) {
+                    it.copy(secondaryResolverAddress = formatted)
+                } else {
+                    it.copy(
+                        mode = targetMode,
+                        selectedPresetId = matchedPresetId,
+                        resolverAddress = formatted,
+                        secondaryResolverAddress = DnsE2EScanner.pairedSecondaryFor(formatted).ifBlank { it.secondaryResolverAddress },
+                    )
                 }
             }
-            runtimeFlags.value = runtimeFlags.value.copy(probeStatus = "Applied clean DNS $ip:53")
+            if (!asSecondary && currentEngine == DnsEngineType.DNS_CHANGER && protocol == DnsScanProtocol.UDP_53) {
+                preferencesRepo.updateGamingSettings {
+                    it.copy(selectedDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(ipOrUrl))
+                }
+            }
+            runtimeFlags.value = runtimeFlags.value.copy(
+                probeStatus = if (asSecondary) "Set backup DNS: $formatted" else "Applied clean DNS: $formatted",
+            )
         }
     }
 

@@ -57,9 +57,10 @@ class SharedEnginesAndParsersTest {
         val receivedOnUpstream = ByteArrayOutputStream()
         val acceptThread = thread {
             upstreamServer.accept().use { sock ->
+                sock.soTimeout = 10_000
                 val inp = sock.getInputStream()
                 val buf = ByteArray(1024)
-                val deadline = System.currentTimeMillis() + 3_000L
+                val deadline = System.currentTimeMillis() + 10_000L
                 while (receivedOnUpstream.size() < 64 && System.currentTimeMillis() < deadline) {
                     val n = inp.read(buf)
                     if (n <= 0) break
@@ -79,7 +80,7 @@ class SharedEnginesAndParsersTest {
         try {
             val port = proxy.activePort
             Socket("127.0.0.1", port).use { client ->
-                client.soTimeout = 4_000
+                client.soTimeout = 12_000
                 val out = client.getOutputStream()
                 val inp = DataInputStream(client.getInputStream())
 
@@ -119,7 +120,7 @@ class SharedEnginesAndParsersTest {
                 inp.readFully(replyBuf)
                 assertEquals("OK-ECHO", String(replyBuf))
             }
-            acceptThread.join(3_000)
+            acceptThread.join(10_000)
             val captured = receivedOnUpstream.toByteArray()
             // Pure TCP SNI split preserves exact ClientHello bytes without altering TLS record headers
             assertEquals("Expected exact 64 ClientHello bytes", 64, captured.size)

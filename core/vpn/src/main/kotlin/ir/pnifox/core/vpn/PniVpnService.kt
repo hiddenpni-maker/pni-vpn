@@ -31,6 +31,7 @@ import ir.pnifox.core.model.DnsInnerProtocol
 import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.GamingMode
+import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.PnifoxRegionsCatalog
 import ir.pnifox.core.model.TrafficFormatters
 import ir.pnifox.core.model.TunnelState
@@ -38,12 +39,14 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -65,6 +68,8 @@ class PniVpnService : VpnService() {
     @Inject lateinit var logs: LogRingBuffer
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var lastNotifUpdateMs: Long = 0L
+    @Volatile private var statsBatcher: TrafficTelemetryBatcher? = null
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         val msg = throwable.message ?: throwable::class.java.simpleName
         if (::logs.isInitialized) {
@@ -382,12 +387,11 @@ class PniVpnService : VpnService() {
                     section == ActiveSectionEngine.MHR ||
                     section == ActiveSectionEngine.FIREFOX_VPN
                 )
-            val gamingDnsIpv4 = gamingSettings.selectedDnsIp.substringBefore(':').trim()
-                .takeIf { it.count { c -> c == '.' } == 3 }
+            val cleanGamingDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)
             val tunDns = when {
                 isDnsChangerOnly -> "10.233.233.2"
                 useMapDns -> "10.233.233.2"
-                section == ActiveSectionEngine.GAMING && gamingDnsIpv4 != null -> gamingDnsIpv4
+                section == ActiveSectionEngine.GAMING -> cleanGamingDnsIp
                 else -> appSettings.localDns.ifBlank { "1.1.1.1" }
             }
             val effectiveMtu = if (section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC) {
@@ -462,7 +466,7 @@ class PniVpnService : VpnService() {
                     "Auto-Scanned WARP"
                 }
                 ActiveSectionEngine.GAMING -> when (gamingSettings.mode) {
-                    GamingMode.DNS_ANTI_SANCTION -> "Game DNS • ${gamingSettings.selectedDnsIp}"
+                    GamingMode.DNS_ANTI_SANCTION -> "Game DNS • $cleanGamingDnsIp"
                     GamingMode.LOCAL_DPI_DESYNC -> "Local DPI Desync (0-Server)"
                     GamingMode.AETHER_UDP_QUIC -> "Game WARP • ${discoveredEndpointIp ?: resolvedAetherIp}"
                     GamingMode.CUSTOM_SERVER -> "Game Server • ${profile?.name ?: "-"}"
@@ -488,9 +492,9 @@ class PniVpnService : VpnService() {
                 ""
             }
 
-            refreshSpeedNotification(rxBps = 0L, txBps = 0L)
+            refreshSpeedNotification(rxBps = 0L, txBps = 0L, force = true)
             val activeDnsLabel = when {
-                isDnsChangerOnly && section == ActiveSectionEngine.GAMING -> gamingSettings.selectedDnsIp
+                isDnsChangerOnly && section == ActiveSectionEngine.GAMING -> cleanGamingDnsIp
                 isDnsChangerOnly -> dnsSettings.resolverAddress
                 useMapDns -> "MapDNS (10.233.233.2) → ${appSettings.localDns.ifBlank { "1.1.1.1" }}"
                 else -> tunDns
@@ -528,7 +532,7 @@ class PniVpnService : VpnService() {
                 val probeDnsSettings = when {
                     section == ActiveSectionEngine.DNS -> dnsSettings
                     section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
-                        DnsTunnelSettings().copy(mode = DnsTunnelMode.UDP, resolverAddress = gamingSettings.selectedDnsIp)
+                        DnsTunnelSettings().copy(mode = DnsTunnelMode.UDP, resolverAddress = cleanGamingDnsIp)
                     else -> null
                 }
                 val measured = realDelayProber.measureActiveTunnelDelayMs(
@@ -546,6 +550,7 @@ class PniVpnService : VpnService() {
                     refreshSpeedNotification(
                         rxBps = vpnStateHolder.rxSpeedBps.value,
                         txBps = vpnStateHolder.txSpeedBps.value,
+                        force = true,
                     )
                 } else {
                     logs.append(
@@ -633,66 +638,88 @@ class PniVpnService : VpnService() {
         var lastUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
         var ticks = 0
         var zeroRxWarned = false
+        val batcher = TrafficTelemetryBatcher()
+        statsBatcher = batcher
         statsJob = serviceScope.launch {
-            while (isActive && !userRequestedStop) {
-                delay(1500L)
-                if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop && autoReconnectEnabled) {
-                    logs.append("Watchdog", LogLevel.WARN, "Native core process exited unexpectedly — scheduling auto-reconnect...")
-                    scheduleAutoReconnect("Native core exited", delayMs = 2500L)
-                    break
-                }
-                if (pauseOnScreenOff && !isScreenInteractive) continue
-                val raw = proxy.getStats()
-                if (raw != null && raw.size >= 4) {
-                    val txTotal = raw[1]
-                    val rxTotal = raw[3]
-                    ticks++
-                    if (!zeroRxWarned && ticks >= 6 && txTotal > 6144L && rxTotal == 0L) {
-                        zeroRxWarned = true
-                        logs.append(
-                            "TProxy",
-                            LogLevel.WARN,
-                            "Sent ${txTotal}B into TUN with 0B RX — checking upstream health...",
+            try {
+                while (isActive && !userRequestedStop) {
+                    delay(1500L)
+                    if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop && autoReconnectEnabled) {
+                        logs.append("Watchdog", LogLevel.WARN, "Native core process exited unexpectedly — scheduling auto-reconnect...")
+                        scheduleAutoReconnect("Native core exited", delayMs = 2500L)
+                        break
+                    }
+                    if (pauseOnScreenOff && !isScreenInteractive) continue
+                    val curUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
+                    val curUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
+                    val uidRxDelta = (curUidRx - lastUidRx).coerceAtLeast(0L)
+                    val uidTxDelta = (curUidTx - lastUidTx).coerceAtLeast(0L)
+                    lastUidRx = curUidRx
+                    lastUidTx = curUidTx
+
+                    val raw = proxy.getStats()
+                    val effRx: Long
+                    val effTx: Long
+                    if (raw != null && raw.size >= 4) {
+                        val txTotal = raw[1]
+                        val rxTotal = raw[3]
+                        ticks++
+                        if (!zeroRxWarned && ticks >= 6 && txTotal > 6144L && rxTotal == 0L) {
+                            zeroRxWarned = true
+                            logs.append(
+                                "TProxy",
+                                LogLevel.WARN,
+                                "Sent ${txTotal}B into TUN with 0B RX — checking upstream health...",
+                            )
+                            if (!userRequestedStop && autoReconnectEnabled && hasPhysicalInternet) {
+                                scheduleAutoReconnect("Extended 0-RX stall while internet is active", delayMs = 1500L)
+                                break
+                            }
+                        }
+                        val txDelta = (txTotal - lastTx).coerceAtLeast(0L)
+                        val rxDelta = (rxTotal - lastRx).coerceAtLeast(0L)
+                        lastTx = txTotal
+                        lastRx = rxTotal
+                        effRx = if (rxDelta > 0L) rxDelta else uidRxDelta
+                        effTx = if (txDelta > 0L) txDelta else uidTxDelta
+                    } else {
+                        effRx = uidRxDelta
+                        effTx = uidTxDelta
+                    }
+                    batcher.recordTick(rxDelta = effRx, txDelta = effTx)
+                    batcher.popUiUpdateIfDue(isTouchExplorationEnabledNow())?.let { ui ->
+                        vpnStateHolder.updateSpeed(
+                            rxBps = ui.rxBps,
+                            txBps = ui.txBps,
+                            rxDelta = ui.rxDelta,
+                            txDelta = ui.txDelta,
                         )
-                        if (!userRequestedStop && autoReconnectEnabled && hasPhysicalInternet) {
-                            scheduleAutoReconnect("Extended 0-RX stall while internet is active", delayMs = 1500L)
-                            break
+                        refreshSpeedNotification(rxBps = ui.rxBps, txBps = ui.txBps, force = false)
+                    }
+                    batcher.popDbFlushIfDue()?.let { (rxFlush, txFlush) ->
+                        runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    batcher.popRemainingUi()?.let { ui ->
+                        if (ui.rxDelta > 0L || ui.txDelta > 0L) {
+                            vpnStateHolder.updateSpeed(0L, 0L, ui.rxDelta, ui.txDelta)
                         }
                     }
-                    val txDelta = (txTotal - lastTx).coerceAtLeast(0L)
-                    val rxDelta = (rxTotal - lastRx).coerceAtLeast(0L)
-                    lastTx = txTotal
-                    lastRx = rxTotal
-                    val curUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
-                    val curUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
-                    val uidRxDelta = (curUidRx - lastUidRx).coerceAtLeast(0L)
-                    val uidTxDelta = (curUidTx - lastUidTx).coerceAtLeast(0L)
-                    lastUidRx = curUidRx
-                    lastUidTx = curUidTx
-                    val effRx = if (rxDelta > 0L) rxDelta else uidRxDelta
-                    val effTx = if (txDelta > 0L) txDelta else uidTxDelta
-                    val rxBps = (effRx * 1000L) / 1500L
-                    val txBps = (effTx * 1000L) / 1500L
-                    vpnStateHolder.updateSpeed(rxBps = rxBps, txBps = txBps, rxDelta = effRx, txDelta = effTx)
-                    runCatching { dataRepo.recordTrafficDelta(rxDelta = effRx, txDelta = effTx) }
-                    refreshSpeedNotification(rxBps = rxBps, txBps = txBps)
-                } else {
-                    val curUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
-                    val curUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
-                    val uidRxDelta = (curUidRx - lastUidRx).coerceAtLeast(0L)
-                    val uidTxDelta = (curUidTx - lastUidTx).coerceAtLeast(0L)
-                    lastUidRx = curUidRx
-                    lastUidTx = curUidTx
-                    val rxBps = (uidRxDelta * 1000L) / 1500L
-                    val txBps = (uidTxDelta * 1000L) / 1500L
-                    vpnStateHolder.updateSpeed(rxBps = rxBps, txBps = txBps, rxDelta = uidRxDelta, txDelta = uidTxDelta)
-                    refreshSpeedNotification(rxBps = rxBps, txBps = txBps)
+                    batcher.popRemainingDb()?.let { (rxFlush, txFlush) ->
+                        runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+                    }
                 }
             }
         }
     }
 
-    private fun refreshSpeedNotification(rxBps: Long, txBps: Long) {
+    private fun refreshSpeedNotification(rxBps: Long, txBps: Long, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val minIntervalMs = if (isTouchExplorationEnabledNow()) 15_000L else 3_000L
+        if (!force && (now - lastNotifUpdateMs) < minIntervalMs) return
+        lastNotifUpdateMs = now
         val dlStr = TrafficFormatters.formatSpeedBps(rxBps)
         val ulStr = TrafficFormatters.formatSpeedBps(txBps)
         val totalDown = TrafficFormatters.formatBytes(vpnStateHolder.sessionRxBytes.value)
@@ -804,10 +831,20 @@ class PniVpnService : VpnService() {
         }
     }
 
+    private fun flushPendingStatsAsync() {
+        val remaining = statsBatcher?.popRemainingDb() ?: return
+        statsBatcher = null
+        if (!::dataRepo.isInitialized) return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { dataRepo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
+        }
+    }
+
     private fun teardownAndStop(keepErrorState: Boolean = false) {
         isRunning = false
         connectJob?.cancel()
         statsJob?.cancel()
+        flushPendingStatsAsync()
         runCatching { tProxyService?.stop() }
         tProxyService = null
         runCatching { tcpOnlySanitizer?.stop() }
@@ -840,6 +877,7 @@ class PniVpnService : VpnService() {
         }
         reconnectJob?.cancel()
         statsJob?.cancel()
+        flushPendingStatsAsync()
         tProxyService?.stop()
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null

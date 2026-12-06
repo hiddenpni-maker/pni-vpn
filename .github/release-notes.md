@@ -1,5 +1,12 @@
 # pnifox — Release Notes
 
+## تغییرات نسخه ۲.۹.۱ (اندروید، ویندوز و لینوکس)
+
+- **بهینه‌سازی ویژه کاربران نابینا (`TalkBack`):** رفع لگ و تأخیر پیمایش انگشت هنگام اتصال با دسته‌بندی به‌روزرسانی‌های ترافیک (`TrafficTelemetryBatcher`)، تجمیع گره‌های خوانش‌پذیر کارت‌ها و جلوگیری از بازترسیم‌های سنگین و غیرضروری.
+- **ارتقای حرفه‌ای بخش DNS به سبک SlipNet:** افزودن اسکنر پیشرفته CIDR و بازه آی‌پی، دسته‌بندی رنج‌های آماده (`Iran ISP Leak`، `Gaming`، `Global Anycast`، `Cloudflare Subnet`)، پشتیبانی از تست واقعی `DoT (:853)` و `DoH` همراه با راهنمای دوزبانه ساده (**کی نیاز است / کی نیاز نیست / مزایا / معایب**) در اندروید و دسکتاپ.
+- **اصلاحات و پایداری لینوکس دسکتاپ و هسته‌ها:** حفظ مسیر دیتا و متغیرهای Wayland/D-Bus پس از ارتقای دسترسی (`pkexec`)، نصب صحیح بسته `.deb` از داخل برنامه، پشتیبانی از پروکسی **KDE Plasma** (`kwriteconfig6`/`kwriteconfig5`) در کنار GNOME، افزایش پایداری اسکریپت‌های دریافت هسته و رفع خطای تداخل رابط مجازی `pnifox`.
+- **پاک‌سازی هوشمند و ایمن کش:** حذف خودکار فایل‌های نصبی قدیمی/نصب‌شده و فایل‌های موقتی جا‌مانده هنگام شروع برنامه بدون دست زدن به کش‌های اتصال (`Psiphon`، `Tor`، `WARP` و `GeoIP/GeoSite`).
+
 ## تغییرات نسخه ۲.۹.۰ (اندروید، ویندوز و لینوکس)
 
 - **پشتیبانی رسمی از لینوکس ۶۴ بیتی (`Linux x64`):** انتشار بسته نصبی `.deb` (برای Ubuntu / Debian و توزیع‌های مبتنی بر آن) و نسخه پرتابل `.tar.gz` همراه با فایل بررسی صحت `SHA256SUMS-linux.txt` و تمامی هسته‌های بومی لینوکس (`sing-box`, `xray`, `aether`, `tor`, `lyrebird`, `psiphon-tunnel-core`, `mhrv-rs`, `dnstt-client`, `firefox-vpn-core`).
@@ -88,3 +95,4 @@
 
 - **Android:** `pnifox-arm64-v8a.apk`, `pnifox-armeabi-v7a.apk`, `pnifox-x86_64.apk`, `pnifox-universal.apk` + `SHA256SUMS.txt`
 - **Windows:** `pnifox-windows-x64-setup.exe`, `pnifox-windows-x64-portable.zip` + `SHA256SUMS-windows.txt`
+- **Linux:** `pnifox-linux-x64.deb`, `pnifox-linux-x64-portable.tar.gz` + `SHA256SUMS-linux.txt`

@@ -26,27 +26,31 @@ github_api() {
   fi
 }
 
+extract_json_urls() {
+  grep -ioE '"browser_download_url":[[:space:]]*"[^"]+"' | cut -d'"' -f4 || true
+}
+
 echo "[1/7] Fetching patterniha/Aether Linux x86_64..."
-AETHER_TAG="$(github_api https://api.github.com/repos/patterniha/Aether/releases/latest 2>/dev/null | grep -oE '"tag_name":\s*"[^"]+"' | head -1 | cut -d'"' -f4 || true)"
+AETHER_TAG="$(github_api https://api.github.com/repos/patterniha/Aether/releases/latest 2>/dev/null | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4 || true)"
 AETHER_TAG="${AETHER_TAG:-v2.4.0}"
-AETHER_ASSET_URL="$(github_api "https://api.github.com/repos/patterniha/Aether/releases/tags/${AETHER_TAG}" 2>/dev/null | grep -iE '"browser_download_url":\s*"[^"]*linux[^"]*(x86_64|amd64)[^"]*"' | head -1 | cut -d'"' -f4 || true)"
+AETHER_ASSET_URL="$(github_api "https://api.github.com/repos/patterniha/Aether/releases/tags/${AETHER_TAG}" 2>/dev/null | extract_json_urls | grep -iE 'linux.*(x86_64|amd64).*\.(tar\.gz|tgz|zip)$' | head -1 || true)"
 if [ -z "$AETHER_ASSET_URL" ]; then
-  AETHER_ASSET_URL="https://github.com/patterniha/Aether/releases/latest/download/aether-linux-x86_64.tar.gz"
+  AETHER_ASSET_URL="https://github.com/patterniha/Aether/releases/download/${AETHER_TAG}/aether-linux-x86_64.tar.gz"
 fi
-if [ -n "$AETHER_ASSET_URL" ]; then
-  AETHER_FILE="$TMP_DIR/$(basename "$AETHER_ASSET_URL")"
-  download_if_missing "$AETHER_ASSET_URL" "$AETHER_FILE" || download_if_missing "https://github.com/patterniha/Aether/releases/download/v2.4.0/aether-linux-x86_64.tar.gz" "$TMP_DIR/aether-linux-x86_64.tar.gz"
-  [ -f "$TMP_DIR/aether-linux-x86_64.tar.gz" ] && AETHER_FILE="$TMP_DIR/aether-linux-x86_64.tar.gz"
-  rm -rf "$TMP_DIR/aether_ext" && mkdir -p "$TMP_DIR/aether_ext"
-  if [[ "$AETHER_FILE" == *.tar.gz ]] || [[ "$AETHER_FILE" == *.tgz ]]; then
-    tar -xzf "$AETHER_FILE" -C "$TMP_DIR/aether_ext"
-  else
-    unzip -qo "$AETHER_FILE" -d "$TMP_DIR/aether_ext"
-  fi
-  find "$TMP_DIR/aether_ext" -type f -name "aether" -exec cp -f {} "$OUT_DIR/aether" \;
-  find "$TMP_DIR/aether_ext" -type f -name "psiphon-tunnel-core" -exec cp -f {} "$OUT_DIR/psiphon-tunnel-core" \;
-  find "$TMP_DIR/aether_ext" -type f -name "lyrebird" -exec cp -f {} "$OUT_DIR/lyrebird" \;
+AETHER_FILE="$TMP_DIR/$(basename "$AETHER_ASSET_URL")"
+if ! download_if_missing "$AETHER_ASSET_URL" "$AETHER_FILE"; then
+  AETHER_FILE="$TMP_DIR/aether-linux-x86_64.tar.gz"
+  download_if_missing "https://github.com/patterniha/Aether/releases/download/v2.4.0/aether-linux-x86_64.tar.gz" "$AETHER_FILE"
 fi
+rm -rf "$TMP_DIR/aether_ext" && mkdir -p "$TMP_DIR/aether_ext"
+if [[ "$AETHER_FILE" == *.tar.gz ]] || [[ "$AETHER_FILE" == *.tgz ]]; then
+  tar -xzf "$AETHER_FILE" -C "$TMP_DIR/aether_ext"
+else
+  unzip -qo "$AETHER_FILE" -d "$TMP_DIR/aether_ext"
+fi
+find "$TMP_DIR/aether_ext" -type f -name "aether" -exec cp -f {} "$OUT_DIR/aether" \;
+find "$TMP_DIR/aether_ext" -type f -name "psiphon-tunnel-core" -exec cp -f {} "$OUT_DIR/psiphon-tunnel-core" \;
+find "$TMP_DIR/aether_ext" -type f -name "lyrebird" -exec cp -f {} "$OUT_DIR/lyrebird" \;
 
 echo "[2/7] Fetching Tor Linux Expert Bundle..."
 TOR_VER="$(curl -fsSL https://dist.torproject.org/torbrowser/ | grep -oE 'href="[0-9]+\.[0-9]+\.[0-9]+/"' | tr -d 'href="/' | sort -V | tail -1 || echo '16.0.3')"
@@ -60,7 +64,7 @@ if [ -f "$TOR_TAR" ]; then
 fi
 
 echo "[3/7] Fetching XTLS/Xray-core Linux 64-bit..."
-XRAY_URL="$(github_api https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -oE '"browser_download_url":\s*"[^"]*Xray-linux-64\.zip"' | head -1 | cut -d'"' -f4 || true)"
+XRAY_URL="$(github_api https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | extract_json_urls | grep -E 'Xray-linux-64\.zip$' | head -1 || true)"
 XRAY_URL="${XRAY_URL:-https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip}"
 download_if_missing "$XRAY_URL" "$TMP_DIR/xray-linux.zip"
 rm -rf "$TMP_DIR/xray_ext" && mkdir -p "$TMP_DIR/xray_ext"
@@ -68,7 +72,7 @@ unzip -qo "$TMP_DIR/xray-linux.zip" -d "$TMP_DIR/xray_ext"
 cp -f "$TMP_DIR/xray_ext/xray" "$OUT_DIR/xray"
 
 echo "[4/7] Fetching SagerNet/sing-box Linux amd64..."
-SB_URL="$(github_api https://api.github.com/repos/SagerNet/sing-box/releases/latest 2>/dev/null | grep -oE '"browser_download_url":\s*"[^"]*linux-amd64\.tar\.gz"' | head -1 | cut -d'"' -f4 || true)"
+SB_URL="$(github_api https://api.github.com/repos/SagerNet/sing-box/releases/latest 2>/dev/null | extract_json_urls | grep -E 'linux-amd64\.tar\.gz$' | head -1 || true)"
 SB_URL="${SB_URL:-https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz}"
 download_if_missing "$SB_URL" "$TMP_DIR/singbox-linux.tar.gz"
 rm -rf "$TMP_DIR/sb_ext" && mkdir -p "$TMP_DIR/sb_ext"
@@ -76,7 +80,7 @@ tar -xzf "$TMP_DIR/singbox-linux.tar.gz" -C "$TMP_DIR/sb_ext"
 find "$TMP_DIR/sb_ext" -type f -name "sing-box" -exec cp -f {} "$OUT_DIR/sing-box" \;
 
 echo "[5/7] Fetching MasterHttpRelayVPN-RUST (mhrv-rs)..."
-MHR_URL="$(github_api https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest 2>/dev/null | grep -iE '"browser_download_url":\s*"[^"]*linux[^"]*(amd64|x86_64)[^"]*"' | head -1 | cut -d'"' -f4 || true)"
+MHR_URL="$(github_api https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest 2>/dev/null | extract_json_urls | grep -iE 'linux.*(amd64|x86_64)\.(tar\.gz|tgz|zip)$' | head -1 || true)"
 if [ -n "$MHR_URL" ]; then
   MHR_FILE="$TMP_DIR/$(basename "$MHR_URL")"
   download_if_missing "$MHR_URL" "$MHR_FILE"

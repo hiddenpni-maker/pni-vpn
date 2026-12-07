@@ -373,14 +373,14 @@ export default {
         return new Response('Not Found', { status: 404 });
       }
       const relayOverride = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();
-      return await handleWsRelay(request, relayOverride);
+      return handleWsRelay(request, relayOverride);
     } catch (err) {
       return new Response('Edge error: ' + (err && err.message ? err.message : 'unknown'), { status: 500 });
     }
   },
 };
 
-async function handleWsRelay(request, relayAddr) {
+function handleWsRelay(request, relayAddr) {
   const pair = new WebSocketPair();
   const [client, server] = Object.values(pair);
   server.accept();
@@ -388,13 +388,19 @@ async function handleWsRelay(request, relayAddr) {
   let remoteSocket = null;
   let remoteWriter = null;
   let headerParsed = false;
+  let isDnsUdp = false;
+  let dnsHeaderSent = false;
+  let dnsRespHeader = new Uint8Array([0, 0]);
+  let dnsBuf = new Uint8Array(0);
+  let queue = Promise.resolve();
 
   const earlyHeader = request.headers.get('sec-websocket-protocol') || '';
   const safeClose = (ws) => {
     try { if (ws.readyState === 1 || ws.readyState === 2) ws.close(); } catch (_) {}
   };
 
-  const pumpRemoteToWs = async (sock, respHeader) => {
+  const pumpRemoteToWs = async (sock, respHeader, onZeroByteFallback) => {
+    let hasIncomingData = false;
     let sentHeader = false;
     const reader = sock.readable.getReader();
     try {
@@ -402,44 +408,109 @@ async function handleWsRelay(request, relayAddr) {
         const { done, value } = await reader.read();
         if (done) break;
         if (server.readyState !== 1) break;
-        if (!sentHeader) {
-          const merged = new Uint8Array(respHeader.length + value.length);
-          merged.set(respHeader, 0);
-          merged.set(value, respHeader.length);
-          server.send(merged);
-          sentHeader = true;
-        } else {
-          server.send(value);
+        if (value && value.byteLength > 0) {
+          hasIncomingData = true;
+          if (!sentHeader) {
+            const merged = new Uint8Array(respHeader.length + value.length);
+            merged.set(respHeader, 0);
+            merged.set(value, respHeader.length);
+            server.send(merged);
+            sentHeader = true;
+          } else {
+            server.send(value);
+          }
         }
       }
     } catch (_) {
     } finally {
       try { reader.releaseLock(); } catch (_) {}
-      safeClose(server);
     }
+    if (!hasIncomingData && onZeroByteFallback && server.readyState === 1) {
+      try { if (remoteWriter) remoteWriter.close(); } catch (_) {}
+      try { if (remoteSocket) remoteSocket.close(); } catch (_) {}
+      await onZeroByteFallback();
+      return;
+    }
+    safeClose(server);
+  };
+
+  const connectAndPipe = async (h, p, firstChunk, respHeader, fallbackFn) => {
+    const s = connect({ hostname: h, port: p });
+    const w = s.writable.getWriter();
+    remoteSocket = s;
+    remoteWriter = w;
+    if (firstChunk && firstChunk.byteLength > 0) {
+      await w.write(firstChunk);
+    }
+    pumpRemoteToWs(s, respHeader, fallbackFn);
   };
 
   const openTarget = async (host, port, firstChunk, respHeader) => {
-    const connectAndPipe = async (h, p) => {
-      const s = connect({ hostname: h, port: p });
-      const w = s.writable.getWriter();
-      if (firstChunk.byteLength > 0) {
-        await w.write(firstChunk);
-      }
-      remoteSocket = s;
-      remoteWriter = w;
-      pumpRemoteToWs(s, respHeader);
-    };
+    const retryViaRelay = relayAddr
+      ? async () => {
+          try {
+            const [rHost, rPort] = splitHostPort(relayAddr, 443);
+            await connectAndPipe(rHost, rPort, firstChunk, respHeader, null);
+          } catch (_) {
+            safeClose(server);
+          }
+        }
+      : null;
+
     try {
-      await connectAndPipe(host, port);
-    } catch (primaryErr) {
-      if (!relayAddr) throw primaryErr;
-      const [rHost, rPortStr] = splitHostPort(relayAddr, 443);
-      await connectAndPipe(rHost, rPortStr);
+      await connectAndPipe(host, port, firstChunk, respHeader, retryViaRelay);
+    } catch (_) {
+      if (retryViaRelay) {
+        await retryViaRelay();
+      } else {
+        safeClose(server);
+      }
+    }
+  };
+
+  const handleDnsUdpChunk = async (chunk) => {
+    if (!chunk || chunk.byteLength === 0) return;
+    const combined = new Uint8Array(dnsBuf.length + chunk.length);
+    combined.set(dnsBuf, 0);
+    combined.set(chunk, dnsBuf.length);
+    dnsBuf = combined;
+
+    while (dnsBuf.length >= 2) {
+      const msgLen = (dnsBuf[0] << 8) | dnsBuf[1];
+      if (dnsBuf.length < 2 + msgLen) break;
+      const query = dnsBuf.slice(2, 2 + msgLen);
+      dnsBuf = dnsBuf.slice(2 + msgLen);
+      try {
+        const doh = await fetch('https://1.1.1.1/dns-query', {
+          method: 'POST',
+          headers: { 'content-type': 'application/dns-message' },
+          body: query,
+        });
+        const ans = new Uint8Array(await doh.arrayBuffer());
+        if (server.readyState !== 1) return;
+        const lenPrefix = new Uint8Array([(ans.length >> 8) & 0xff, ans.length & 0xff]);
+        if (!dnsHeaderSent) {
+          const out = new Uint8Array(dnsRespHeader.length + 2 + ans.length);
+          out.set(dnsRespHeader, 0);
+          out.set(lenPrefix, dnsRespHeader.length);
+          out.set(ans, dnsRespHeader.length + 2);
+          server.send(out);
+          dnsHeaderSent = true;
+        } else {
+          const out = new Uint8Array(2 + ans.length);
+          out.set(lenPrefix, 0);
+          out.set(ans, 2);
+          server.send(out);
+        }
+      } catch (_) {}
     }
   };
 
   const processChunk = async (chunk) => {
+    if (isDnsUdp) {
+      await handleDnsUdpChunk(chunk);
+      return;
+    }
     if (headerParsed) {
       if (remoteWriter) await remoteWriter.write(chunk);
       return;
@@ -452,23 +523,35 @@ async function handleWsRelay(request, relayAddr) {
     headerParsed = true;
     const respHeader = new Uint8Array([parsed.version, 0]);
     const payload = chunk.slice(parsed.payloadOffset);
+    if (parsed.isUdp) {
+      if (parsed.port !== 53) {
+        safeClose(server);
+        return;
+      }
+      isDnsUdp = true;
+      dnsRespHeader = respHeader;
+      await handleDnsUdpChunk(payload);
+      return;
+    }
     await openTarget(parsed.host, parsed.port, payload, respHeader);
+  };
+
+  const enqueue = (bytes) => {
+    queue = queue
+      .then(() => processChunk(bytes))
+      .catch(() => safeClose(server));
   };
 
   if (earlyHeader) {
     try {
       const earlyBytes = decodeBase64Url(earlyHeader);
-      if (earlyBytes.byteLength > 0) await processChunk(earlyBytes);
+      if (earlyBytes.byteLength > 0) enqueue(earlyBytes);
     } catch (_) {}
   }
 
-  server.addEventListener('message', async (ev) => {
-    try {
-      const bytes = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : new Uint8Array(0);
-      if (bytes.byteLength > 0) await processChunk(bytes);
-    } catch (_) {
-      safeClose(server);
-    }
+  server.addEventListener('message', (ev) => {
+    const bytes = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : new Uint8Array(0);
+    if (bytes.byteLength > 0) enqueue(bytes);
   });
 
   server.addEventListener('close', () => {
@@ -505,7 +588,7 @@ function parseVlessHeader(buf, expectedHex) {
   if (hex !== expectedHex) return { ok: false };
   const optLen = buf[17];
   const cmd = buf[18 + optLen];
-  if (cmd !== 1) return { ok: false }; // TCP only on Cloudflare Workers
+  if (cmd !== 1 && cmd !== 2) return { ok: false };
   const portIdx = 19 + optLen;
   const port = (buf[portIdx] << 8) | buf[portIdx + 1];
   const addrType = buf[portIdx + 2];
@@ -528,7 +611,7 @@ function parseVlessHeader(buf, expectedHex) {
   } else {
     return { ok: false };
   }
-  return { ok: true, version, host, port, payloadOffset: idx };
+  return { ok: true, version, isUdp: cmd === 2, host, port, payloadOffset: idx };
 }
 """.trimIndent()
     }

@@ -34,17 +34,31 @@ data class MasqueSniProbeResult(
  * real TCP + TLS ClientHello (with SNI and ALPN=h2 when supported) and ranks working SNIs by RTT.
  */
 object MasqueSniScanner {
-    const val DEFAULT_SNI: String = "chatgpt.com"
+    const val DEFAULT_SNI: String = "speedtest.net"
 
     val defaultSniCandidates: List<String> = listOf(
-        "chatgpt.com",
-        "discord.com",
+        "tgju.org",
+        "grok.com",
+        "hcaptcha.com",
+        "github.com",
+        "sciencedirect.com",
+        "elsevier.com",
+        "researchgate.net",
+        "hyundai.com",
+        "verizon.com",
+        "scopus.com",
+        "sourceforge.net",
+        "speedtest.net",
+        "npmjs.com",
+        "tandfonline.com",
+        "speedtest.org",
+        "qaraati.ir",
+        "iranva.ir",
+        "yahoo.com",
+        "cdnjs.cloudflare.com",
+        "challenges.cloudflare.com",
         "speed.cloudflare.com",
-        "www.shopify.com",
-        "www.udemy.com",
-        "www.canva.com",
-        "www.notion.so",
-        "www.cloudflare.com",
+        "chatgpt.com",
     )
 
     val defaultMasqueEndpoints: List<String> = listOf(

@@ -1051,6 +1051,7 @@ fun ServersDesktopTab(
     state: DesktopUiState,
     holder: DesktopStateHolder,
 ) {
+    val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
     val clipboard = LocalClipboardManager.current
     val persisted = state.persisted
     val app = persisted.appSettings

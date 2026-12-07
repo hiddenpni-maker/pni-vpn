@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.AnnotatedString
 import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.network.ConfigShareExporter
+import ir.pnifox.core.vpn.MasqueSniProbeResult
+import ir.pnifox.core.vpn.MasqueSniScanner
 import ir.pnifox.desktop.ui.DesktopEmptyState
 import ir.pnifox.desktop.ui.DesktopPrimaryButton
 import ir.pnifox.desktop.ui.DesktopQrMatrixCanvas
@@ -1405,7 +1407,9 @@ fun ServersDesktopTab(
     sharingProfile?.let { profile ->
         var shareTab by remember(profile.id) { mutableStateOf(0) }
         val shareUri = remember(profile) { ConfigShareExporter.exportUri(profile) }
-        val exportedJson = remember(profile, state.appSettings) { ConfigShareExporter.exportCoreJson(profile, state.appSettings) }
+        val exportedJson = remember(profile, app) { ConfigShareExporter.exportCoreJson(profile, app) }
+        val uriCopiedMsg = dtr("Config URI copied.", "لینک کانفیگ کپی شد.")
+        val jsonCopiedMsg = dtr("JSON config copied.", "خروجی JSON کپی شد.")
         val qrMatrix = remember(shareUri) {
             if (shareUri.length <= 2400) runCatching { ConfigBackupCodec.generateQrMatrix(shareUri, 220) }.getOrNull() else null
         }
@@ -1429,7 +1433,7 @@ fun ServersDesktopTab(
                             Button(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(shareUri))
-                                    holder.setBanner(if (isFa) "لینک کانفیگ کپی شد." else "Config URI copied.")
+                                    holder.setBanner(uriCopiedMsg)
                                     sharingProfile = null
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1461,7 +1465,7 @@ fun ServersDesktopTab(
                             Button(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(exportedJson.json))
-                                    holder.setBanner(if (isFa) "خروجی JSON کپی شد." else "JSON config copied.")
+                                    holder.setBanner(jsonCopiedMsg)
                                     sharingProfile = null
                                 },
                                 modifier = Modifier.fillMaxWidth(),

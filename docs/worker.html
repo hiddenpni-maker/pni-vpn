@@ -546,9 +546,6 @@
           "          headers: { 'content-type': 'text/html; charset=utf-8' },",
           "        });",
           "      }",
-          "      if (WS_ROUTE !== '/' && !url.pathname.startsWith(WS_ROUTE)) {",
-          "        return new Response('Not Found', { status: 404 });",
-          "      }",
           "      const relayOverride = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();",
           "      return handleWsRelay(request, relayOverride);",
           "    } catch (err) {",
@@ -750,7 +747,8 @@
           "}",
           "",
           "function decodeBase64Url(input) {",
-          "  const b64 = input.replace(/-/g, '+').replace(/_/g, '/');",
+          "  let b64 = input.trim().replace(/-/g, '+').replace(/_/g, '/');",
+          "  while (b64.length % 4 !== 0) b64 += '=';",
           "  const bin = atob(b64);",
           "  const out = new Uint8Array(bin.length);",
           "  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);",
@@ -819,6 +817,7 @@
         const uuid = uuidInput.value.trim();
         const wsPath = pathInput.value.trim().startsWith("/") ? pathInput.value.trim() : "/" + pathInput.value.trim();
         const proxyIp = proxyInput.value.trim();
+        saveState();
         codeArea.value = buildWorkerCode(uuid, wsPath, proxyIp);
 
         const host = cleanHost(domainInput.value);
@@ -867,9 +866,35 @@
         setTimeout(() => { toastEl.textContent = ""; }, 2200);
       }
 
-      // Initialize random UUID & Path once
-      uuidInput.value = genUuid();
-      pathInput.value = genWsPath();
+      // Persist worker settings in localStorage so refreshing never mismatches deployed UUID/Path
+      const STORAGE_KEY = "pnifox_worker_builder_v1";
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            uuid: uuidInput.value.trim(),
+            path: pathInput.value.trim(),
+            proxyIp: proxyInput.value.trim(),
+            domain: domainInput.value.trim(),
+            cleanIp: cleanIpInput.value.trim(),
+            remark: remarkInput.value.trim(),
+          }));
+        } catch (_) {}
+      }
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+          return null;
+        }
+      }
+      const saved = loadState();
+      uuidInput.value = (saved && saved.uuid) ? saved.uuid : genUuid();
+      pathInput.value = (saved && saved.path) ? saved.path : genWsPath();
+      if (saved && typeof saved.proxyIp === "string") proxyInput.value = saved.proxyIp;
+      if (saved && saved.domain) domainInput.value = saved.domain;
+      if (saved && saved.cleanIp) cleanIpInput.value = saved.cleanIp;
+      if (saved && saved.remark) remarkInput.value = saved.remark;
 
       document.getElementById("btn-regen-uuid").addEventListener("click", () => {
         uuidInput.value = genUuid();

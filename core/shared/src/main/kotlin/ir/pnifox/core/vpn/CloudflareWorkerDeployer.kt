@@ -369,9 +369,6 @@ export default {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
-      if (WS_ROUTE !== '/' && !url.pathname.startsWith(WS_ROUTE)) {
-        return new Response('Not Found', { status: 404 });
-      }
       const relayOverride = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();
       return handleWsRelay(request, relayOverride);
     } catch (err) {
@@ -573,7 +570,8 @@ function splitHostPort(raw, defaultPort) {
 }
 
 function decodeBase64Url(input) {
-  const b64 = input.replace(/-/g, '+').replace(/_/g, '/');
+  let b64 = input.trim().replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4 !== 0) b64 += '=';
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);

@@ -77,7 +77,6 @@ class NativeProcessManager @Inject constructor(
     @Volatile var activeXrayProfileId: String? = null
         private set
     @Volatile private var localDesyncServer: LocalDpiDesyncServer? = null
-    private val sniSpoofServer = SniSpoofServer()
     @Volatile var activeSocketProtector: ((Socket) -> Unit)? = null
     @Volatile var activeDatagramProtector: ((java.net.DatagramSocket) -> Unit)? = null
     @Volatile private var officialPsiphonSessionActive = false
@@ -900,24 +899,37 @@ class NativeProcessManager @Inject constructor(
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
         if (profile.spoofLocalhost40443 && !profile.rawUri.trimStart().startsWith("{")) {
-            val fakeSni = profile.spoofFakeSni.trim()
-            val spoofMethod = if (fakeSni.isNotBlank()) "fragment+sni" else "fragment"
-            runCatching {
-                sniSpoofServer.start(
-                    listenHost = "127.0.0.1",
-                    listenPort = 40443,
-                    targetHost = profile.address,
-                    targetPort = profile.port,
-                    fakeSni = fakeSni,
-                    method = spoofMethod,
-                    fragLen = 12,
-                    fragDelayMs = 5L,
-                    socketProtector = activeSocketProtector,
-                )
-                val sniLabel = fakeSni.ifBlank { profile.sni.ifBlank { "fragment-only" } }
-                logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof 127.0.0.1:40443 -> ${profile.address}:${profile.port} (mode=$spoofMethod, SNI=$sniLabel)")
-            }.onFailure { err ->
-                logs.append("SNI-Spoof", LogLevel.ERROR, "Failed to start local SNI Spoof: ${err.message}")
+            val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
+            val xrayBin = File(nativeDir, "libxray.so")
+            if (xrayBin.exists()) {
+                runCatching {
+                    val sp = ProcessBuilder(
+                        xrayBin.absolutePath, "sni-spoof",
+                        "--listen", "127.0.0.1:40443",
+                        "--target", "${profile.address}:${profile.port}",
+                        "--fake-sni", fakeSni,
+                        "--method", "fragment",
+                        "--frag-len", "12",
+                        "--frag-delay", "5",
+                    ).redirectErrorStream(true).start()
+                    secondaryProcess = sp
+                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof (libxray.so) 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+                }
+            } else {
+                runCatching {
+                    val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
+                    val startSpoof = cls.getMethod(
+                        "startSniSpoof",
+                        String::class.java,
+                        String::class.java,
+                        String::class.java,
+                        String::class.java,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                    )
+                    startSpoof.invoke(null, "127.0.0.1:40443", "${profile.address}:${profile.port}", fakeSni, "fragment", 12, 5)
+                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof proxy 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+                }
             }
         }
 
@@ -1042,6 +1054,7 @@ class NativeProcessManager @Inject constructor(
         port: Int,
         timeoutMs: Long,
     ): ConnectionError? = withContext(Dispatchers.IO) {
+        ensureLocalPortFree(socksPort, tag)
         logs.append(tag, LogLevel.INFO, "Launching: ${command.first().substringAfterLast('/')} ${command.drop(1).joinToString(" ")}")
         val proc = runCatching {
             ProcessBuilder(command).directory(aetherWorkDir).redirectErrorStream(true).apply {
@@ -1575,6 +1588,7 @@ class NativeProcessManager @Inject constructor(
 
     fun reconnectOfficialPsiphonIfActive(): Boolean = officialPsiphonManager.reconnectOnNetworkChange()
 
+    @Synchronized
     fun stopAll() {
         officialPsiphonSessionActive = false
         runCatching { mhrEngineManager.stop() }
@@ -1597,8 +1611,14 @@ class NativeProcessManager @Inject constructor(
         extraDnsttProcesses.clear()
         firefoxPanelProcess?.let { proc -> terminateProcessGracefully(proc) }
         firefoxPanelProcess = null
-        killOrphanedProcesses("libfirefoxvpn.so")
-        killOrphanedProcesses("libpsiphon.so")
+        killOrphanedProcesses(
+            "libaether.so",
+            "libfirefoxvpn.so",
+            "libpsiphon.so",
+            "libdnstt.so",
+            "libpnisingbox.so",
+            "libtor.so",
+        )
         if (xrayStarted) {
             runCatching {
                 val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
@@ -1609,7 +1629,6 @@ class NativeProcessManager @Inject constructor(
         }
         activeXrayProfileId = null
         localDesyncServer?.stop()
-        sniSpoofServer.stop()
         localDesyncServer = null
     }
 
@@ -1621,6 +1640,37 @@ class NativeProcessManager @Inject constructor(
             runCatching { Thread.sleep(45L) }
         }
         runCatching { proc.destroyForcibly() }
+        val forceDeadline = System.currentTimeMillis() + 700L
+        while (System.currentTimeMillis() < forceDeadline) {
+            if (!isProcessAlive(proc)) return
+            runCatching { Thread.sleep(40L) }
+        }
+    }
+
+    private fun isLocalPortBindable(port: Int): Boolean = runCatching {
+        java.net.ServerSocket().use { ss ->
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress("127.0.0.1", port))
+        }
+        true
+    }.getOrDefault(false)
+
+    private fun ensureLocalPortFree(port: Int, tag: String, timeoutMs: Long = 2_500L) {
+        if (port !in 1024..65535 || isLocalPortBindable(port)) return
+        logs.append(tag, LogLevel.WARN, "Port 127.0.0.1:$port still busy before launch — cleaning orphaned core processes...")
+        killOrphanedProcesses(
+            "libaether.so",
+            "libpsiphon.so",
+            "libfirefoxvpn.so",
+            "libdnstt.so",
+            "libpnisingbox.so",
+            "libtor.so",
+        )
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (isLocalPortBindable(port)) return
+            runCatching { Thread.sleep(80L) }
+        }
     }
 
     /**

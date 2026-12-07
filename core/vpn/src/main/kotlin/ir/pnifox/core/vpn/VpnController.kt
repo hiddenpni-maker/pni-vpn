@@ -215,7 +215,17 @@ class VpnController @Inject constructor(
                 targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
             ),
         )
-        logs.append("Controller", LogLevel.INFO, "Checking native cores for ${section.titleEn}...")
+        val sectionLogLabel = if (section == ActiveSectionEngine.AETHER) {
+            when {
+                aetherSettings.psiphonEnabled && aetherSettings.psiphonMode.isStandalone -> "Unblock (Akamai / Psiphon CDN)"
+                aetherSettings.psiphonEnabled -> "Unblock (${aetherSettings.protocol.label} + Psiphon)"
+                aetherSettings.torEnabled -> "Unblock (${aetherSettings.protocol.label} + Tor)"
+                else -> "Unblock (${aetherSettings.protocol.label} ${aetherSettings.masqueTransport.label})"
+            }
+        } else {
+            section.titleEn
+        }
+        logs.append("Controller", LogLevel.INFO, "Checking native cores for $sectionLogLabel...")
 
         val missing = binaryRegistry.verifyRequiredBinaries(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
         if (missing != null) {

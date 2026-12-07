@@ -208,8 +208,10 @@ class PniVpnService : VpnService() {
         requestedSection: ActiveSectionEngine?,
         isAutoRetry: Boolean,
     ) {
-        connectJob?.cancel()
+        val previousJob = connectJob
+        previousJob?.cancel()
         connectJob = serviceScope.launch {
+            runCatching { previousJob?.join() }
             if (!isAutoRetry) vpnStateHolder.resetSessionCounters()
             val appSettings = preferencesRepo.appSettingsFlow.first()
             autoReconnectEnabled = appSettings.autoReconnectOnNetworkChange

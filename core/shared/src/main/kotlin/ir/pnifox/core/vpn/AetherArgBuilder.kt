@@ -312,7 +312,7 @@ class AetherArgBuilder @Inject constructor() {
         val cachedPort = when {
             usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2 &&
                 (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0) -> 443
-            effectiveProto == AetherProtocol.WIREGUARD && (rawCachedPort == 443 || rawCachedPort <= 0) -> 2408
+            (effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP) && (rawCachedPort == 443 || rawCachedPort <= 0) -> 2408
             else -> rawCachedPort.coerceIn(1, 65535)
         }
         val shouldScanFresh = forceFreshScan || cachedIp.isBlank()
@@ -361,6 +361,10 @@ class AetherArgBuilder @Inject constructor() {
                 AetherProtocol.WIREGUARD_OVER_MASQUE -> {
                     add("--peer")
                     add(peerSpec)
+                    if (effectiveMasqueTransport == MasqueTransport.HTTP2) {
+                        add("--h2-peer")
+                        add(peerSpec)
+                    }
                     if (aether.innerEndpointPeer.isNotBlank()) {
                         add("--gool-peer")
                         add(aether.innerEndpointPeer.trim())
@@ -374,8 +378,13 @@ class AetherArgBuilder @Inject constructor() {
             add(aether.sni.trim())
         }
 
+        val effectiveNoize = if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2) {
+            "off"
+        } else {
+            aether.noizeProfile.cliValue
+        }
         add("--noize")
-        add(aether.noizeProfile.cliValue)
+        add(effectiveNoize)
 
         if (aether.fragmentEnabled) {
             add("--fragment")

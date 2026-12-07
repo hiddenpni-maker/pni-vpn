@@ -387,4 +387,52 @@ class AetherArgBuilderTest {
         assertTrue(!gamingArgs.contains("--psiphon-cdn-sets"))
         assertTrue(!gamingArgs.contains("--tor"))
     }
+
+    @Test
+    fun `unblock protocol audit - h2 forces noize off, default sni empty, wiw port 2408, gool h2-peer`() {
+        val defaultAether = AetherSettings()
+        assertEquals("", defaultAether.sni)
+
+        val h2Args = builder.buildRunArgs(
+            appSettings = AppSettings(activePreset = OneTapPreset.WARP_FAST_MASQUE_H2),
+            aether = AetherSettings(
+                protocol = AetherProtocol.MASQUE,
+                masqueTransport = MasqueTransport.HTTP2,
+                noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.FIREWALL,
+                psiphonEnabled = false,
+            ),
+            nativeDir = "/data/app/lib/arm64",
+            workDir = File("/data/local/aether"),
+        )
+        assertEquals("off", h2Args[h2Args.indexOf("--noize") + 1])
+        assertTrue(!h2Args.contains("--masque-sni"))
+
+        val wiwArgs = builder.buildRunArgs(
+            appSettings = AppSettings(activePreset = OneTapPreset.WARP_FAST_MASQUE_H2),
+            aether = AetherSettings(
+                protocol = AetherProtocol.WARP_IN_WARP,
+                endpointIp = "162.159.198.10",
+                endpointPort = 443,
+                psiphonEnabled = false,
+            ),
+            nativeDir = "/data/app/lib/arm64",
+            workDir = File("/data/local/aether"),
+        )
+        assertEquals("162.159.198.10:2408", wiwArgs[wiwArgs.indexOf("--wiw-outer") + 1])
+
+        val goolH2Args = builder.buildRunArgs(
+            appSettings = AppSettings(activePreset = OneTapPreset.WG_OVER_MASQUE),
+            aether = AetherSettings(
+                protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
+                masqueTransport = MasqueTransport.HTTP2,
+                endpointIp = "162.159.198.20",
+                endpointPort = 443,
+                psiphonEnabled = false,
+            ),
+            nativeDir = "/data/app/lib/arm64",
+            workDir = File("/data/local/aether"),
+        )
+        assertEquals("162.159.198.20:443", goolH2Args[goolH2Args.indexOf("--peer") + 1])
+        assertEquals("162.159.198.20:443", goolH2Args[goolH2Args.indexOf("--h2-peer") + 1])
+    }
 }

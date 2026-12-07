@@ -666,6 +666,7 @@ class WindowsVpnController(
         if (!bin.exists()) {
             return ConnectionError.MissingBinary("aether.exe", bin.absolutePath, "Run scripts/fetch-windows-cores.ps1")
         }
+        ensureDesktopPortFree(coreSocksPort)
         val dir = store.aetherDir
         File(dir, "aether.toml").apply { if (!exists()) createNewFile() }
 
@@ -1048,20 +1049,18 @@ class WindowsVpnController(
         onLastLine: (String) -> Unit,
     ): ConnectionError? {
         if (profile.spoofLocalhost40443 && !profile.rawUri.trimStart().startsWith("{")) {
-            val fakeSni = profile.spoofFakeSni.trim()
-            val spoofMethod = if (fakeSni.isNotBlank()) "fragment+sni" else "fragment"
+            val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
             spoofServer.start(
                 listenHost = "127.0.0.1",
                 listenPort = 40443,
                 targetHost = profile.address,
                 targetPort = profile.port,
                 fakeSni = fakeSni,
-                method = spoofMethod,
+                method = "fragment+sni",
                 fragLen = 12,
                 fragDelayMs = 5L,
             )
-            val sniLabel = fakeSni.ifBlank { profile.sni.ifBlank { "fragment-only" } }
-            logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof 127.0.0.1:40443 -> ${profile.address}:${profile.port} (mode=$spoofMethod, SNI=$sniLabel)")
+            logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
         }
 
         val innerApp = app.copy(allowLan = false)
@@ -1815,6 +1814,7 @@ class WindowsVpnController(
         }
         killProcessTree(coreProcess)
         coreProcess = null
+        killOrphanedAetherDesktop()
         killOrphanedFirefoxWindows()
         killOrphanedPsiphonWindows()
         killProcessTree(secondaryProcess)
@@ -1996,11 +1996,46 @@ class WindowsVpnController(
         return candidate
     }
 
+    private fun killOrphanedAetherDesktop() {
+        val myBinDir = runCatching { coreLocator.binaryFile("aether.exe").parentFile?.absolutePath?.lowercase() }.getOrNull().orEmpty()
+        runCatching {
+            ProcessHandle.allProcesses().forEach { ph ->
+                val cmd = ph.info().command().orElse("").lowercase()
+                val isAether = cmd.endsWith("aether.exe") || cmd.endsWith("/aether") || cmd.endsWith("\\aether")
+                if (isAether && (myBinDir.isBlank() || cmd.startsWith(myBinDir))) {
+                    runCatching { ph.destroyForcibly() }
+                }
+            }
+        }
+    }
+
+    private fun ensureDesktopPortFree(port: Int, timeoutMs: Long = 2_500L) {
+        if (port !in 1024..65535) return
+        val bindable = {
+            runCatching {
+                java.net.ServerSocket().use { ss ->
+                    ss.reuseAddress = true
+                    ss.bind(java.net.InetSocketAddress("127.0.0.1", port))
+                }
+                true
+            }.getOrDefault(false)
+        }
+        if (bindable()) return
+        killOrphanedAetherDesktop()
+        killOrphanedPsiphonWindows()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (bindable()) return
+            runCatching { Thread.sleep(80L) }
+        }
+    }
+
     private fun killProcessTree(proc: Process?) {
         if (proc == null) return
         runCatching {
             proc.descendants().forEach { h -> runCatching { h.destroyForcibly() } }
             proc.destroyForcibly()
+            proc.waitFor(700L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
     }
 

@@ -292,6 +292,7 @@ fun AetherDesktopTab(
                                         protocol = AetherProtocol.MASQUE,
                                         masqueTransport = MasqueTransport.HTTP2,
                                         psiphonEnabled = false,
+                                        psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                         torEnabled = false,
                                     )
                                 }
@@ -340,6 +341,7 @@ fun AetherDesktopTab(
                                         protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
                                         masqueTransport = MasqueTransport.HTTP2,
                                         psiphonEnabled = false,
+                                        psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                         torEnabled = false,
                                     )
                                 }
@@ -400,14 +402,14 @@ fun AetherDesktopTab(
                                 it.copy(
                                     regionCode = reg.code,
                                     exitNode = ExitNode.PSIPHON,
-                                    activePreset = if (isAkamaiStandalone) OneTapPreset.PSIPHON_AKAMAI_CDN else OneTapPreset.WARP_TO_PSIPHON,
+                                    activePreset = OneTapPreset.WARP_TO_PSIPHON,
                                 )
                             }
                             holder.updateAether {
                                 it.copy(
                                     psiphonExitCountry = reg.code,
                                     psiphonEnabled = true,
-                                    psiphonMode = if (isAkamaiStandalone) PsiphonChainMode.STANDALONE_CDN else PsiphonChainMode.WARP_TO_PSIPHON,
+                                    psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                     torEnabled = false,
                                 )
                             }
@@ -422,7 +424,7 @@ fun AetherDesktopTab(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     quickRegions.forEach { reg ->
-                        val isFlagSelected = activeRegion.code.equals(reg.code, ignoreCase = true) && (isGoalCountryUnblock || isAkamaiStandalone)
+                        val isFlagSelected = activeRegion.code.equals(reg.code, ignoreCase = true) && isGoalCountryUnblock && !isAkamaiStandalone
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = if (isFlagSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
@@ -439,14 +441,14 @@ fun AetherDesktopTab(
                                         it.copy(
                                             regionCode = reg.code,
                                             exitNode = ExitNode.PSIPHON,
-                                            activePreset = if (isAkamaiStandalone) OneTapPreset.PSIPHON_AKAMAI_CDN else OneTapPreset.WARP_TO_PSIPHON,
+                                            activePreset = OneTapPreset.WARP_TO_PSIPHON,
                                         )
                                     }
                                     holder.updateAether {
                                         it.copy(
                                             psiphonExitCountry = reg.code,
                                             psiphonEnabled = true,
-                                            psiphonMode = if (isAkamaiStandalone) PsiphonChainMode.STANDALONE_CDN else PsiphonChainMode.WARP_TO_PSIPHON,
+                                            psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                             torEnabled = false,
                                         )
                                     }

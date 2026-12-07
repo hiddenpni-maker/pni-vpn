@@ -528,6 +528,7 @@ fun HomeRoute(
                                             protocol = AetherProtocol.MASQUE,
                                             masqueTransport = MasqueTransport.HTTP2,
                                             psiphonEnabled = false,
+                                            psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                             torEnabled = false,
                                         )
                                     }
@@ -578,6 +579,7 @@ fun HomeRoute(
                                             protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
                                             masqueTransport = MasqueTransport.HTTP2,
                                             psiphonEnabled = false,
+                                            psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                             torEnabled = false,
                                         )
                                     }
@@ -641,7 +643,7 @@ fun HomeRoute(
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(quickRegions, key = { it.code }) { reg ->
-                            val isSelected = activeRegion.code.equals(reg.code, ignoreCase = true) && (isGoalCountryUnblock || isAkamaiStandalone)
+                            val isSelected = activeRegion.code.equals(reg.code, ignoreCase = true) && isGoalCountryUnblock && !isAkamaiStandalone
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
@@ -658,14 +660,14 @@ fun HomeRoute(
                                             it.copy(
                                                 regionCode = reg.code,
                                                 exitNode = ExitNode.PSIPHON,
-                                                activePreset = if (isAkamaiStandalone) OneTapPreset.PSIPHON_AKAMAI_CDN else OneTapPreset.WARP_TO_PSIPHON,
+                                                activePreset = OneTapPreset.WARP_TO_PSIPHON,
                                             )
                                         }
                                         viewModel.updateAether {
                                             it.copy(
                                                 psiphonExitCountry = reg.code,
                                                 psiphonEnabled = true,
-                                                psiphonMode = if (isAkamaiStandalone) PsiphonChainMode.STANDALONE_CDN else PsiphonChainMode.WARP_TO_PSIPHON,
+                                                psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                                 torEnabled = false,
                                             )
                                         }
@@ -912,7 +914,17 @@ fun HomeRoute(
                                     options = AetherProtocol.entries,
                                     selectedItem = state.aetherSettings.protocol,
                                     optionLabel = { it.label },
-                                    onSelect = { proto -> viewModel.updateAether { it.copy(protocol = proto) } },
+                                    onSelect = { proto ->
+                                        viewModel.updateAether { it.copy(protocol = proto) }
+                                        val nextPreset = when (proto) {
+                                            AetherProtocol.WIREGUARD_OVER_MASQUE -> OneTapPreset.WG_OVER_MASQUE
+                                            AetherProtocol.MASQUE_IN_MASQUE -> OneTapPreset.MASQUE_IN_MASQUE
+                                            else -> OneTapPreset.WARP_FAST_MASQUE_H2
+                                        }
+                                        viewModel.updateApp {
+                                            it.copy(activePreset = if (state.aetherSettings.psiphonEnabled) OneTapPreset.WARP_TO_PSIPHON else nextPreset)
+                                        }
+                                    },
                                     optionIcon = { proto -> ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.logoForProtocol(proto), size = 18.dp) },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -947,7 +959,7 @@ fun HomeRoute(
                                         when (opt) {
                                             HomeExitChainOption.DIRECT_WARP -> {
                                                 viewModel.updateApp { it.copy(exitNode = ExitNode.DEFAULT, activePreset = OneTapPreset.WARP_FAST_MASQUE_H2) }
-                                                viewModel.updateAether { it.copy(psiphonEnabled = false, torEnabled = false) }
+                                                viewModel.updateAether { it.copy(psiphonEnabled = false, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON, torEnabled = false) }
                                             }
                                             HomeExitChainOption.CHAIN_PSIPHON -> {
                                                 viewModel.updateApp { it.copy(exitNode = ExitNode.PSIPHON, activePreset = OneTapPreset.WARP_TO_PSIPHON) }

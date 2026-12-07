@@ -81,11 +81,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +100,12 @@ import ir.pnifox.core.model.AetherScanMode
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.IpVersionMode
+import ir.pnifox.core.vpn.MasqueSniProbeResult
+import ir.pnifox.core.vpn.CloudflareWorkerDeployer
+import ir.pnifox.core.vpn.MasqueSniScanner
+import ir.pnifox.core.vpn.WorkerDeployRequest
+import ir.pnifox.core.vpn.WorkerDeployResult
+import kotlinx.coroutines.launch
 import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.OneTapPreset
 import ir.pnifox.core.model.PnifoxRegionsCatalog
@@ -826,6 +834,114 @@ fun AetherDesktopTab(
                                     )
                                 }
                             }
+                            val sniScope = rememberCoroutineScope()
+                            var sniScanning by remember { mutableStateOf(false) }
+                            var sniResults by remember { mutableStateOf<List<MasqueSniProbeResult>>(emptyList()) }
+                            var sniStatusMsg by remember { mutableStateOf<String?>(null) }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = aether.sni,
+                                    onValueChange = { v -> holder.updateAether { it.copy(sni = v) } },
+                                    label = { Text("MASQUE SNI (--masque-sni)") },
+                                    placeholder = { Text("chatgpt.com") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        if (sniScanning) return@OutlinedButton
+                                        sniScanning = true
+                                        sniStatusMsg = null
+                                        sniScope.launch {
+                                            val targetIp = aether.endpointIp.ifBlank {
+                                                aether.lastScannedEndpointIp
+                                            }
+                                            val results = MasqueSniScanner.scanBestSnis(
+                                                endpointIp = targetIp,
+                                                endpointPort = aether.endpointPort,
+                                                currentSni = aether.sni,
+                                            )
+                                            sniResults = results
+                                            val best = results.firstOrNull { it.reachable }
+                                            if (best != null) {
+                                                holder.updateAether { it.copy(sni = best.sni) }
+                                                sniStatusMsg = "${best.sni} (${best.latencyMs}ms)"
+                                            } else {
+                                                sniStatusMsg = "BLOCKED"
+                                            }
+                                            sniScanning = false
+                                        }
+                                    },
+                                    enabled = !sniScanning,
+                                ) {
+                                    if (sniScanning) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(dtr("Testing...", "در حال تست..."))
+                                    } else {
+                                        Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(dtr("Auto-Test SNI", "تست خودکار SNI"))
+                                    }
+                                }
+                            }
+                            if (sniStatusMsg != null) {
+                                val isBlocked = sniStatusMsg == "BLOCKED"
+                                Text(
+                                    text = if (isBlocked) {
+                                        dtr(
+                                            "No clean IPv4 SNI responded — try Fragment or IPv6.",
+                                            "هیچ SNI بازی روی IPv4 جواب نداد — تکه‌سازی TLS یا IPv6 را تست کنید.",
+                                        )
+                                    } else {
+                                        dtr(
+                                            "Best SNI applied: $sniStatusMsg",
+                                            "بهترین SNI انتخاب شد: $sniStatusMsg",
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isBlocked) MaterialTheme.colorScheme.error else Color(0xFF10B981),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (sniResults.isNotEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    sniResults.forEach { res ->
+                                        val selected = aether.sni.trim().equals(res.sni, ignoreCase = true)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { holder.updateAether { it.copy(sni = res.sni) } },
+                                            label = {
+                                                Text(
+                                                    text = if (res.reachable && res.latencyMs != null) {
+                                                        "${res.sni} (${res.latencyMs}ms)"
+                                                    } else {
+                                                        "${res.sni} ✕"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (res.reachable) {
+                                                        if (selected) MaterialTheme.colorScheme.primary else Color(0xFF10B981)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             DesktopSwitchRow(
                                 title = dtr("Fragment TLS ClientHello", "تکه‌تکه کردن TLS (Fragment)"),
                                 checked = aether.fragmentEnabled,
@@ -943,6 +1059,7 @@ fun ServersDesktopTab(
     val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.SERVER
 
     var showImportDialog by remember { mutableStateOf(false) }
+    var showWorkerDeployDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
@@ -1054,6 +1171,11 @@ fun ServersDesktopTab(
                         Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(dtr("Prune Dead", "حذف خراب‌ها"), maxLines = 1)
+                    }
+                    OutlinedButton(onClick = { showWorkerDeployDialog = true }, shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Rounded.Cloud, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(dtr("Create Free Worker", "ساخت سرور رایگان (Worker)"), maxLines = 1)
                     }
                     OutlinedButton(onClick = { holder.importPublicFreeConfigs() }, enabled = !state.isSyncingSubs, shape = RoundedCornerShape(10.dp)) {
                         Text(dtr("4 Working Servers", "۴ سرور سالم"), maxLines = 1)
@@ -1273,6 +1395,267 @@ fun ServersDesktopTab(
             },
             dismissButton = {
                 TextButton(onClick = { showBackupDialog = false }) { Text(dtr("Close", "بستن")) }
+            },
+        )
+    }
+
+
+    if (showWorkerDeployDialog) {
+        val uriHandler = LocalUriHandler.current
+        val workerScope = rememberCoroutineScope()
+        var apiToken by remember { mutableStateOf("") }
+        var accountId by remember { mutableStateOf("") }
+        var workerName by remember { mutableStateOf(CloudflareWorkerDeployer.generateRandomWorkerName()) }
+        var proxyIp by remember { mutableStateOf(CloudflareWorkerDeployer.proxyIpPresets.first().value) }
+        var cleanEdge by remember { mutableStateOf(CloudflareWorkerDeployer.cleanEdgePresets.first().address) }
+        var serverPort by remember { mutableStateOf(CloudflareWorkerDeployer.portPresets.first().port) }
+        var isDeploying by remember { mutableStateOf(false) }
+        var deployResult by remember { mutableStateOf<WorkerDeployResult?>(null) }
+        val activeSocksPort = (state.tunnelState as? TunnelState.Connected)?.localSocksPort?.takeIf { it in 1..65535 }
+
+        AlertDialog(
+            onDismissRequest = { if (!isDeploying) showWorkerDeployDialog = false },
+            title = {
+                Text(
+                    dtr("Create Free Personal Server (Cloudflare Worker)", "ساخت سرور شخصی رایگان (Cloudflare Worker)"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                dtr("0-to-100 Setup (2 Minutes) & Honest Limits", "راهنمای صفر تا صد (۲ دقیقه) و محدودیت‌های واقعی"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                dtr(
+                                    "1. No account yet? Click 'Free Sign-Up' below (email only, no card), verify your email, and open 'Workers & Pages' once to activate your free workers.dev subdomain.\n" +
+                                        "2. Click '1-Tap API Token' below — permissions are already pre-checked! Just click Continue to summary → Create Token → Copy and paste it here.\n" +
+                                        "• Zero Error 1101 & Full Privacy: No KV/D1, no third-party site. Your token is sent ONLY to api.cloudflare.com and NEVER saved (delete it anytime after setup).\n" +
+                                        "• Real Free Limits: 100,000 requests/day (1–3 users), TCP only / no UDP (ideal for Web, Telegram, YouTube & AI — not gaming or static-IP crypto exchanges).\n" +
+                                        "• 2026 Field Tips: Use a separate email (not your main work account), keep a neutral worker name, and if port 443 stalls try port 8443, No-TLS 8080, or enable Fragment + Clean IP Scanner.",
+                                    "۱. اکانت کلادفلر ندارید؟ دکمه «ثبت‌نام رایگان» پایین را بزنید (فقط با ایمیل و بدون کارت بانکی)، ایمیل را تأیید کنید و یک‌بار وارد Workers & Pages شوید تا ساب‌دامین رایگان workers.dev شما فعال شود.\n" +
+                                        "۲. دکمه «ساخت خودکار API Token» را بزنید — دسترسی‌ها از قبل تیک خورده‌اند! فقط Continue to summary ← Create Token ← Copy را بزنید و همین‌جا پیست کنید.\n" +
+                                        "• بدون ارور 1101 و امنیت کامل: بدون KV/D1 و بدون سایت واسط. توکن شما هیچ‌جا ذخیره نمی‌شود و بعد از ساخت می‌توانید حذفش کنید.\n" +
+                                        "• محدودیت واقعی پلن رایگان: ۱۰۰ هزار درخواست در روز (۱ تا ۳ نفر)، فقط TCP بدون UDP (عالی برای وب، تلگرام، اینستاگرام، یوتیوب و AI؛ مناسب گیمینگ و ترید/صرافی با IP ثابت نیست).\n" +
+                                        "• نکات مهم ۲۰۲۶: با ایمیل جداگانه ثبت‌نام کنید (نه ایمیل کاری اصلی)، اسم ورکر را ساده بگذارید، و اگر پورت ۴۴۳ اختلال داشت، پورت ۸۴۴۳ یا بدون TLS (۸۰۸۰) یا Fragment + اسکنر IP تمیز pnifox را امتحان کنید.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { runCatching { uriHandler.openUri(CloudflareWorkerDeployer.SIGNUP_URL) } },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                dtr("1. Free Sign-Up", "۱. ثبت‌نام رایگان کلادفلر"),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        Button(
+                            onClick = { runCatching { uriHandler.openUri(CloudflareWorkerDeployer.TOKEN_CREATE_URL) } },
+                            modifier = Modifier.weight(1.4f),
+                        ) {
+                            Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                dtr("2. 1-Tap API Token (Pre-filled)", "۲. ساخت خودکار API Token (آماده)"),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+
+                    if (activeSocksPort != null) {
+                        Text(
+                            text = dtr(
+                                "Active pnifox tunnel detected (:$activeSocksPort) — deploy will route safely through it.",
+                                "تانل فعال pnifox شناسایی شد (:$activeSocksPort) — درخواست ساخت به‌صورت خودکار از داخل تانل ارسال می‌شود.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF10B981),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = apiToken,
+                        onValueChange = { apiToken = it },
+                        label = { Text(dtr("Cloudflare API Token *", "کد Cloudflare API Token *")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = accountId,
+                            onValueChange = { accountId = it },
+                            label = { Text(dtr("Account ID (Optional — auto)", "Account ID (اختیاری — خودکار)")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = workerName,
+                            onValueChange = { workerName = it },
+                            label = { Text(dtr("Worker Name", "نام ورکر")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Text(
+                        dtr("Proxy IP (for ChatGPT & Cloudflare sites):", "انتخاب Proxy IP (برای باز کردن ChatGPT و سایت‌های کلادفلر):"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CloudflareWorkerDeployer.proxyIpPresets.forEach { preset ->
+                            FilterChip(
+                                selected = proxyIp.equals(preset.value, ignoreCase = true),
+                                onClick = { proxyIp = preset.value },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = proxyIp,
+                        onValueChange = { proxyIp = it },
+                        label = { Text(dtr("Custom Proxy IP (host:port)", "آدرس Proxy IP (دلخواه یا آماده)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        dtr("Clean Cloudflare Edge IP (Connection Address):", "آی‌پی تمیز کلادفلر (آدرس اتصال — قابل تعویض با اسکنر):"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CloudflareWorkerDeployer.cleanEdgePresets.forEach { preset ->
+                            FilterChip(
+                                selected = cleanEdge.equals(preset.address, ignoreCase = true),
+                                onClick = { cleanEdge = preset.address },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = cleanEdge,
+                        onValueChange = { cleanEdge = it },
+                        label = { Text(dtr("Clean IP / Domain (empty = worker domain)", "IP تمیز کلادفلر (خالی = دامنه خود ورکر)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        dtr("Port & TLS Mode (Use 8443 or No-TLS 8080 if 443 is throttled):", "انتخاب پورت و حالت TLS (در صورت اختلال ۴۴۳، پورت ۸۴۴۳ یا بدون TLS ۸۰۸۰ را بزنید):"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CloudflareWorkerDeployer.portPresets.forEach { preset ->
+                            FilterChip(
+                                selected = serverPort == preset.port,
+                                onClick = { serverPort = preset.port },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+
+                    deployResult?.let { res ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (res.success) Color(0xFF10B981).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = if (isFa) res.messageFa else res.messageEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (res.success) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (res.success && res.vlessUri.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = { clipboard.setText(AnnotatedString(res.vlessUri)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(dtr("Copy VLESS Link (Share with 1–2 family/friends)", "کپی لینک VLESS (برای اشتراک با ۱ تا ۲ نفر)"), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDeploying && apiToken.trim().length >= 16,
+                    onClick = {
+                        isDeploying = true
+                        deployResult = null
+                        workerScope.launch {
+                            val res = CloudflareWorkerDeployer.deployPersonalWorker(
+                                WorkerDeployRequest(
+                                    apiToken = apiToken,
+                                    accountId = accountId,
+                                    workerName = workerName,
+                                    proxyIp = proxyIp,
+                                    cleanEdgeAddress = cleanEdge,
+                                    serverPort = serverPort,
+                                    activeSocksPort = activeSocksPort,
+                                ),
+                            )
+                            deployResult = res
+                            if (res.success && res.vlessUri.isNotBlank()) {
+                                holder.importServerConfigs(res.vlessUri)
+                            }
+                            isDeploying = false
+                        }
+                    },
+                ) {
+                    if (isDeploying) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(dtr("Deploying...", "در حال ساخت..."))
+                    } else {
+                        Text(dtr("Deploy & Add to Servers", "ساخت و افزودن خودکار"))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isDeploying, onClick = { showWorkerDeployDialog = false }) {
+                    Text(dtr("Close", "بستن"))
+                }
             },
         )
     }

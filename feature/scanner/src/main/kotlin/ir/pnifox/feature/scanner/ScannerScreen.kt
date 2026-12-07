@@ -2,6 +2,7 @@ package ir.pnifox.feature.scanner
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -248,28 +250,53 @@ fun ScannerRoute(
                 }
             }
 
-            // Category Filter & Sort Header
+            // Category Filter, Sort & Clear Previous IPs Header
             item {
                 PnifoxSectionLabel(
-                    title = tr("Categorized Results (${state.filteredResults.size}/${state.allResults.size})", "دسته‌بندی نتایج (${state.filteredResults.size})"),
-                    trailing = {
-                        Row {
-                            OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                                Icon(Icons.AutoMirrored.Rounded.Sort, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isFa) state.sortBy.labelFa else state.sortBy.labelEn, maxLines = 1)
-                            }
-                            DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                                ScanSortBy.entries.forEach { s ->
-                                    DropdownMenuItem(
-                                        text = { Text(if (isFa) s.labelFa else s.labelEn) },
-                                        onClick = { viewModel.selectSortBy(s); sortMenuExpanded = false },
-                                    )
-                                }
+                    title = tr("Scanned Results (${state.filteredResults.size}/${state.allResults.size})", "نتایج اسکن (${state.filteredResults.size} از ${state.allResults.size})"),
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { sortMenuExpanded = true },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Sort, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isFa) state.sortBy.labelFa else state.sortBy.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                            ScanSortBy.entries.forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(if (isFa) s.labelFa else s.labelEn) },
+                                    onClick = { viewModel.selectSortBy(s); sortMenuExpanded = false },
+                                )
                             }
                         }
-                    },
-                )
+                    }
+                    if (state.allResults.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = viewModel::clearPreviousScanResults,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = tr("Clear Old IPs", "حذف آی‌پی‌های قبلی"),
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
 
             item {

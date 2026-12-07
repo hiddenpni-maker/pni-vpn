@@ -157,7 +157,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.2",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.3",
 )
 
 private data class RuntimeUiFlags(
@@ -1576,6 +1576,11 @@ class DesktopStateHolder {
             )
             flags.value = flags.value.copy(isProbingCustomGame = false, customGamePingResult = res)
         }
+    }
+
+    fun clearScanResults() {
+        flags.value = flags.value.copy(scanResults = emptyList(), scanProgressText = "")
+        setBanner("Cleared previous scanned IPs.")
     }
 
     fun stopScan() {

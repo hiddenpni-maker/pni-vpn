@@ -596,16 +596,22 @@ fun SettingsRoute(
                             }
                             Text(stText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Button(
-                            onClick = viewModel::checkForUpdates,
-                            enabled = state.updateState !is UpdateCheckState.Checking,
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            if (state.updateState is UpdateCheckState.Checking) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text(tr("Check Now", "بررسی آپدیت"), maxLines = 1)
-                            }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = viewModel::checkForUpdates,
+                        enabled = state.updateState !is UpdateCheckState.Checking,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (state.updateState is UpdateCheckState.Checking) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("Checking...", "در حال بررسی..."), maxLines = 1)
+                        } else {
+                            Icon(Icons.Rounded.SystemUpdate, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("Check for Updates", "بررسی آپدیت جدید"), maxLines = 1)
                         }
                     }
                     val avail = state.updateState as? UpdateCheckState.UpdateAvailable

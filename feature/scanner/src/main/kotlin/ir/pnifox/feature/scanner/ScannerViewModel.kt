@@ -297,6 +297,13 @@ class ScannerViewModel @Inject constructor(
         }
     }
 
+    fun clearPreviousScanResults() {
+        viewModelScope.launch {
+            dataRepo.clearScanResults()
+            cfg.value = cfg.value.copy(statusNote = "Previous scanned IPs cleared.")
+        }
+    }
+
     fun applyIpsToPsiphonCdn(ips: List<String>, provider: ScanProvider) {
         val cleaned = ips.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (cleaned.isEmpty()) return

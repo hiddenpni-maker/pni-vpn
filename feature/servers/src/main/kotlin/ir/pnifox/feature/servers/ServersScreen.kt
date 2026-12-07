@@ -1,6 +1,7 @@
 package ir.pnifox.feature.servers
 
 import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapVert
@@ -46,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import ir.pnifox.core.network.ConfigBackupCodec
+import ir.pnifox.core.network.ConfigShareExporter
 import ir.pnifox.core.ui.PnifoxPrimaryButton
 import ir.pnifox.core.ui.PnifoxSecondaryButton
 import ir.pnifox.core.ui.PnifoxSpatialTokens
@@ -75,7 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -106,9 +110,6 @@ import ir.pnifox.core.ui.RulesetsBottomSheet
 import ir.pnifox.core.ui.TunnelTelemetryRow
 import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
-import ir.pnifox.core.vpn.CloudflareWorkerDeployer
-import ir.pnifox.core.vpn.WorkerDeployRequest
-import ir.pnifox.core.vpn.WorkerDeployResult
 
 @Composable
 fun ServersRoute(
@@ -120,12 +121,13 @@ fun ServersRoute(
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
     val clipboard = LocalClipboardManager.current
     var showImportDialog by remember { mutableStateOf(false) }
-    var showWorkerDeployDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showRulesetsSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var editingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
+    var sharingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var backupQrToken by remember { mutableStateOf("") }
     var backupJsonText by remember { mutableStateOf("") }
@@ -282,129 +284,158 @@ fun ServersRoute(
                 )
             }
 
-            // Action Dock: Import / QR Scan / Subscriptions / Cross-Device Backup QR
+            // Clean Labeled Action Dock (zero overlapping icon-only buttons)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PnifoxPrimaryButton(
-                        text = tr("Import", "افزودن"),
-                        icon = Icons.Rounded.Add,
-                        onClick = { showImportDialog = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedButton(
-                        onClick = { showWorkerDeployDialog = true },
-                        shape = RoundedCornerShape(14.dp),
+                PnifoxCard(contentPadding = 12.dp) {
+                    val compactPad = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Cloud, contentDescription = "Personal Worker", modifier = Modifier.size(18.dp))
-                    }
-                    val qrPrompt = tr("Scan Config or Backup QR", "اسکن QR کانفیگ یا بکاپ")
-                    OutlinedButton(
-                        onClick = {
-                            qrLauncher.launch(ScanOptions().apply {
-                                setPrompt(qrPrompt)
-                                setBeepEnabled(false)
-                            })
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan QR", modifier = Modifier.size(18.dp))
-                    }
-                    OutlinedButton(
-                        onClick = { showSubDialog = true },
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(Icons.Rounded.Link, contentDescription = "Add Subscription", modifier = Modifier.size(18.dp))
-                    }
-                    OutlinedButton(
-                        onClick = viewModel::refreshAllSubscriptions,
-                        enabled = !state.isRefreshingSubs,
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Subscriptions", modifier = Modifier.size(18.dp))
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                backupQrToken = viewModel.exportBackupQrToken()
-                                backupJsonText = viewModel.exportBackupJson()
-                                backupPasteInput = ""
-                                showBackupDialog = true
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(Icons.Rounded.QrCode2, contentDescription = "Backup JSON / QR", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                // Batch Latency Probing (TCP vs Real Delay 204) + Maintenance (Sort / Prune Dead)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PnifoxSecondaryButton(
-                        text = tr("TCP Ping", "پینگ TCP"),
-                        icon = Icons.Rounded.NetworkCheck,
-                        enabled = !state.isTestingAllPings && state.profiles.isNotEmpty(),
-                        onClick = { viewModel.pingAllProfiles(useRealDelay = false) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    PnifoxSecondaryButton(
-                        text = if (state.isTestingAllPings) tr("Stop Test", "توقف تست") else tr("Real Delay 204", "پینگ واقعی ۲۰۴"),
-                        icon = Icons.Rounded.Speed,
-                        enabled = state.profiles.isNotEmpty(),
-                        accentTint = if (state.isTestingAllPings) PnifoxSpatialTokens.Warning else MaterialTheme.colorScheme.secondary,
-                        onClick = { viewModel.pingAllProfiles(useRealDelay = true) },
-                        modifier = Modifier.weight(1.15f),
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = viewModel::sortServersByFastest,
-                        enabled = state.profiles.size > 1,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(tr("Sort Fast", "مرتب‌سازی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                    }
-                    OutlinedButton(
-                        onClick = viewModel::removeDeadProfiles,
-                        enabled = state.profiles.any { (it.lastPingMs ?: 0) < 0 },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(tr("Prune Dead", "حذف خراب‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                    }
-                    OutlinedButton(
-                        onClick = viewModel::importPublicFreeConfigs,
-                        enabled = !state.isRefreshingSubs,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = if (state.isRefreshingSubs) tr("Testing...", "تست...") else tr("Free 4", "۴ سرور"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
+                        PnifoxPrimaryButton(
+                            text = tr("Add Config", "افزودن کانفیگ"),
+                            icon = Icons.Rounded.Add,
+                            onClick = { showImportDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        val qrPrompt = tr("Scan Config or Backup QR", "اسکن QR کانفیگ یا بکاپ")
+                        PnifoxSecondaryButton(
+                            text = tr("Scan QR", "اسکن QR"),
+                            icon = Icons.Rounded.QrCodeScanner,
+                            onClick = {
+                                qrLauncher.launch(ScanOptions().apply {
+                                    setPrompt(qrPrompt)
+                                    setBeepEnabled(false)
+                                })
+                            },
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    OutlinedButton(
-                        onClick = { confirmDeleteAll = true },
-                        enabled = state.profiles.isNotEmpty(),
-                        shape = RoundedCornerShape(12.dp),
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        OutlinedButton(
+                            onClick = { showSubDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Link, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Subscription", "اشتراک"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = viewModel::refreshAllSubscriptions,
+                            enabled = !state.isRefreshingSubs,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Sync Subs", "بروزرسانی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    backupQrToken = viewModel.exportBackupQrToken()
+                                    backupJsonText = viewModel.exportBackupJson()
+                                    backupPasteInput = ""
+                                    showBackupDialog = true
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Export/QR", "بکاپ و خروجی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PnifoxSecondaryButton(
+                            text = tr("TCP Ping", "پینگ TCP"),
+                            icon = Icons.Rounded.NetworkCheck,
+                            enabled = !state.isTestingAllPings && state.profiles.isNotEmpty(),
+                            onClick = { viewModel.pingAllProfiles(useRealDelay = false) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PnifoxSecondaryButton(
+                            text = if (state.isTestingAllPings) tr("Stop Test", "توقف تست") else tr("Real Delay 204", "پینگ واقعی ۲۰۴"),
+                            icon = Icons.Rounded.Speed,
+                            enabled = state.profiles.isNotEmpty(),
+                            accentTint = if (state.isTestingAllPings) PnifoxSpatialTokens.Warning else MaterialTheme.colorScheme.secondary,
+                            onClick = { viewModel.pingAllProfiles(useRealDelay = true) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::sortServersByFastest,
+                            enabled = state.profiles.size > 1,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Sort Fastest", "مرتب‌سازی سریع"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = viewModel::removeDeadProfiles,
+                            enabled = state.profiles.any { (it.lastPingMs ?: 0) < 0 },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Remove Dead", "حذف خراب‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::importPublicFreeConfigs,
+                            enabled = !state.isRefreshingSubs,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (state.isRefreshingSubs) tr("Testing...", "در حال تست...") else tr("4 Free Servers", "۴ سرور رایگان"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { confirmDeleteAll = true },
+                            enabled = state.profiles.isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = compactPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -474,6 +505,7 @@ fun ServersRoute(
                         cardPadding = metrics.cardPadding,
                         onSelect = { viewModel.selectProfile(profile) },
                         onPing = { viewModel.pingProfile(profile) },
+                        onShare = { sharingProfile = profile },
                         onEdit = { editingProfile = profile },
                         onToggleSpoof = { viewModel.toggleSoldierSpoof(profile) },
                         onTogglePin = { viewModel.togglePin(profile) },
@@ -500,253 +532,6 @@ fun ServersRoute(
             isTunnelConnected = srvConnected || srvConnecting,
             onApplyAndReconnect = { showRulesetsSheet = false; viewModel.reconnectServer() },
             onDismiss = { showRulesetsSheet = false },
-        )
-    }
-
-
-    if (showWorkerDeployDialog) {
-        val uriHandler = LocalUriHandler.current
-        var apiToken by remember { mutableStateOf("") }
-        var accountId by remember { mutableStateOf("") }
-        var workerName by remember { mutableStateOf(CloudflareWorkerDeployer.generateRandomWorkerName()) }
-        var proxyIp by remember { mutableStateOf(CloudflareWorkerDeployer.proxyIpPresets.first().value) }
-        var cleanEdge by remember { mutableStateOf(CloudflareWorkerDeployer.cleanEdgePresets.first().address) }
-        var serverPort by remember { mutableStateOf(CloudflareWorkerDeployer.portPresets.first().port) }
-        var isDeploying by remember { mutableStateOf(false) }
-        var deployResult by remember { mutableStateOf<WorkerDeployResult?>(null) }
-        val activeSocksPort = (state.tunnelState as? TunnelState.Connected)?.localSocksPort?.takeIf { it in 1..65535 }
-
-        AlertDialog(
-            onDismissRequest = { if (!isDeploying) showWorkerDeployDialog = false },
-            title = {
-                Text(
-                    tr("Create Free Personal Server (Cloudflare Worker)", "ساخت سرور شخصی رایگان (Cloudflare Worker)"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                tr("0-to-100 Setup (2 Minutes) & Honest Limits", "راهنمای صفر تا صد (۲ دقیقه) و محدودیت‌های واقعی"),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                tr(
-                                    "1. No account yet? Tap 'Free Sign-Up' below (email only, no card), verify your email, and open 'Workers & Pages' once to activate your free workers.dev subdomain.\n" +
-                                        "2. Tap '1-Tap API Token' below — permissions are already pre-checked! Just tap Continue to summary → Create Token → Copy and paste it here.\n" +
-                                        "• Zero Error 1101 & Full Privacy: No KV/D1, no third-party site. Your token is sent ONLY to api.cloudflare.com and NEVER saved (you can delete it right after setup).\n" +
-                                        "• Real Free Limits: 100,000 requests/day (1–3 users), TCP only / no UDP (ideal for Web, Telegram, Instagram, YouTube & AI — not gaming or static-IP crypto exchanges).\n" +
-                                        "• 2026 Field Tips: Use a separate email (not your main work account), keep a neutral worker name, and if port 443 stalls on mobile data try port 8443, No-TLS 8080, or enable Fragment + Clean IP Scanner.",
-                                    "۱. اکانت کلادفلر ندارید؟ دکمه «ثبت‌نام رایگان» پایین را بزنید (فقط با ایمیل و بدون کارت بانکی)، ایمیل را تأیید کنید و یک‌بار وارد Workers & Pages شوید تا ساب‌دامین رایگان workers.dev شما فعال شود.\n" +
-                                        "۲. دکمه «ساخت خودکار API Token» را بزنید — دسترسی‌ها از قبل تیک خورده‌اند! فقط Continue to summary ← Create Token ← Copy را بزنید و همین‌جا پیست کنید.\n" +
-                                        "• بدون ارور 1101 و امنیت کامل: بدون KV/D1 و بدون سایت واسط. توکن شما هیچ‌جا ذخیره نمی‌شود و بعد از ساخت می‌توانید حذفش کنید.\n" +
-                                        "• محدودیت واقعی پلن رایگان: ۱۰۰ هزار درخواست در روز (۱ تا ۳ نفر)، فقط TCP بدون UDP (عالی برای وب، تلگرام، اینستاگرام، یوتیوب و AI؛ مناسب گیمینگ و ترید/صرافی با IP ثابت نیست).\n" +
-                                        "• نکات مهم ۲۰۲۶: با ایمیل جداگانه ثبت‌نام کنید (نه ایمیل کاری اصلی)، اسم ورکر را ساده بگذارید، و اگر روی همراه اول/ایرانسل پورت ۴۴۳ وصل نشد، پورت ۸۴۴۳ یا بدون TLS (۸۰۸۰) یا Fragment + اسکنر IP تمیز pnifox را امتحان کنید.",
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { runCatching { uriHandler.openUri(CloudflareWorkerDeployer.SIGNUP_URL) } },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            tr("Step 1: Free Cloudflare Sign-Up (Email only)", "قدم ۱: ثبت‌نام رایگان در کلادفلر (اگر اکانت ندارید)"),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
-                        )
-                    }
-
-                    Button(
-                        onClick = { runCatching { uriHandler.openUri(CloudflareWorkerDeployer.TOKEN_CREATE_URL) } },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            tr("Step 2: 1-Tap API Token (Pre-filled — just Create & Copy)", "قدم ۲: ساخت خودکار API Token (دسترسی‌ها آماده — فقط Create & Copy)"),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
-                        )
-                    }
-
-                    if (activeSocksPort != null) {
-                        Text(
-                            text = tr(
-                                "Active pnifox tunnel detected (:$activeSocksPort) — deploy will route safely through it.",
-                                "تانل فعال pnifox شناسایی شد (:$activeSocksPort) — درخواست ساخت به‌صورت خودکار از داخل تانل ارسال می‌شود.",
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF10B981),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = apiToken,
-                        onValueChange = { apiToken = it },
-                        label = { Text(tr("Cloudflare API Token *", "کد Cloudflare API Token *")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = accountId,
-                        onValueChange = { accountId = it },
-                        label = { Text(tr("Account ID (Optional — auto-detected)", "شناسه Account ID (اختیاری — خودکار پیدا می‌شود)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = workerName,
-                        onValueChange = { workerName = it },
-                        label = { Text(tr("Worker Name (English letters & digits)", "نام ورکر (حروف انگلیسی و عدد)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Text(
-                        tr("Proxy IP (for ChatGPT & Cloudflare sites):", "انتخاب Proxy IP (برای باز کردن ChatGPT و سایت‌های کلادفلر):"),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(CloudflareWorkerDeployer.proxyIpPresets) { preset ->
-                            FilterChip(
-                                selected = proxyIp.equals(preset.value, ignoreCase = true),
-                                onClick = { proxyIp = preset.value },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = proxyIp,
-                        onValueChange = { proxyIp = it },
-                        label = { Text(tr("Custom Proxy IP (host:port)", "آدرس Proxy IP (دلخواه یا آماده)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Text(
-                        tr("Clean Cloudflare Edge IP (Connection Address):", "آی‌پی تمیز کلادفلر (آدرس اتصال — قابل تعویض با اسکنر):"),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(CloudflareWorkerDeployer.cleanEdgePresets) { preset ->
-                            FilterChip(
-                                selected = cleanEdge.equals(preset.address, ignoreCase = true),
-                                onClick = { cleanEdge = preset.address },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = cleanEdge,
-                        onValueChange = { cleanEdge = it },
-                        label = { Text(tr("Clean IP / Domain (empty = worker domain)", "IP تمیز کلادفلر (خالی = دامنه خود ورکر)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Text(
-                        tr("Port & TLS Mode (Use 8443 or No-TLS 8080 if 443 is throttled):", "انتخاب پورت و حالت TLS (در صورت اختلال ۴۴۳، پورت ۸۴۴۳ یا بدون TLS ۸۰۸۰ را بزنید):"),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(CloudflareWorkerDeployer.portPresets) { preset ->
-                            FilterChip(
-                                selected = serverPort == preset.port,
-                                onClick = { serverPort = preset.port },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-
-                    deployResult?.let { res ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (res.success) Color(0xFF10B981).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = if (isFa) res.messageFa else res.messageEn,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (res.success) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                if (res.success && res.vlessUri.isNotBlank()) {
-                                    OutlinedButton(
-                                        onClick = { clipboard.setText(AnnotatedString(res.vlessUri)) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(tr("Copy VLESS Link (Share with 1–2 family/friends)", "کپی لینک VLESS (برای اشتراک با ۱ تا ۲ نفر)"), style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !isDeploying && apiToken.trim().length >= 16,
-                    onClick = {
-                        isDeploying = true
-                        deployResult = null
-                        coroutineScope.launch {
-                            val res = CloudflareWorkerDeployer.deployPersonalWorker(
-                                WorkerDeployRequest(
-                                    apiToken = apiToken,
-                                    accountId = accountId,
-                                    workerName = workerName,
-                                    proxyIp = proxyIp,
-                                    cleanEdgeAddress = cleanEdge,
-                                    serverPort = serverPort,
-                                    activeSocksPort = activeSocksPort,
-                                ),
-                            )
-                            deployResult = res
-                            if (res.success && res.vlessUri.isNotBlank()) {
-                                viewModel.importShareLinks(res.vlessUri)
-                            }
-                            isDeploying = false
-                        }
-                    },
-                ) {
-                    if (isDeploying) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr("Deploying...", "در حال ساخت..."))
-                    } else {
-                        Text(tr("Deploy & Add to Servers", "ساخت و افزودن خودکار"))
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !isDeploying, onClick = { showWorkerDeployDialog = false }) {
-                    Text(tr("Close", "بستن"))
-                }
-            },
         )
     }
 
@@ -811,6 +596,195 @@ fun ServersRoute(
             },
             dismissButton = {
                 TextButton(onClick = { showSubDialog = false }) { Text(tr("Cancel", "انصراف")) }
+            },
+        )
+    }
+
+    sharingProfile?.let { profile ->
+        var shareTab by remember(profile.id) { mutableStateOf(0) } // 0=URI, 1=QR, 2=JSON
+        val shareUri = remember(profile) { ConfigShareExporter.exportUri(profile) }
+        val exportedJson = remember(profile, state.appSettings) { ConfigShareExporter.exportCoreJson(profile, state.appSettings) }
+        val qrMatrix = remember(shareUri) {
+            if (shareUri.length <= 2400) runCatching { ConfigBackupCodec.generateQrMatrix(shareUri, 240) }.getOrNull() else null
+        }
+        val shareTextViaIntent: (String, String) -> Unit = { title, payload ->
+            runCatching {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, title)
+                    putExtra(Intent.EXTRA_TEXT, payload)
+                }
+                context.startActivity(Intent.createChooser(intent, title))
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { sharingProfile = null },
+            title = {
+                Text(
+                    text = tr("Share / Export: ${profile.name}", "اشتراک‌گذاری: ${profile.name}"),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = shareTab == 0,
+                            onClick = { shareTab = 0 },
+                            label = { Text(tr("URI Link", "لینک"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = shareTab == 1,
+                            onClick = { shareTab = 1 },
+                            label = { Text(tr("QR Code", "کد QR"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = shareTab == 2,
+                            onClick = { shareTab = 2 },
+                            label = { Text("JSON", maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    when (shareTab) {
+                        0 -> {
+                            Text(
+                                text = tr(
+                                    "Standard link compatible with all major proxy clients.",
+                                    "لینک استاندارد قابل ایمپورت در همه کلاینت‌های پروکسی.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = shareUri,
+                                onValueChange = {},
+                                readOnly = true,
+                                minLines = 3,
+                                maxLines = 6,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(shareUri))
+                                        sharingProfile = null
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Copy", "کپی لینک"), maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { shareTextViaIntent(profile.name, shareUri) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Send", "ارسال"), maxLines = 1)
+                                }
+                            }
+                        }
+                        1 -> {
+                            if (qrMatrix != null) {
+                                QrCodeMatrixCanvas(matrix = qrMatrix, size = 210.dp)
+                                Text(
+                                    text = tr("Scan with another phone to import this server directly.", "با گوشی دوستت اسکن کن تا کانفیگ مستقیم اضافه بشه."),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    text = tr("Config is too long for QR — use URI Link or JSON tab.", "طول این کانفیگ برای QR زیاده؛ از تب لینک یا JSON استفاده کن."),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PnifoxSpatialTokens.Warning,
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { clipboard.setText(AnnotatedString(shareUri)) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Copy URI", "کپی لینک"), maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { shareTextViaIntent(profile.name, shareUri) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Send", "ارسال"), maxLines = 1)
+                                }
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = tr(
+                                    "Full ${exportedJson.engineLabel} configuration ready to paste or share.",
+                                    "خروجی کامل ${exportedJson.engineLabel} آماده کپی یا ارسال برای کلاینت‌های دیگر.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = exportedJson.json,
+                                onValueChange = {},
+                                readOnly = true,
+                                minLines = 5,
+                                maxLines = 9,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(exportedJson.json))
+                                        sharingProfile = null
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.Code, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Copy JSON", "کپی JSON"), maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { shareTextViaIntent(ConfigShareExporter.suggestedFilename(profile, "json"), exportedJson.json) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Send JSON", "ارسال"), maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { sharingProfile = null }) {
+                    Text(tr("Close", "بستن"))
+                }
             },
         )
     }
@@ -1086,6 +1060,7 @@ private fun ServerProfileCard(
     cardPadding: androidx.compose.ui.unit.Dp,
     onSelect: () -> Unit,
     onPing: () -> Unit,
+    onShare: () -> Unit,
     onEdit: () -> Unit,
     onToggleSpoof: () -> Unit,
     onTogglePin: () -> Unit,
@@ -1105,7 +1080,6 @@ private fun ServerProfileCard(
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Video-inspired active electric blue gradient stripe on selected item
             if (selected) {
                 Box(
                     modifier = Modifier
@@ -1123,72 +1097,38 @@ private fun ServerProfileCard(
                 )
                 Spacer(Modifier.width(10.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     val detectedCountry = remember(profile.name) {
                         ir.pnifox.core.model.CountryFlagHelper.extractCountryCode(profile.name)
                     }
                     if (detectedCountry != null) {
                         ir.pnifox.core.ui.PnifoxCountryFlag(
                             locationOrCode = detectedCountry,
-                            width = 24.dp,
-                            height = 17.dp,
+                            width = 22.dp,
+                            height = 16.dp,
                         )
-                        Spacer(Modifier.width(7.dp))
                     }
                     PnifoxBadgePill(
                         text = profile.protocol.displayName,
                         containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = profile.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onPing, enabled = !isTestingPing, modifier = Modifier.size(38.dp)) {
-                        if (isTestingPing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = "Real Delay Test", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Config", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onTogglePin, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = if (profile.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (profile.spoofLocalhost40443) {
-                        "127.0.0.1:40443 (SNI Spoof) <- ${profile.address}:${profile.port}"
-                    } else {
-                        "${profile.address}:${profile.port} • ${profile.transport.uppercase()}"
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(
-                        selected = profile.spoofLocalhost40443,
-                        onClick = onToggleSpoof,
-                        label = { Text("SNI Spoof 40443", style = MaterialTheme.typography.labelSmall) },
-                    )
                     val pingLabel = when {
-                        isTestingPing -> tr("Testing...", "در حال تست...")
-                        profile.lastPingMs == null -> if (selected) tr("Selected", "انتخاب‌شده") else tr("Tap to select", "لمس برای انتخاب")
+                        isTestingPing -> tr("Testing...", "تست...")
+                        profile.lastPingMs == null -> if (selected) tr("Selected", "فعال") else tr("Select", "انتخاب")
                         profile.lastPingMs!! < 0 -> tr("Timeout", "تایم‌اوت")
                         else -> "${profile.lastPingMs} ms"
                     }
@@ -1203,6 +1143,103 @@ private fun ServerProfileCard(
                         containerColor = pingColor.copy(alpha = 0.16f),
                         contentColor = pingColor,
                     )
+                }
+
+                Text(
+                    text = if (profile.spoofLocalhost40443) {
+                        "127.0.0.1:40443 (SNI Spoof) <- ${profile.address}:${profile.port}"
+                    } else {
+                        "${profile.address}:${profile.port} • ${profile.transport.uppercase()}"
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                val btnPad = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = profile.spoofLocalhost40443,
+                        onClick = onToggleSpoof,
+                        label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    )
+                    OutlinedButton(
+                        onClick = onShare,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Share, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Share", "اشتراک"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onPing,
+                        enabled = !isTestingPing,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (isTestingPing) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(14.dp))
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Edit", "ویرایش"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onTogglePin,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Rounded.PushPin,
+                            null,
+                            tint = if (profile.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (profile.isPinned) tr("Pinned", "پین‌شده") else tr("Pin", "پین"),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onDelete,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Delete", "حذف"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

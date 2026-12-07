@@ -57,6 +57,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +70,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,6 +122,8 @@ import ir.pnifox.core.ui.RulesetsBottomSheet
 import ir.pnifox.core.ui.TunnelTelemetryRow
 import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
+import ir.pnifox.core.vpn.MasqueSniProbeResult
+import ir.pnifox.core.vpn.MasqueSniScanner
 
 private enum class HomeExitChainOption(
     val labelEn: String,
@@ -1223,13 +1228,86 @@ fun HomeRoute(
                                         onSelect = { nz -> viewModel.updateAether { it.copy(noizeProfile = nz) } },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
+                                    var sniScanning by remember { mutableStateOf(false) }
+                                    var sniStatusMsg by remember { mutableStateOf<String?>(null) }
+                                    var sniResults by remember { mutableStateOf<List<MasqueSniProbeResult>>(emptyList()) }
+                                    val sniScope = rememberCoroutineScope()
                                     OutlinedTextField(
                                         value = state.aetherSettings.sni,
                                         onValueChange = { v -> viewModel.updateAether { it.copy(sni = v) } },
                                         label = { Text("MASQUE SNI (--masque-sni)") },
+                                        placeholder = { Text("chatgpt.com") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (sniScanning) return@OutlinedButton
+                                            sniScanning = true
+                                            sniStatusMsg = null
+                                            sniScope.launch {
+                                                val targetIp = state.aetherSettings.endpointIp.ifBlank {
+                                                    state.aetherSettings.lastScannedEndpointIp
+                                                }
+                                                val results = MasqueSniScanner.scanBestSnis(
+                                                    endpointIp = targetIp,
+                                                    endpointPort = state.aetherSettings.endpointPort,
+                                                    currentSni = state.aetherSettings.sni,
+                                                )
+                                                sniResults = results
+                                                val best = results.firstOrNull { it.reachable }
+                                                if (best != null) {
+                                                    viewModel.updateAether { it.copy(sni = best.sni) }
+                                                    sniStatusMsg = "${best.sni} (${best.latencyMs}ms)"
+                                                } else {
+                                                    sniStatusMsg = "BLOCKED"
+                                                }
+                                                sniScanning = false
+                                            }
+                                        },
+                                        enabled = !sniScanning,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (sniScanning) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(tr("Testing MASQUE SNIs...", "در حال تست SNIها..."), maxLines = 1)
+                                        } else {
+                                            Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(tr("Auto-Test Best MASQUE SNI", "تست خودکار بهترین SNI"), maxLines = 1)
+                                        }
+                                    }
+                                    if (sniStatusMsg != null) {
+                                        val isBlocked = sniStatusMsg == "BLOCKED"
+                                        Text(
+                                            text = if (isBlocked) {
+                                                tr(
+                                                    "No clean IPv4 SNI responded — try Fragment or leave SNI blank.",
+                                                    "هیچ SNI بازی روی IPv4 جواب نداد — تکه‌سازی TLS را بزنید یا SNI را خالی بگذارید.",
+                                                )
+                                            } else {
+                                                tr("Best SNI applied: $sniStatusMsg", "بهترین SNI اعمال شد: $sniStatusMsg")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isBlocked) PnifoxSpatialTokens.Warning else PnifoxSpatialTokens.Success,
+                                        )
+                                    }
+                                    if (sniResults.isNotEmpty()) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(sniResults) { item ->
+                                                FilterChip(
+                                                    selected = state.aetherSettings.sni.equals(item.sni, ignoreCase = true),
+                                                    onClick = { viewModel.updateAether { it.copy(sni = item.sni) } },
+                                                    label = {
+                                                        val tag = if (item.reachable) "${item.sni} (${item.latencyMs}ms)" else "${item.sni} ✕"
+                                                        Text(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
                                     PnifoxSwitchRow(
                                         title = tr("Fragment ClientHello (--fragment)", "تکه‌سازی TLS (--fragment)"),
                                         checked = state.aetherSettings.fragmentEnabled,

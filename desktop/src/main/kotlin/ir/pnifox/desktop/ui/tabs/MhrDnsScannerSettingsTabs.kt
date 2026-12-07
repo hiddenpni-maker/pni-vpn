@@ -1408,6 +1408,16 @@ fun ScannerDesktopTab(
                             Text(dtr("Copy CSV", "کپی CSV"), maxLines = 1)
                         }
                     }
+                    if (state.scanResults.isNotEmpty() && !state.isScanning) {
+                        OutlinedButton(
+                            onClick = { holder.clearScanResults() },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(dtr("Clear Old IPs", "حذف آی‌پی‌های قبلی"), color = MaterialTheme.colorScheme.error, maxLines = 1)
+                        }
+                    }
                 }
             }
         }

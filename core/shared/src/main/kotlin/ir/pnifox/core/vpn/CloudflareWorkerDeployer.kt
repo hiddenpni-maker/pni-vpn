@@ -346,270 +346,259 @@ object CloudflareWorkerDeployer {
     fun generateWorkerModuleJs(
         uuid: String,
         wsPath: String,
-        defaultProxyIp: String,
+        proxyIp: String,
     ): String {
         val hexId = uuid.replace("-", "").lowercase()
-        val safePath = if (wsPath.startsWith("/")) wsPath else "/$wsPath"
-        val safeProxy = defaultProxyIp.replace("\\", "").replace("\"", "").trim()
+        val safeProxy = proxyIp.trim()
         return """
 import { connect } from 'cloudflare:sockets';
 
 const NODE_ID = "$hexId";
-const WS_ROUTE = "$safePath";
 const DEFAULT_RELAY = "$safeProxy";
+const DOH_URL = "https://dns.google/dns-query";
+const ALLOWED_PORTS = new Set([
+  53, 80, 123, 443, 465, 587, 853, 993, 995,
+  2053, 2083, 2087, 2096,
+  5222, 5223, 5228, 5229, 5242, 5269,
+  8080, 8443, 8880,
+]);
+const OPEN_TIMEOUT_MS = 2500;
+const FIRST_BYTE_MS = 3000;
 
 export default {
   async fetch(request) {
     try {
       const url = new URL(request.url);
-      const upgrade = (request.headers.get('Upgrade') || '').toLowerCase();
-      if (upgrade !== 'websocket') {
+      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
         return new Response('<html><head><title>Edge Service</title></head><body><h3>Service Online</h3></body></html>', {
           status: 200,
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
-      const relayOverride = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();
-      return handleWsRelay(request, relayOverride);
-    } catch (err) {
-      return new Response('Edge error: ' + (err && err.message ? err.message : 'unknown'), { status: 500 });
+      const relay = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();
+      return handleWs(request, relay);
+    } catch (_) {
+      return new Response('Edge error', { status: 500 });
     }
   },
 };
 
-function handleWsRelay(request, relayAddr) {
-  const pair = new WebSocketPair();
-  const [client, server] = Object.values(pair);
-  server.accept();
+function handleWs(request, relayAddr) {
+  const [client, server] = Object.values(new WebSocketPair());
+  try { server.accept({ allowHalfOpen: true }); } catch (_) { server.accept(); }
 
-  let remoteSocket = null;
-  let remoteWriter = null;
-  let headerParsed = false;
-  let isDnsUdp = false;
-  let dnsHeaderSent = false;
-  let dnsRespHeader = new Uint8Array([0, 0]);
-  let dnsBuf = new Uint8Array(0);
-  let queue = Promise.resolve();
+  const early = request.headers.get('sec-websocket-protocol') || '';
+  let remote = null;
+  let opened = null;
+  let isDns = false;
+  let dnsWrite = null;
 
-  const earlyHeader = request.headers.get('sec-websocket-protocol') || '';
-  const safeClose = (ws) => {
-    try { if (ws.readyState === 1 || ws.readyState === 2) ws.close(); } catch (_) {}
-  };
-
-  const pumpRemoteToWs = async (sock, respHeader, onZeroByteFallback) => {
-    let hasIncomingData = false;
-    let sentHeader = false;
-    const reader = sock.readable.getReader();
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (server.readyState !== 1) break;
-        if (value && value.byteLength > 0) {
-          hasIncomingData = true;
-          if (!sentHeader) {
-            const merged = new Uint8Array(respHeader.length + value.length);
-            merged.set(respHeader, 0);
-            merged.set(value, respHeader.length);
-            server.send(merged);
-            sentHeader = true;
-          } else {
-            server.send(value);
-          }
+  const readable = new ReadableStream({
+    start(ctrl) {
+      server.addEventListener('message', (ev) => {
+        const d = ev.data;
+        if (typeof d === 'string') return;
+        if (ArrayBuffer.isView(d)) {
+          ctrl.enqueue(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
+        } else if (d instanceof ArrayBuffer || (d && typeof d.byteLength === 'number')) {
+          ctrl.enqueue(new Uint8Array(d));
+        } else if (d && typeof d.arrayBuffer === 'function') {
+          d.arrayBuffer().then((ab) => ctrl.enqueue(new Uint8Array(ab))).catch(() => {});
         }
+      });
+      server.addEventListener('close', () => { try { ctrl.close(); } catch (_) {} });
+      server.addEventListener('error', (err) => { try { ctrl.error(err); } catch (_) {} });
+      if (early) {
+        try {
+          const b = decodeB64Url(early);
+          if (b.byteLength > 0) ctrl.enqueue(b);
+        } catch (_) {}
       }
-    } catch (_) {
-    } finally {
-      try { reader.releaseLock(); } catch (_) {}
-    }
-    if (!hasIncomingData && onZeroByteFallback && server.readyState === 1) {
-      try { if (remoteWriter) remoteWriter.close(); } catch (_) {}
-      try { if (remoteSocket) remoteSocket.close(); } catch (_) {}
-      await onZeroByteFallback();
-      return;
-    }
-    safeClose(server);
-  };
+    },
+    cancel() { safeClose(server); },
+  });
 
-  const connectAndPipe = async (h, p, firstChunk, respHeader, fallbackFn) => {
-    const s = connect({ hostname: h, port: p });
-    const w = s.writable.getWriter();
-    remoteSocket = s;
-    remoteWriter = w;
-    if (firstChunk && firstChunk.byteLength > 0) {
-      await w.write(firstChunk);
-    }
-    pumpRemoteToWs(s, respHeader, fallbackFn);
-  };
-
-  const openTarget = async (host, port, firstChunk, respHeader) => {
-    const retryViaRelay = relayAddr
-      ? async () => {
-          try {
-            const [rHost, rPort] = splitHostPort(relayAddr, 443);
-            await connectAndPipe(rHost, rPort, firstChunk, respHeader, null);
-          } catch (_) {
-            safeClose(server);
-          }
-        }
-      : null;
-
-    try {
-      await connectAndPipe(host, port, firstChunk, respHeader, retryViaRelay);
-    } catch (_) {
-      if (retryViaRelay) {
-        await retryViaRelay();
-      } else {
-        safeClose(server);
-      }
-    }
-  };
-
-  const handleDnsUdpChunk = async (chunk) => {
-    if (!chunk || chunk.byteLength === 0) return;
-    const combined = new Uint8Array(dnsBuf.length + chunk.length);
-    combined.set(dnsBuf, 0);
-    combined.set(chunk, dnsBuf.length);
-    dnsBuf = combined;
-
-    while (dnsBuf.length >= 2) {
-      const msgLen = (dnsBuf[0] << 8) | dnsBuf[1];
-      if (dnsBuf.length < 2 + msgLen) break;
-      const query = dnsBuf.slice(2, 2 + msgLen);
-      dnsBuf = dnsBuf.slice(2 + msgLen);
-      try {
-        const doh = await fetch('https://1.1.1.1/dns-query', {
-          method: 'POST',
-          headers: { 'content-type': 'application/dns-message' },
-          body: query,
-        });
-        const ans = new Uint8Array(await doh.arrayBuffer());
-        if (server.readyState !== 1) return;
-        const lenPrefix = new Uint8Array([(ans.length >> 8) & 0xff, ans.length & 0xff]);
-        if (!dnsHeaderSent) {
-          const out = new Uint8Array(dnsRespHeader.length + 2 + ans.length);
-          out.set(dnsRespHeader, 0);
-          out.set(lenPrefix, dnsRespHeader.length);
-          out.set(ans, dnsRespHeader.length + 2);
-          server.send(out);
-          dnsHeaderSent = true;
-        } else {
-          const out = new Uint8Array(2 + ans.length);
-          out.set(lenPrefix, 0);
-          out.set(ans, 2);
-          server.send(out);
-        }
-      } catch (_) {}
-    }
-  };
-
-  const processChunk = async (chunk) => {
-    if (isDnsUdp) {
-      await handleDnsUdpChunk(chunk);
-      return;
-    }
-    if (headerParsed) {
-      if (remoteWriter) await remoteWriter.write(chunk);
-      return;
-    }
-    const parsed = parseVlessHeader(chunk, NODE_ID);
-    if (!parsed.ok) {
-      safeClose(server);
-      return;
-    }
-    headerParsed = true;
-    const respHeader = new Uint8Array([parsed.version, 0]);
-    const payload = chunk.slice(parsed.payloadOffset);
-    if (parsed.isUdp) {
-      if (parsed.port !== 53) {
-        safeClose(server);
+  readable.pipeTo(new WritableStream({
+    async write(chunk) {
+      if (isDns) return dnsWrite(chunk);
+      if (remote) {
+        await opened;
+        const w = remote.writable.getWriter();
+        try { await w.write(chunk); } finally { try { w.releaseLock(); } catch (_) {} }
         return;
       }
-      isDnsUdp = true;
-      dnsRespHeader = respHeader;
-      await handleDnsUdpChunk(payload);
-      return;
-    }
-    await openTarget(parsed.host, parsed.port, payload, respHeader);
-  };
-
-  const enqueue = (bytes) => {
-    queue = queue
-      .then(() => processChunk(bytes))
-      .catch(() => safeClose(server));
-  };
-
-  if (earlyHeader) {
-    try {
-      const earlyBytes = decodeBase64Url(earlyHeader);
-      if (earlyBytes.byteLength > 0) enqueue(earlyBytes);
-    } catch (_) {}
-  }
-
-  server.addEventListener('message', (ev) => {
-    const bytes = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : new Uint8Array(0);
-    if (bytes.byteLength > 0) enqueue(bytes);
-  });
-
-  server.addEventListener('close', () => {
-    try { if (remoteWriter) remoteWriter.close(); } catch (_) {}
-    try { if (remoteSocket) remoteSocket.close(); } catch (_) {}
-  });
+      const p = parseVless(chunk, NODE_ID);
+      if (!p.ok) throw new Error('bad header');
+      if (!ALLOWED_PORTS.has(p.port)) throw new Error('port blocked');
+      const resp = new Uint8Array([p.version, 0]);
+      const payload = chunk.slice(p.payloadOffset);
+      if (p.isUdp) {
+        if (p.port !== 53) throw new Error('udp non-53');
+        isDns = true;
+        dnsWrite = makeDns(server, resp);
+        return dnsWrite(payload);
+      }
+      await dial(p.host, p.port, payload, server, resp, relayAddr, (sock, prom) => {
+        remote = sock;
+        opened = prom;
+      });
+    },
+  })).catch(() => safeClose(server));
 
   return new Response(null, { status: 101, webSocket: client });
 }
 
-function splitHostPort(raw, defaultPort) {
-  const s = raw.trim();
-  const idx = s.lastIndexOf(':');
-  if (idx > 0 && s.indexOf(':') === idx) {
-    const p = parseInt(s.slice(idx + 1), 10);
-    return [s.slice(0, idx), Number.isFinite(p) && p > 0 ? p : defaultPort];
+async function openWithTimeout(host, port, ms) {
+  const sock = connect({ hostname: host, port });
+  sock.closed.catch(() => {});
+  let timer;
+  try {
+    await Promise.race([
+      sock.opened,
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('open-timeout')), ms); }),
+    ]);
+    return sock;
+  } catch (e) {
+    sock.opened.catch(() => {});
+    try { sock.close(); } catch (_) {}
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-  return [s, defaultPort];
 }
 
-function decodeBase64Url(input) {
-  let b64 = input.trim().replace(/-/g, '+').replace(/_/g, '/');
-  while (b64.length % 4 !== 0) b64 += '=';
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function parseVlessHeader(buf, expectedHex) {
-  if (buf.byteLength < 24) return { ok: false };
-  const version = buf[0];
-  let hex = '';
-  for (let i = 1; i <= 16; i++) hex += buf[i].toString(16).padStart(2, '0');
-  if (hex !== expectedHex) return { ok: false };
-  const optLen = buf[17];
-  const cmd = buf[18 + optLen];
-  if (cmd !== 1 && cmd !== 2) return { ok: false };
-  const portIdx = 19 + optLen;
-  const port = (buf[portIdx] << 8) | buf[portIdx + 1];
-  const addrType = buf[portIdx + 2];
-  let idx = portIdx + 3;
-  let host = '';
-  if (addrType === 1) {
-    host = Array.from(buf.slice(idx, idx + 4)).join('.');
-    idx += 4;
-  } else if (addrType === 2) {
-    const len = buf[idx++];
-    host = new TextDecoder().decode(buf.slice(idx, idx + len));
-    idx += len;
-  } else if (addrType === 3) {
-    const parts = [];
-    for (let i = 0; i < 8; i++) {
-      parts.push(((buf[idx + i * 2] << 8) | buf[idx + i * 2 + 1]).toString(16));
+async function dial(host, port, initial, ws, resp, relay, register) {
+  async function openAndSend(h, p) {
+    const sock = await openWithTimeout(h, p, OPEN_TIMEOUT_MS);
+    register(sock, Promise.resolve());
+    if (initial.byteLength > 0) {
+      const w = sock.writable.getWriter();
+      try { await w.write(initial); } finally { try { w.releaseLock(); } catch (_) {} }
     }
-    host = parts.join(':');
-    idx += 16;
-  } else {
-    return { ok: false };
+    return sock;
   }
-  return { ok: true, version, isUdp: cmd === 2, host, port, payloadOffset: idx };
+  async function retryViaRelay() {
+    if (!relay) { safeClose(ws); return; }
+    const [rh, rp] = splitHP(relay, 443);
+    try {
+      const s2 = await openAndSend(rh, rp);
+      pumpOut(s2, ws, resp, null);
+    } catch (_) { safeClose(ws); }
+  }
+  try {
+    const sock = await openAndSend(host, port);
+    pumpOut(sock, ws, resp, retryViaRelay);
+  } catch (_) {
+    await retryViaRelay();
+  }
+}
+
+async function pumpOut(sock, ws, resp, retryFn) {
+  let header = resp;
+  let hasData = false;
+  const firstByte = setTimeout(() => {
+    if (!hasData) { try { sock.close(); } catch (_) {} }
+  }, FIRST_BYTE_MS);
+  try {
+    await sock.readable.pipeTo(new WritableStream({
+      write(chunk) {
+        if (ws.readyState !== 1 && ws.readyState !== 2) throw new Error('ws closed');
+        const u8 = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+        if (!hasData) { hasData = true; clearTimeout(firstByte); }
+        if (header) {
+          const out = new Uint8Array(header.length + u8.byteLength);
+          out.set(header, 0);
+          out.set(u8, header.length);
+          ws.send(out.buffer);
+          header = null;
+        } else {
+          ws.send(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+        }
+      },
+    }));
+  } catch (_) {
+  } finally {
+    clearTimeout(firstByte);
+  }
+  if (!hasData && retryFn) { try { await retryFn(); } catch (_) { safeClose(ws); } }
+  else safeClose(ws);
+}
+
+function makeDns(ws, resp) {
+  let sent = false;
+  let buf = new Uint8Array(0);
+  return async (chunk) => {
+    const a = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+    const m = new Uint8Array(buf.length + a.length);
+    m.set(buf, 0); m.set(a, buf.length); buf = m;
+    while (buf.length >= 2) {
+      const len = (buf[0] << 8) | buf[1];
+      if (buf.length < 2 + len) break;
+      const q = buf.slice(2, 2 + len);
+      buf = buf.slice(2 + len);
+      const r = await fetch(DOH_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/dns-message', 'accept': 'application/dns-message' },
+        body: q,
+      });
+      const ans = new Uint8Array(await r.arrayBuffer());
+      const pfx = new Uint8Array([(ans.length >> 8) & 0xff, ans.length & 0xff]);
+      const head = sent ? new Uint8Array(0) : resp;
+      const out = new Uint8Array(head.length + 2 + ans.length);
+      out.set(head, 0); out.set(pfx, head.length); out.set(ans, head.length + 2);
+      ws.send(out.buffer);
+      sent = true;
+    }
+  };
+}
+
+function safeClose(ws) { try { if (ws.readyState <= 1) ws.close(); } catch (_) {} }
+function splitHP(s, d) {
+  const i = s.lastIndexOf(':');
+  if (i > 0 && s.indexOf(':') === i) {
+    const p = parseInt(s.slice(i + 1), 10);
+    return [s.slice(0, i), Number.isFinite(p) ? p : d];
+  }
+  return [s, d];
+}
+function decodeB64Url(s) {
+  let b = s.trim().replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4 !== 0) b += '=';
+  const bin = atob(b);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+function parseVless(chunk, expectedHex) {
+  const b = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+  if (b.byteLength < 24) return { ok: false };
+  const ver = b[0];
+  let hex = '';
+  for (let i = 1; i <= 16; i++) hex += b[i].toString(16).padStart(2, '0');
+  if (hex !== expectedHex) return { ok: false };
+  const optLen = b[17];
+  if (18 + optLen + 3 > b.byteLength) return { ok: false };
+  const cmd = b[18 + optLen];
+  if (cmd !== 1 && cmd !== 2) return { ok: false };
+  const pi = 19 + optLen;
+  if (pi + 3 > b.byteLength) return { ok: false };
+  const port = (b[pi] << 8) | b[pi + 1];
+  const at = b[pi + 2];
+  let i = pi + 3, host = '';
+  if (at === 1) {
+    if (i + 4 > b.byteLength) return { ok: false };
+    host = b.slice(i, i + 4).join('.'); i += 4;
+  } else if (at === 2) {
+    const l = b[i++];
+    if (i + l > b.byteLength) return { ok: false };
+    host = new TextDecoder().decode(b.slice(i, i + l)); i += l;
+  } else if (at === 3) {
+    if (i + 16 > b.byteLength) return { ok: false };
+    const p = [];
+    for (let k = 0; k < 8; k++) p.push(((b[i + k * 2] << 8) | b[i + k * 2 + 1]).toString(16));
+    host = p.join(':'); i += 16;
+  } else return { ok: false };
+  return { ok: true, version: ver, isUdp: cmd === 2, host, port, payloadOffset: i };
 }
 """.trimIndent()
     }

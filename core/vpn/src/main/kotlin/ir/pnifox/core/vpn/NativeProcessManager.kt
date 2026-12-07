@@ -1054,7 +1054,7 @@ class NativeProcessManager @Inject constructor(
         port: Int,
         timeoutMs: Long,
     ): ConnectionError? = withContext(Dispatchers.IO) {
-        ensureLocalPortFree(socksPort, tag)
+        ensureLocalPortFree(port, tag)
         logs.append(tag, LogLevel.INFO, "Launching: ${command.first().substringAfterLast('/')} ${command.drop(1).joinToString(" ")}")
         val proc = runCatching {
             ProcessBuilder(command).directory(aetherWorkDir).redirectErrorStream(true).apply {
@@ -1115,6 +1115,7 @@ class NativeProcessManager @Inject constructor(
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
         onLastLineObserved: (String) -> Unit = {},
     ): ConnectionError? = withContext(Dispatchers.IO) {
+        ensureLocalPortFree(socksPort, tag)
         logs.append(tag, LogLevel.INFO, "Launching: ${command.first().substringAfterLast('/')} ${command.drop(1).joinToString(" ")}")
         val proc = runCatching {
             val pb = ProcessBuilder(command)

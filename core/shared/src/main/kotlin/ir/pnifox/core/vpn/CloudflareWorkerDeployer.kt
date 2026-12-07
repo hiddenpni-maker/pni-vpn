@@ -345,15 +345,17 @@ object CloudflareWorkerDeployer {
      */
     fun generateWorkerModuleJs(
         uuid: String,
-        wsPath: String,
-        proxyIp: String,
+        wsPath: String = "/ws-edge",
+        defaultProxyIp: String = "",
     ): String {
         val hexId = uuid.replace("-", "").lowercase()
-        val safeProxy = proxyIp.trim()
+        val safePath = wsPath.trim().ifBlank { "/ws-edge" }.let { if (it.startsWith("/")) it else "/$it" }
+        val safeProxy = defaultProxyIp.trim()
         return """
 import { connect } from 'cloudflare:sockets';
 
 const NODE_ID = "$hexId";
+const DEFAULT_WS_PATH = "$safePath";
 const DEFAULT_RELAY = "$safeProxy";
 const DOH_URL = "https://dns.google/dns-query";
 const ALLOWED_PORTS = new Set([

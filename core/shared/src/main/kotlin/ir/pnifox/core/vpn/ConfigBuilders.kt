@@ -36,7 +36,7 @@ object ConfigBuilders {
         if (rawTrim.startsWith("{")) {
             buildFromFullXrayJson(rawTrim, appSettings, socksPort, errorLogPath, hasGeoAssets, exposeLocalHttpProxy)?.let { return it }
         }
-        val useFragment = profile.fragmentEnabled || appSettings.transportMode == TransportMode.FRAGMENT
+        val useFragment = !profile.spoofLocalhost40443 && (profile.fragmentEnabled || appSettings.transportMode == TransportMode.FRAGMENT)
         val targetHost = if (profile.spoofLocalhost40443) "127.0.0.1" else profile.address
         val targetPort = if (profile.spoofLocalhost40443) 40443 else profile.port
 
@@ -488,9 +488,12 @@ object ConfigBuilders {
         } else if (isExplicitTls(profile)) {
             put("security", "tls")
             putJsonObject("tlsSettings") {
+                val spoofRewritesSni = profile.spoofLocalhost40443 &&
+                    profile.spoofFakeSni.isNotBlank() &&
+                    !profile.spoofFakeSni.equals(profile.sni, ignoreCase = true)
                 put("serverName", profile.sni.ifBlank { profile.address })
                 put("fingerprint", profile.tlsFingerprint.ifBlank { "chrome" })
-                put("allowInsecure", false)
+                put("allowInsecure", spoofRewritesSni)
                 if (net == "ws") {
                     putJsonArray("alpn") { add(JsonPrimitive("http/1.1")) }
                 }

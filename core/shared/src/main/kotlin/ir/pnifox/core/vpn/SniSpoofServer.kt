@@ -33,6 +33,7 @@ class SniSpoofServer {
         method: String = "fragment+sni",
         fragLen: Int = 12,
         fragDelayMs: Long = 5L,
+        socketProtector: ((Socket) -> Unit)? = null,
     ) {
         stop()
         pool = Executors.newCachedThreadPool()
@@ -46,7 +47,7 @@ class SniSpoofServer {
             while (running.get() && !ss.isClosed) {
                 val client = runCatching { ss.accept() }.getOrNull() ?: break
                 pool.execute {
-                    handleConnection(client, targetHost, targetPort, fakeSni, method, fragLen, fragDelayMs)
+                    handleConnection(client, targetHost, targetPort, fakeSni, method, fragLen, fragDelayMs, socketProtector)
                 }
             }
         }
@@ -67,10 +68,12 @@ class SniSpoofServer {
         method: String,
         fragLen: Int,
         fragDelayMs: Long,
+        socketProtector: ((Socket) -> Unit)?,
     ) {
         client.use { c ->
             val remote = Socket()
             runCatching {
+                socketProtector?.invoke(remote)
                 remote.connect(InetSocketAddress(targetHost, targetPort), 8000)
                 remote.tcpNoDelay = true
                 c.soTimeout = 8000

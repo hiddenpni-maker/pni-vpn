@@ -77,6 +77,7 @@ class NativeProcessManager @Inject constructor(
     @Volatile var activeXrayProfileId: String? = null
         private set
     @Volatile private var localDesyncServer: LocalDpiDesyncServer? = null
+    private val sniSpoofServer = SniSpoofServer()
     @Volatile var activeSocketProtector: ((Socket) -> Unit)? = null
     @Volatile var activeDatagramProtector: ((java.net.DatagramSocket) -> Unit)? = null
     @Volatile private var officialPsiphonSessionActive = false
@@ -899,37 +900,24 @@ class NativeProcessManager @Inject constructor(
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
         if (profile.spoofLocalhost40443 && !profile.rawUri.trimStart().startsWith("{")) {
-            val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
-            val xrayBin = File(nativeDir, "libxray.so")
-            if (xrayBin.exists()) {
-                runCatching {
-                    val sp = ProcessBuilder(
-                        xrayBin.absolutePath, "sni-spoof",
-                        "--listen", "127.0.0.1:40443",
-                        "--target", "${profile.address}:${profile.port}",
-                        "--fake-sni", fakeSni,
-                        "--method", "fragment",
-                        "--frag-len", "12",
-                        "--frag-delay", "5",
-                    ).redirectErrorStream(true).start()
-                    secondaryProcess = sp
-                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof (libxray.so) 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
-                }
-            } else {
-                runCatching {
-                    val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
-                    val startSpoof = cls.getMethod(
-                        "startSniSpoof",
-                        String::class.java,
-                        String::class.java,
-                        String::class.java,
-                        String::class.java,
-                        Int::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType,
-                    )
-                    startSpoof.invoke(null, "127.0.0.1:40443", "${profile.address}:${profile.port}", fakeSni, "fragment", 12, 5)
-                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof proxy 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
-                }
+            val fakeSni = profile.spoofFakeSni.trim()
+            val spoofMethod = if (fakeSni.isNotBlank()) "fragment+sni" else "fragment"
+            runCatching {
+                sniSpoofServer.start(
+                    listenHost = "127.0.0.1",
+                    listenPort = 40443,
+                    targetHost = profile.address,
+                    targetPort = profile.port,
+                    fakeSni = fakeSni,
+                    method = spoofMethod,
+                    fragLen = 12,
+                    fragDelayMs = 5L,
+                    socketProtector = activeSocketProtector,
+                )
+                val sniLabel = fakeSni.ifBlank { profile.sni.ifBlank { "fragment-only" } }
+                logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof 127.0.0.1:40443 -> ${profile.address}:${profile.port} (mode=$spoofMethod, SNI=$sniLabel)")
+            }.onFailure { err ->
+                logs.append("SNI-Spoof", LogLevel.ERROR, "Failed to start local SNI Spoof: ${err.message}")
             }
         }
 
@@ -1621,6 +1609,7 @@ class NativeProcessManager @Inject constructor(
         }
         activeXrayProfileId = null
         localDesyncServer?.stop()
+        sniSpoofServer.stop()
         localDesyncServer = null
     }
 

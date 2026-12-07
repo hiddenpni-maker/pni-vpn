@@ -53,7 +53,7 @@ import ir.pnifox.core.vpn.EchBootstrapResolver
 import ir.pnifox.core.vpn.JvmScanCandidateResult
 import ir.pnifox.core.vpn.JvmScanProgress
 import ir.pnifox.core.vpn.LanNetworkHelper
-import ir.pnifox.core.vpn.DnsTunnelLinkParser
+import ir.pnifox.core.vpn.SlipnetLinkParser
 import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.vpn.RealDelaySocketProber
@@ -140,7 +140,7 @@ data class DesktopUiState(
     val dnsE2eProgressText: String = "",
     val dnsBlackoutDiagnosis: BlackoutDiagnosisSummary? = null,
     val isProbingTelegramProxies: Boolean = false,
-    val dnsTunnelImportFeedback: String? = null,
+    val slipnetImportFeedback: String? = null,
     val gamingPingResults: Map<String, Int?> = emptyMap(),
     val isRunningDnsSpy: Boolean = false,
     val dnsSpyResults: List<ir.pnifox.core.vpn.DnsSpyProbeResult> = emptyList(),
@@ -187,7 +187,7 @@ private data class RuntimeUiFlags(
     val dnsE2eProgressText: String = "",
     val dnsBlackoutDiagnosis: BlackoutDiagnosisSummary? = null,
     val isProbingTelegramProxies: Boolean = false,
-    val dnsTunnelImportFeedback: String? = null,
+    val slipnetImportFeedback: String? = null,
     val gamingPingResults: Map<String, Int?> = emptyMap(),
     val isTestingGamingPings: Boolean = false,
     val isRunningDnsSpy: Boolean = false,
@@ -291,7 +291,7 @@ class DesktopStateHolder {
             dnsE2eProgressText = f.dnsE2eProgressText,
             dnsBlackoutDiagnosis = f.dnsBlackoutDiagnosis,
             isProbingTelegramProxies = f.isProbingTelegramProxies,
-            dnsTunnelImportFeedback = f.dnsTunnelImportFeedback,
+            slipnetImportFeedback = f.slipnetImportFeedback,
             gamingPingResults = f.gamingPingResults,
             isRunningDnsSpy = f.isRunningDnsSpy,
             dnsSpyResults = f.dnsSpyResults,
@@ -597,8 +597,8 @@ class DesktopStateHolder {
         setBanner(if (asSecondary) "Set backup DNS: $formatted" else "Applied clean DNS: $formatted")
     }
 
-    fun importDnsTunnelLink(rawLink: String, isFa: Boolean) {
-        val parsed = DnsTunnelLinkParser.parse(rawLink)
+    fun importSlipnetLink(rawLink: String, isFa: Boolean) {
+        val parsed = SlipnetLinkParser.parse(rawLink)
         parsed.fold(
             onSuccess = { cfg ->
                 updateDns {
@@ -615,13 +615,13 @@ class DesktopStateHolder {
                     )
                 }
                 val msg = if (isFa) "${cfg.name}: ${cfg.noteFa}" else "${cfg.name}: ${cfg.noteEn}"
-                logs.append("DnsTunnel", LogLevel.INFO, "Imported ${cfg.protocolKind} ns=${cfg.nameserver}")
-                flags.value = flags.value.copy(dnsTunnelImportFeedback = msg)
+                logs.append("SlipNet", LogLevel.INFO, "Imported ${cfg.protocolKind} ns=${cfg.nameserver}")
+                flags.value = flags.value.copy(slipnetImportFeedback = msg)
                 setBanner(msg)
             },
             onFailure = { err ->
                 val msg = if (isFa) "خطا در خواندن لینک: ${err.message}" else "Import failed: ${err.message}"
-                flags.value = flags.value.copy(dnsTunnelImportFeedback = msg)
+                flags.value = flags.value.copy(slipnetImportFeedback = msg)
             },
         )
     }
@@ -1515,10 +1515,8 @@ class DesktopStateHolder {
         if (flags.value.isRunningDnsSpy) return
         scope.launch {
             flags.value = flags.value.copy(isRunningDnsSpy = true)
-            val (socksPort, _) = gamingRouteParams()
             val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
                 probeDomain = "auth.riotgames.com",
-                activeSocksPort = socksPort,
                 verifySanctionTls = true,
             )
             flags.value = flags.value.copy(isRunningDnsSpy = false, dnsSpyResults = res)
@@ -1529,10 +1527,8 @@ class DesktopStateHolder {
         if (flags.value.isAutoOptimizingDns || flags.value.isRunningDnsSpy) return
         scope.launch {
             flags.value = flags.value.copy(isAutoOptimizingDns = true, autoOptimizeNote = null)
-            val (socksPort, _) = gamingRouteParams()
             val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
                 probeDomain = "auth.riotgames.com",
-                activeSocksPort = socksPort,
                 verifySanctionTls = true,
             )
             val best = ir.pnifox.core.vpn.WhiteGameOptimizer.findBestGamingDns(res)

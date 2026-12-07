@@ -1048,18 +1048,20 @@ class WindowsVpnController(
         onLastLine: (String) -> Unit,
     ): ConnectionError? {
         if (profile.spoofLocalhost40443 && !profile.rawUri.trimStart().startsWith("{")) {
-            val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
+            val fakeSni = profile.spoofFakeSni.trim()
+            val spoofMethod = if (fakeSni.isNotBlank()) "fragment+sni" else "fragment"
             spoofServer.start(
                 listenHost = "127.0.0.1",
                 listenPort = 40443,
                 targetHost = profile.address,
                 targetPort = profile.port,
                 fakeSni = fakeSni,
-                method = "fragment+sni",
+                method = spoofMethod,
                 fragLen = 12,
                 fragDelayMs = 5L,
             )
-            logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+            val sniLabel = fakeSni.ifBlank { profile.sni.ifBlank { "fragment-only" } }
+            logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof 127.0.0.1:40443 -> ${profile.address}:${profile.port} (mode=$spoofMethod, SNI=$sniLabel)")
         }
 
         val innerApp = app.copy(allowLan = false)

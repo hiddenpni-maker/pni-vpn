@@ -491,13 +491,16 @@ object ConfigBuilders {
                 put("serverName", profile.sni.ifBlank { profile.address })
                 put("fingerprint", profile.tlsFingerprint.ifBlank { "chrome" })
                 put("allowInsecure", false)
+                if (net == "ws") {
+                    putJsonArray("alpn") { add(JsonPrimitive("http/1.1")) }
+                }
             }
         }
         when (net) {
             "ws" -> putJsonObject("wsSettings") {
                 put("path", profile.pathOrServiceName.ifBlank { "/" })
                 if (profile.sni.isNotBlank()) {
-                    putJsonObject("headers") { put("Host", profile.sni) }
+                    put("host", profile.sni)
                 }
             }
             "grpc" -> putJsonObject("grpcSettings") {
@@ -627,7 +630,7 @@ object ConfigBuilders {
 
     /**
      * Builds a sing-box config (v1.11+/v1.14+ schema) for DNSTT -> SSH tunneling
-     * (commonly used with SlowDNS/OpenTunnel SSH accounts).
+     * (commonly used with SlowDNS / DNSTT SSH servers).
      */
     fun buildSingBoxDnsttSshConfig(
         dnsSettings: DnsTunnelSettings,

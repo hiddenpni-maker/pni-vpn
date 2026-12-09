@@ -230,7 +230,7 @@ object JvmCdnScanner {
                             testTls = testTls && port !in setOf(2408, 500, 4500, 1701, 80),
                             measureColoAndSpeed = measureColoAndSpeed && port !in setOf(2408, 500, 4500, 1701, 80),
                         )
-                        if (res.packetLossPct < 100.0) {
+                        if (res.lossPct < 100.0) {
                             healthyCount.incrementAndGet()
                             onResult(res)
                             onProgress(JvmScanProgress(tested = total, total = total, healthy = healthyCount.get()))

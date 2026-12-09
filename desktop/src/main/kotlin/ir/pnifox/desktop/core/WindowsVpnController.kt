@@ -1701,8 +1701,8 @@ class WindowsVpnController(
                     if (section == ActiveSectionEngine.AETHER) {
                         resetAutoCachedEndpointIfUnpinned()
                     }
-                    connectJob?.cancel()
-                    connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
+                    connectJob.getAndSet(null)?.cancel()
+                    connectJob.set(scope.launch { executeConnection(section, forceFreshScan = true) })
                     return@launch
                 }
                 lastSig = curSig
@@ -1718,8 +1718,8 @@ class WindowsVpnController(
                     if (section == ActiveSectionEngine.AETHER) {
                         resetAutoCachedEndpointIfUnpinned()
                     }
-                    connectJob?.cancel()
-                    connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
+                    connectJob.getAndSet(null)?.cancel()
+                    connectJob.set(scope.launch { executeConnection(section, forceFreshScan = true) })
                     return@launch
                 }
 
@@ -1806,8 +1806,8 @@ class WindowsVpnController(
                         val nowSig = activeNetworkSignature()
                         if (nowSig.isNotEmpty() && nowSig != baseline) {
                             logs.append("Watchdog", LogLevel.INFO, "Network changed ($nowSig) — resuming auto-reconnect...")
-                            connectJob?.cancel()
-                            connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
+                            connectJob.getAndSet(null)?.cancel()
+                            connectJob.set(scope.launch { executeConnection(section, forceFreshScan = true) })
                             return@launch
                         }
                         if (nowSig.isEmpty()) baseline = ""

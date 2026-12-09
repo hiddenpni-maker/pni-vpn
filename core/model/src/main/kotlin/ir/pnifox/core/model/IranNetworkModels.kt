@@ -55,6 +55,11 @@ enum class NativeBinaryId(
         displayTitle = "Firefox VPN Core (libfirefoxvpn.so)",
         requiredFor = "Mozilla IP Protection (50GB/mo free over Fastly HTTP/2 & HTTP/3)",
     ),
+    PNIFOX_CORE(
+        fileName = "libpnifoxcore.so",
+        displayTitle = "PNIFOX Core v0.3.1 (libpnifoxcore.so)",
+        requiredFor = "Proprietary Auto-Pilot Anti-DPI + Multi-Record TLS Split + Pre-Freeze Pool",
+    ),
 }
 
 data class NativeBinaryStatus(

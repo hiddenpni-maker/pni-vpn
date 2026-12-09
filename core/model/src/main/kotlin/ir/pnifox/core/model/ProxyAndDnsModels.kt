@@ -277,4 +277,7 @@ data class AppSettings(
     val lastDismissedUpdateTag: String = "",
     val geoAssetsLastUpdatedLabel: String = "Chocolate4U Geo Assets ready",
     val firefoxIrancellBridgeEnabled: Boolean = false,
+    val pnifoxCoreAutoPilot: Boolean = true,
+    val pnifoxCoreTlsRecordSplit: Boolean = true,
+    val pnifoxCorePrewarmTtlSec: Int = 9,
 )

@@ -70,6 +70,7 @@ class WindowsCoreLocator {
         val dir = resolveCoresDirectory()
         val isWin = WindowsPrivilegeHelper.isWindows()
         val specs = buildList {
+            add(normalizeBinaryName("pnifox-core.exe") to "PNIFOX Core v0.3.1 (Auto-Pilot Anti-DPI + TLS Record Split + Pre-Freeze Pool)")
             add(normalizeBinaryName("aether.exe") to "AETHER Core (MASQUE / WARP / WG-in-MASQUE)")
             add(normalizeBinaryName("xray.exe") to "Xray-core (VLESS / Reality / VMess / Trojan / MASQUE JSON)")
             add(normalizeBinaryName("sing-box.exe") to if (isWin) "Sing-box + Wintun (Hysteria2 / WireGuard / SSH / TUN)" else "Sing-box + Linux TUN (Hysteria2 / WireGuard / SSH / TUN)")

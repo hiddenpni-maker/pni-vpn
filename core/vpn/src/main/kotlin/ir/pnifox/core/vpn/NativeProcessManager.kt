@@ -1579,6 +1579,80 @@ class NativeProcessManager @Inject constructor(
         )
     }
 
+    suspend fun startPnifoxCoreDaemon(
+        appSettings: AppSettings = AppSettings(),
+        localSocksPort: Int = 10820,
+        onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? = withContext(Dispatchers.IO) {
+        stopAll()
+        val bin = File(nativeDir, "libpnifoxcore.so")
+        if (!bin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libpnifoxcore.so",
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libpnifoxcore.so",
+                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+            )
+        }
+        onStageUpdate(
+            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot DPI fingerprint..." else "Starting PNIFOX Core v0.3.1...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای تست هوشمند DPI (Auto-Pilot)..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core...",
+        )
+        val cmd = listOf(
+            bin.absolutePath,
+            "--mode", "proxy",
+            "--bind", "127.0.0.1:$localSocksPort",
+            "--autopilot=${appSettings.pnifoxCoreAutoPilot}",
+            "--tls-record-split=${appSettings.pnifoxCoreTlsRecordSplit}",
+            "--prewarm-ttl", appSettings.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString(),
+        )
+        launchAndAwaitCoreReady(
+            tag = "PNIFOX-Core",
+            command = cmd,
+            socksPort = localSocksPort,
+            timeoutMs = 20_000L,
+            verifySocksReply = true,
+            onStageUpdate = onStageUpdate,
+        )
+    }
+
+    suspend fun runPnifoxCoreAutopilotOnce(): Result<String> = runPnifoxCoreOneShot(
+        listOf("--mode", "autopilot"),
+        timeoutMs = 12_000L,
+    )
+
+    suspend fun runPnifoxCoreScanOnce(): Result<String> = runPnifoxCoreOneShot(
+        listOf("--mode", "scan", "--scan-probes", "24"),
+        timeoutMs = 15_000L,
+    )
+
+    private suspend fun runPnifoxCoreOneShot(args: List<String>, timeoutMs: Long): Result<String> = withContext(Dispatchers.IO) {
+        val bin = File(nativeDir, "libpnifoxcore.so")
+        if (!bin.exists()) {
+            return@withContext Result.failure(IllegalStateException("libpnifoxcore.so not found in $nativeDir"))
+        }
+        runCatching {
+            val pb = ProcessBuilder(listOf(bin.absolutePath) + args)
+                .directory(aetherWorkDir)
+                .redirectErrorStream(true)
+            val proc = pb.start()
+            val out = StringBuilder()
+            val readerJob = java.lang.Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader().forEachLine { line ->
+                        out.appendLine(line)
+                        logs.append("PNIFOX-Core", LogLevel.INFO, line)
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+            val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+            }
+            readerJob.join(1_000L)
+            out.toString().trim().ifBlank { "Completed (exit=${if (finished) proc.exitValue() else -1})" }
+        }
+    }
+
     suspend fun startMhrDaemon(
         appSettings: AppSettings,
         aetherSettings: AetherSettings,

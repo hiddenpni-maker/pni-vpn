@@ -459,6 +459,10 @@ class WindowsVpnController(
                         activeEndpointLabel = if (app.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
                         startFirefoxVpnCore(app, aether, internalSocksPort)
                     }
+                    ActiveSectionEngine.PNIFOX_CORE -> {
+                        activeEndpointLabel = "PNIFOX Core v0.3.1 (Auto-Pilot)"
+                        startPnifoxCore(app, internalSocksPort)
+                    }
                     ActiveSectionEngine.DNS -> {
                         val cleanDnsHost = IranPresetsCatalog.extractDnsHostOrIp(dns.resolverAddress)
                         if (IranPresetsCatalog.isValidIpv4(cleanDnsHost)) bypassIps += cleanDnsHost
@@ -2041,6 +2045,59 @@ class WindowsVpnController(
         return awaitSocksReady("FirefoxVPN", proc, socksPort, timeoutMs = 15_000L)
     }
 
+    private suspend fun startPnifoxCore(app: AppSettings, socksPort: Int): ConnectionError? {
+        val bin = coreLocator.binaryFile("pnifox-core.exe")
+        if (!bin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = bin.name,
+                expectedAbiPath = bin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+            )
+        }
+        val cmd = listOf(
+            bin.absolutePath,
+            "--mode", "proxy",
+            "--bind", "127.0.0.1:$socksPort",
+            "--autopilot=${app.pnifoxCoreAutoPilot}",
+            "--tls-record-split=${app.pnifoxCoreTlsRecordSplit}",
+            "--prewarm-ttl", app.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString(),
+        )
+        logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${cmd.joinToString(" ")}")
+        val proc = ProcessBuilder(cmd)
+            .directory(store.dataDir)
+            .redirectErrorStream(true)
+            .start()
+        coreProcess = proc
+        pumpProcessOutput("PNIFOX-Core", proc) {}
+        return awaitSocksReady("PNIFOX-Core", proc, socksPort, timeoutMs = 20_000L)
+    }
+
+    suspend fun runPnifoxCoreOneShot(args: List<String>, timeoutMs: Long = 15_000L): Result<String> = withContext(Dispatchers.IO) {
+        val bin = coreLocator.binaryFile("pnifox-core.exe")
+        if (!bin.exists()) {
+            return@withContext Result.failure(IllegalStateException("${bin.name} not found in ${bin.parentFile?.absolutePath}"))
+        }
+        runCatching {
+            val proc = ProcessBuilder(listOf(bin.absolutePath) + args)
+                .directory(store.dataDir)
+                .redirectErrorStream(true)
+                .start()
+            val sb = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader().forEachLine { line ->
+                        sb.appendLine(line)
+                        logs.append("PNIFOX-Core", LogLevel.INFO, line)
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+            val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) proc.destroyForcibly()
+            reader.join(1_000L)
+            sb.toString().trim().ifBlank { "Completed (exit=${if (finished) proc.exitValue() else -1})" }
+        }
+    }
+
     private fun killOrphanedPsiphonWindows() {
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
@@ -2140,6 +2197,7 @@ class WindowsVpnController(
             }
             ActiveSectionEngine.MHR -> CoreEngine.MHR
             ActiveSectionEngine.FIREFOX_VPN -> CoreEngine.FIREFOX_VPN
+            ActiveSectionEngine.PNIFOX_CORE -> CoreEngine.PNIFOX_CORE
             ActiveSectionEngine.DNS -> when (dns.engineType) {
                 DnsEngineType.AUTO_TUNNEL -> CoreEngine.AETHER
                 DnsEngineType.DNS_CHANGER -> CoreEngine.XRAY

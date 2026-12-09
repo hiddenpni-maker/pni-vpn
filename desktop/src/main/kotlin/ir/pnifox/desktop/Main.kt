@@ -103,6 +103,7 @@ import ir.pnifox.desktop.ui.tabs.AetherDesktopTab
 import ir.pnifox.desktop.ui.tabs.DnsDesktopTab
 import ir.pnifox.desktop.ui.tabs.GamingDesktopTab
 import ir.pnifox.desktop.ui.tabs.FirefoxVpnDesktopTab
+import ir.pnifox.desktop.ui.tabs.PnifoxCoreDesktopTab
 import ir.pnifox.desktop.ui.tabs.MhrDesktopTab
 import ir.pnifox.desktop.ui.tabs.ScannerDesktopTab
 import ir.pnifox.desktop.ui.tabs.ServersDesktopTab
@@ -425,7 +426,7 @@ fun main(args: Array<String>) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN) {
+                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.PNIFOX_CORE || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -437,6 +438,7 @@ fun main(args: Array<String>) {
                                     ) {
                                         listOf(
                                             DesktopTab.AETHER to dtr("Unblock", "رفع فیلتر"),
+                                            DesktopTab.PNIFOX_CORE to dtr("PNIFOX Core", "هسته PNIFOX"),
                                             DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
                                             DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
                                             DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
@@ -557,6 +559,7 @@ fun main(args: Array<String>) {
                             ) { activeTab ->
                                 when (activeTab) {
                                     DesktopTab.AETHER -> AetherDesktopTab(state, holder)
+                                    DesktopTab.PNIFOX_CORE -> PnifoxCoreDesktopTab(state, holder)
                                     DesktopTab.GAMING -> GamingDesktopTab(state, holder)
                                     DesktopTab.SERVERS -> ServersDesktopTab(state, holder)
                                     DesktopTab.MHR -> MhrDesktopTab(state, holder)

@@ -647,36 +647,14 @@ fun SettingsRoute(
                             }
                             else -> Unit
                         }
-                        val ready = dlState as? UpdateDownloadState.ReadyToInstall
                         Button(
-                            enabled = !isDownloading,
-                            onClick = {
-                                if (ready != null) {
-                                    AndroidInAppUpdater.launchApkInstaller(context, java.io.File(ready.filePath))
-                                } else {
-                                    coroutineScope.launch {
-                                        val activeSocks = (state.tunnelState as? ir.pnifox.core.model.TunnelState.Connected)?.localSocksPort
-                                        AndroidInAppUpdater.downloadAndInstall(
-                                            context = context,
-                                            info = avail.info,
-                                            activeSocksPort = activeSocks,
-                                            onState = { dlState = it },
-                                        )
-                                    }
-                                }
-                            },
+                            onClick = { AndroidInAppUpdater.openUpdateInBrowser(context, avail.info) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                when {
-                                    isDownloading -> tr("Downloading...", "در حال دانلود...")
-                                    ready != null -> tr("Install ${avail.info.latestTag}", "نصب نسخه ${avail.info.latestTag}")
-                                    else -> tr("Download & Install (${avail.info.latestTag})", "دانلود و نصب مستقیم (${avail.info.latestTag})")
-                                },
-                            )
+                            Text(tr("Download in Browser (${avail.info.latestTag})", "دانلود نسخه جدید در مرورگر (${avail.info.latestTag})"))
                         }
                     }
                 }

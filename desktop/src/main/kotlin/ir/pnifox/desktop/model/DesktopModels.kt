@@ -64,6 +64,7 @@ enum class DesktopTab(
     val labelFa: String,
 ) {
     AETHER("Unblock Hub", "رفع فیلتر"),
+    PNIFOX_CORE("PNIFOX Core", "هسته PNIFOX"),
     GAMING("Gaming", "گیمینگ"),
     SERVERS("Servers", "سرورها"),
     MHR("MHR Relay", "رله MHR"),

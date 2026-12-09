@@ -20,7 +20,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.3.0"
+const CoreVersion = "pnifox-core v0.3.1"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
@@ -39,6 +39,7 @@ func main() {
 	fragMax := flag.Int("frag-max", 36, "Maximum fragment chunk bytes")
 	fragDelayMs := flag.Int("frag-delay-ms", 8, "Max inter-chunk delay in milliseconds")
 	prewarmTTLSec := flag.Int("prewarm-ttl", 9, "Proactive pre-freeze rotation TTL in seconds")
+	autoPilotOnStart := flag.Bool("autopilot", false, "Run 3-second ISP DPI Auto-Pilot before starting proxy mode")
 	upstreamSocks := flag.String("upstream-socks", "", "Comma-separated upstream SOCKS5 proxies for Happy-Eyeballs failover chaining")
 	flag.Parse()
 
@@ -59,8 +60,8 @@ func main() {
 		DelayMax:       time.Duration(*fragDelayMs) * time.Millisecond,
 	}
 
-	log.Printf("[+] %s starting (mode=%s, fragment=%v, tlsRecordSplit=%v, prewarmTTL=%ds)",
-		CoreVersion, *mode, fragCfg.Enabled, fragCfg.TLSRecordSplit, *prewarmTTLSec)
+	log.Printf("[+] %s starting (mode=%s, autopilot=%v, fragment=%v, tlsRecordSplit=%v, prewarmTTL=%ds)",
+		CoreVersion, *mode, *autoPilotOnStart, fragCfg.Enabled, fragCfg.TLSRecordSplit, *prewarmTTLSec)
 
 	switch strings.ToLower(strings.TrimSpace(*mode)) {
 	case "autopilot":
@@ -102,6 +103,19 @@ func main() {
 		log.Printf("[+] best gateway %s rtt=%s", cands[0].Address(), cands[0].RTT.Round(time.Millisecond))
 
 	default:
+		if *autoPilotOnStart {
+			diag := autopilot.ProbeNetwork(ctx, "162.159.198.1:443", *sni)
+			log.Printf("[+] Auto-Pilot Strategy: %s", diag.Strategy)
+			log.Printf("[+] EN: %s", diag.SummaryEn)
+			log.Printf("[+] FA: %s", diag.SummaryFa)
+			if diag.FragConfig.Enabled {
+				fragCfg = diag.FragConfig
+				if !*tlsRecordSplit {
+					fragCfg.TLSRecordSplit = false
+				}
+			}
+		}
+
 		var upstreamList []string
 		for _, part := range strings.Split(*upstreamSocks, ",") {
 			if p := strings.TrimSpace(part); p != "" {

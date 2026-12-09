@@ -159,7 +159,9 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.7",
+    val pnifoxCoreDiagBusy: Boolean = false,
+    val pnifoxCoreDiagOutput: String = "",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.8",
 )
 
 private data class RuntimeUiFlags(
@@ -208,6 +210,8 @@ private data class RuntimeUiFlags(
     val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
+    val pnifoxCoreDiagBusy: Boolean = false,
+    val pnifoxCoreDiagOutput: String = "",
 )
 
 class DesktopStateHolder {
@@ -314,6 +318,8 @@ class DesktopStateHolder {
             isTestingGamingPings = f.isTestingGamingPings,
             isFetchingEch = f.isFetchingEch,
             firefox = f.firefox,
+            pnifoxCoreDiagBusy = f.pnifoxCoreDiagBusy,
+            pnifoxCoreDiagOutput = f.pnifoxCoreDiagOutput,
         )
     }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
 
@@ -508,6 +514,7 @@ class DesktopStateHolder {
             ActiveSectionEngine.SERVER -> DesktopTab.SERVERS
             ActiveSectionEngine.MHR -> DesktopTab.MHR
             ActiveSectionEngine.FIREFOX_VPN -> DesktopTab.FIREFOX_VPN
+            ActiveSectionEngine.PNIFOX_CORE -> DesktopTab.PNIFOX_CORE
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)
@@ -802,6 +809,34 @@ class DesktopStateHolder {
         controller.clearAetherCache()
             .onSuccess { setBanner("Cleared AETHER Psiphon & Tor caches.") }
             .onFailure { setBanner("Cache cleanup error: ${it.message}") }
+    }
+
+    fun runPnifoxCoreAutopilot() {
+        if (flags.value.pnifoxCoreDiagBusy) return
+        scope.launch {
+            flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagOutput = "") }
+            val res = controller.runPnifoxCoreOneShot(listOf("--mode", "autopilot"), timeoutMs = 12_000L)
+            flags.update {
+                it.copy(
+                    pnifoxCoreDiagBusy = false,
+                    pnifoxCoreDiagOutput = res.getOrElse { err -> err.message ?: "Auto-Pilot failed" },
+                )
+            }
+        }
+    }
+
+    fun runPnifoxCoreScan() {
+        if (flags.value.pnifoxCoreDiagBusy) return
+        scope.launch {
+            flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagOutput = "") }
+            val res = controller.runPnifoxCoreOneShot(listOf("--mode", "scan", "--scan-probes", "24"), timeoutMs = 15_000L)
+            flags.update {
+                it.copy(
+                    pnifoxCoreDiagBusy = false,
+                    pnifoxCoreDiagOutput = res.getOrElse { err -> err.message ?: "Scan failed" },
+                )
+            }
+        }
     }
 
     fun resetAetherKeys() {

@@ -1,0 +1,227 @@
+package ir.pnifox.desktop.ui.tabs
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.TunnelState
+import ir.pnifox.desktop.model.WindowsTunnelMode
+import ir.pnifox.desktop.ui.DesktopBadgePill
+import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopConnectButton
+import ir.pnifox.desktop.ui.DesktopFoxMascot
+import ir.pnifox.desktop.ui.DesktopStateHolder
+import ir.pnifox.desktop.ui.DesktopUiState
+import ir.pnifox.desktop.ui.dtr
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
+    val app = state.persisted.appSettings
+    val isConnected = state.tunnelState is TunnelState.Connected &&
+        state.tunnelState.section == ActiveSectionEngine.PNIFOX_CORE
+    val isConnecting = state.tunnelState is TunnelState.Connecting &&
+        state.tunnelState.section == ActiveSectionEngine.PNIFOX_CORE
+    val coreReady = state.binaries.firstOrNull { it.name.startsWith("pnifox-core") }?.available == true
+    val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
+        !state.persisted.tunPromptDismissed
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 1. Hero Connect Card
+        item {
+            DesktopCard {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        DesktopFoxMascot(
+                            tunnelState = state.tunnelState,
+                            section = ActiveSectionEngine.PNIFOX_CORE,
+                            onFallbackSystemProxy = { holder.connectViaSystemProxyFallback(ActiveSectionEngine.PNIFOX_CORE) },
+                            onRestartAdmin = { holder.relaunchAsAdmin() },
+                            showTunSuggestion = showTunHint,
+                            onEnableTunMode = { holder.enableTunAndReconnect(ActiveSectionEngine.PNIFOX_CORE) },
+                            onDismissTunSuggestion = { holder.dismissTunSuggestion() },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DesktopBadgePill(dtr("pnifox-core v0.3.1", "هسته اختصاصی pnifox-core v0.3.1"))
+                            DesktopBadgePill(
+                                text = if (coreReady) dtr("Binary Ready", "هسته آماده است") else dtr("Binary Missing", "فایل هسته موجود نیست"),
+                                containerColor = if (coreReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,
+                                contentColor = if (coreReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    DesktopConnectButton(
+                        isConnected = isConnected,
+                        isConnecting = isConnecting,
+                        onClick = { holder.toggleConnect(ActiveSectionEngine.PNIFOX_CORE) },
+                    )
+                }
+            }
+        }
+
+        // 2. Live Auto-Pilot & ALPN h2 Edge Scanner
+        item {
+            DesktopCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = dtr("Live ISP DPI Auto-Pilot & Edge Scanner", "تست زنده DPI اپراتور و اسکنر اختصاصی ALPN h2"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { holder.runPnifoxCoreAutopilot() },
+                        enabled = !state.pnifoxCoreDiagBusy && coreReady,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        if (state.pnifoxCoreDiagBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        } else {
+                            Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(dtr("Run Auto-Pilot (3s)", "تست هوشمند DPI (۳ ثانیه)"))
+                    }
+                    OutlinedButton(
+                        onClick = { holder.runPnifoxCoreScan() },
+                        enabled = !state.pnifoxCoreDiagBusy && coreReady,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(dtr("ALPN h2 Edge Scan", "اسکن سریع کلودفلر (ALPN h2)"))
+                    }
+                }
+                if (state.pnifoxCoreDiagOutput.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = state.pnifoxCoreDiagOutput,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Anti-DPI & Pre-Freeze Settings
+        item {
+            DesktopCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = dtr("Anti-DPI & Pre-Freeze Rotation Settings", "تنظیمات ضد-DPI و چرخش ضد‌فریز"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dtr("Auto-Pilot DPI on Connect", "تشخیص خودکار DPI هنگام اتصال"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            dtr("Fingerprints ISP in 3 seconds and automatically tunes fragmentation", "در ۳ ثانیه رفتار DPI اپراتور را می‌سنجد و بهترین حالت را خودکار اعمال می‌کند"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = app.pnifoxCoreAutoPilot,
+                        onCheckedChange = { checked -> holder.updateApp { it.copy(pnifoxCoreAutoPilot = checked) } },
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dtr("Multi-Record TLS ClientHello Split", "شکست چندرکوردی TLS ClientHello"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            dtr("Splits ClientHello across valid RFC TLS records to defeat SNI DPI", "پکت ClientHello را به چند رکورد استاندارد TLS می‌شکند تا فیلتر SNI دور زده شود"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = app.pnifoxCoreTlsRecordSplit,
+                        onCheckedChange = { checked -> holder.updateApp { it.copy(pnifoxCoreTlsRecordSplit = checked) } },
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Text(
+                    text = dtr("Pre-Freeze Connection Pool TTL", "بازه چرخش پیش‌دستانه استخر اتصال (Pre-Freeze TTL)"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(6 to "6s", 9 to "9s", 12 to "12s", 0 to dtr("Off", "خاموش")).forEach { (sec, label) ->
+                        FilterChip(
+                            selected = app.pnifoxCorePrewarmTtlSec == sec,
+                            onClick = { holder.updateApp { it.copy(pnifoxCorePrewarmTtlSec = sec) } },
+                            label = { Text(label) },
+                            leadingIcon = if (app.pnifoxCorePrewarmTtlSec == sec) {
+                                { Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

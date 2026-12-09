@@ -369,6 +369,11 @@ class PniVpnService : VpnService() {
                     localSocksPort = 10810,
                     onStageUpdate = onStageUpdate,
                 )
+                ActiveSectionEngine.PNIFOX_CORE -> processManager.startPnifoxCoreDaemon(
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStageUpdate,
+                )
             }
             if (coreErr != null) {
                 vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
@@ -395,7 +400,7 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_PSIPHON ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.PSIPHON_AKAMAI_CDN ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
-                )) || section == ActiveSectionEngine.MHR ||
+                )) || section == ActiveSectionEngine.MHR || section == ActiveSectionEngine.PNIFOX_CORE ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
@@ -404,7 +409,8 @@ class PniVpnService : VpnService() {
                     isTcpOnlyCore ||
                     section == ActiveSectionEngine.DNS ||
                     section == ActiveSectionEngine.MHR ||
-                    section == ActiveSectionEngine.FIREFOX_VPN
+                    section == ActiveSectionEngine.FIREFOX_VPN ||
+                    section == ActiveSectionEngine.PNIFOX_CORE
                 )
             val cleanGamingDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)
             val tunDns = when {
@@ -498,6 +504,7 @@ class PniVpnService : VpnService() {
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                 ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                ActiveSectionEngine.PNIFOX_CORE -> "PNIFOX Core v0.3.1 (Auto-Pilot)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn

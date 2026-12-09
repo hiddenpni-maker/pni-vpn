@@ -58,6 +58,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
@@ -134,6 +135,7 @@ import ir.pnifox.core.vpn.AndroidInAppUpdater
 import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.feature.dns.DnsRoute
 import ir.pnifox.feature.home.FirefoxVpnRoute
+import ir.pnifox.feature.home.PnifoxCoreRoute
 import ir.pnifox.feature.home.GamingRoute
 import ir.pnifox.feature.home.HomeRoute
 import ir.pnifox.feature.mhr.MhrRoute
@@ -167,6 +169,7 @@ private enum class HubSubSection(
     val icon: ImageVector,
 ) {
     UNBLOCK("Unblock", "رفع فیلتر", Icons.Rounded.Bolt),
+    PNIFOX_CORE("PNIFOX", "هسته PNIFOX", Icons.Rounded.AutoAwesome),
     GAMING("Gaming", "گیمینگ", Icons.Rounded.SportsEsports),
     MHR("MHR", "MHR", Icons.Rounded.Shield),
     FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
@@ -221,21 +224,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val startInAppUpdate: (AppUpdateInfo) -> Unit = { upd ->
-                val ready = dlState as? UpdateDownloadState.ReadyToInstall
-                if (ready != null) {
-                    AndroidInAppUpdater.launchApkInstaller(this@MainActivity, File(ready.filePath))
-                } else if (dlState !is UpdateDownloadState.Downloading) {
-                    updateDownloadJob?.cancel()
-                    updateDownloadJob = lifecycleScope.launch {
-                        val activeSocks = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
-                        AndroidInAppUpdater.downloadAndInstall(
-                            context = this@MainActivity,
-                            info = upd,
-                            activeSocksPort = activeSocks,
-                            onState = { dlState = it },
-                        )
-                    }
-                }
+                AndroidInAppUpdater.openUpdateInBrowser(this@MainActivity, upd)
             }
 
             PnifoxTheme(
@@ -465,6 +454,10 @@ private fun PnifoxRootScreen(
                 activeHubSection = HubSubSection.FIREFOX_VPN
                 navigateToTab(BottomTab.HUB)
             }
+            ActiveSectionEngine.PNIFOX_CORE -> {
+                activeHubSection = HubSubSection.PNIFOX_CORE
+                navigateToTab(BottomTab.HUB)
+            }
             ActiveSectionEngine.SERVER -> navigateToTab(BottomTab.SERVERS)
             ActiveSectionEngine.DNS -> navigateToTab(BottomTab.DNS)
         }
@@ -616,6 +609,7 @@ private fun PnifoxRootScreen(
                                 )
                                 HubSubSection.MHR -> MhrRoute()
                                 HubSubSection.FIREFOX_VPN -> FirefoxVpnRoute()
+                                HubSubSection.PNIFOX_CORE -> PnifoxCoreRoute()
                             }
                         }
                     }

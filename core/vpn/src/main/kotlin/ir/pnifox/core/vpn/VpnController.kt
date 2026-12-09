@@ -348,6 +348,11 @@ class VpnController @Inject constructor(
                         localSocksPort = 10810,
                         onStageUpdate = onStage,
                     )
+                    ActiveSectionEngine.PNIFOX_CORE -> processManager.startPnifoxCoreDaemon(
+                        appSettings = appSettings,
+                        localSocksPort = aetherSettings.localSocksPort,
+                        onStageUpdate = onStage,
+                    )
                 }
                 if (err != null) {
                     stateHolder.updateState(TunnelState.Error(section, err))
@@ -369,6 +374,7 @@ class VpnController @Inject constructor(
                         }
                         ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                         ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                        ActiveSectionEngine.PNIFOX_CORE -> "PNIFOX Core v0.3.1 (Auto-Pilot)"
                     }
                     val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
                     val dnsLabel = if (section == ActiveSectionEngine.GAMING) {

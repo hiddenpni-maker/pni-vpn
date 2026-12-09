@@ -80,6 +80,7 @@ import java.net.NetworkInterface
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -121,7 +122,7 @@ class WindowsVpnController(
     private val _binaries = MutableStateFlow<List<WindowsBinaryStatus>>(emptyList())
     val binaries: StateFlow<List<WindowsBinaryStatus>> = _binaries.asStateFlow()
 
-    @Volatile private var connectJob: Job? = null
+    private val connectJob = AtomicReference<Job?>(null)
     @Volatile private var trafficJob: Job? = null
     @Volatile private var watchdogJob: Job? = null
     @Volatile private var userRequestedDisconnect = false
@@ -207,10 +208,13 @@ class WindowsVpnController(
         if (_tunnelState.value is TunnelState.Connecting) return
         userRequestedDisconnect = false
         watchdogJob?.cancel()
-        connectJob?.cancel()
-        connectJob = scope.launch {
+        val previousJob = connectJob.getAndSet(null)
+        previousJob?.cancel()
+        val newJob = scope.launch {
+            runCatching { previousJob?.join() }
             executeConnection(section, fastScan = fastScan, forceFreshScan = forceFreshScan)
         }
+        connectJob.set(newJob)
     }
 
     private suspend fun executeConnection(
@@ -817,7 +821,7 @@ class WindowsVpnController(
             }
         }
 
-        val bindTimeout = bindTimeoutOverrideMs ?: if (usingCachedAttempt) 26_000L else 90_000L
+        val bindTimeout = bindTimeoutOverrideMs ?: if (usingCachedAttempt) 15_000L else 90_000L
         val bindErr = awaitSocksReady("AETHER", proc, coreSocksPort, timeoutMs = bindTimeout)
         val effectiveErr: ConnectionError? = when {
             cachedFailedEarly.get() -> ConnectionError.HandshakeTimeout("Cached endpoint failed validation early. $latestLine")
@@ -852,7 +856,15 @@ class WindowsVpnController(
 
         if (effectiveErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null && !userRequestedDisconnect && currentCoroutineContext().isActive) {
             onStage("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
-            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast on Windows; retrying with fresh scan...")
+            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast on Windows; clearing stale cache & retrying with fresh scan...")
+            store.updateAetherSettings { cur ->
+                val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                cur.copy(
+                    lastScannedEndpointIp = "",
+                    endpointIp = if (isAutoCached) "" else cur.endpointIp,
+                    scanForEndpoint = if (isAutoCached) true else cur.scanForEndpoint,
+                )
+            }
             runCatching { proc.destroyForcibly() }
             return startAether(
                 app = app,
@@ -1621,8 +1633,7 @@ class WindowsVpnController(
         userRequestedDisconnect = true
         watchdogJob?.cancel()
         watchdogJob = null
-        connectJob?.cancel()
-        connectJob = null
+        connectJob.getAndSet(null)?.cancel()
         disconnectSync(updateState = true)
     }
 
@@ -1728,8 +1739,14 @@ class WindowsVpnController(
                             if (section == ActiveSectionEngine.AETHER) {
                                 resetAutoCachedEndpointIfUnpinned()
                             }
-                            connectJob?.cancel()
-                            connectJob = scope.launch { executeConnection(section, forceFreshScan = true) }
+                            val prev = connectJob.getAndSet(null)
+                            prev?.cancel()
+                            connectJob.set(
+                                scope.launch {
+                                    runCatching { prev?.join() }
+                                    executeConnection(section, forceFreshScan = true)
+                                },
+                            )
                             return@launch
                         }
                     } else {

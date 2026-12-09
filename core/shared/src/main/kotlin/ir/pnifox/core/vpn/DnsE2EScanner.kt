@@ -713,11 +713,51 @@ object DnsE2EScanner {
         )
     }
 
-    fun diagnoseBlackout(results: List<DnsE2EResult>, hasCustomTunnel: Boolean): BlackoutDiagnosisSummary {
+    fun diagnoseBlackout(
+        results: List<DnsE2EResult>,
+        hasCustomTunnel: Boolean,
+        protocol: DnsScanProtocol? = null,
+    ): BlackoutDiagnosisSummary {
+        val inferredProto = protocol ?: when {
+            results.any { it.ip.startsWith("https://", ignoreCase = true) || it.statusNoteEn.contains("DoH", ignoreCase = true) } -> DnsScanProtocol.DOH
+            results.any { it.ip.endsWith(":853") || it.statusNoteEn.contains("DoT", ignoreCase = true) } -> DnsScanProtocol.DOT
+            else -> DnsScanProtocol.UDP_53
+        }
         val leakOpen = results.filter { !it.isPoisoned && (it.nsLeakVerified || it.leakStatus == DnsLeakStatus.EXTERNAL_LEAK_OPEN && it.isReachable) }
         val domesticOrGaming = results.filter { it.isReachable && !it.isPoisoned }
         val poisonedCount = results.count { it.isPoisoned }
-        val best = leakOpen.firstOrNull() ?: domesticOrGaming.firstOrNull()
+
+        if (inferredProto == DnsScanProtocol.DOH || inferredProto == DnsScanProtocol.DOT) {
+            val protoLabel = if (inferredProto == DnsScanProtocol.DOH) "DoH (HTTPS/443)" else "DoT (TLS/853)"
+            val cleanEnc = domesticOrGaming.firstOrNull()
+            return if (cleanEnc != null) {
+                BlackoutDiagnosisSummary(
+                    level = BlackoutDiagnosisLevel.READY_LEAK_OPEN,
+                    titleEn = "Clean $protoLabel Ready: ${cleanEnc.label} (${cleanEnc.latencyMs}ms)",
+                    titleFa = "رزولور سالم $protoLabel پیدا شد: ${cleanEnc.label} (${cleanEnc.latencyMs}ms)",
+                    detailEn = "Encrypted $protoLabel works cleanly on this network ($poisonedCount poisoned). Tap 'Apply Best' to use it in DNS Tunnel or DNS Changer.",
+                    detailFa = "مسیر رمزنگاری‌شده $protoLabel روی این اینترنت سالم است ($poisonedCount مورد مسموم). می‌توانید مستقیم برای تونل DNS یا تغییر DNS اعمالش کنید.",
+                    bestLeakIp = cleanEnc.ip,
+                )
+            } else {
+                BlackoutDiagnosisSummary(
+                    level = BlackoutDiagnosisLevel.BLOCKED_NEED_RELAY,
+                    titleEn = "All Tested $protoLabel Resolvers Blocked/Unreachable",
+                    titleFa = "مسیر $protoLabel بسته است — هیچ رزولوری پاسخ نداد",
+                    detailEn = if (inferredProto == DnsScanProtocol.DOT) {
+                        "Port 853 (DoT) is blocked or dropped on this network. Switch to DoH (HTTPS/443) or UDP Port 53 scan."
+                    } else {
+                        "Direct DoH endpoints did not respond. Try UDP Port 53 scan, MHR, or Unblock (MASQUE / Firefox VPN)."
+                    },
+                    detailFa = if (inferredProto == DnsScanProtocol.DOT) {
+                        "پورت ۸۵۳ (DoT) روی این شبکه بسته است. از «DoH (HTTPS)» یا «اسکن UDP پورت ۵۳» استفاده کنید."
+                    } else {
+                        "هیچ سرور DoH مستقیمی پاسخ نداد. «اسکن UDP پورت ۵۳»، «MHR» یا تب «رفع فیلتر» را امتحان کنید."
+                    },
+                    bestLeakIp = null,
+                )
+            }
+        }
 
         return when {
             leakOpen.any { it.nsLeakVerified } -> {

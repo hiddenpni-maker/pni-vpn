@@ -211,20 +211,22 @@ class AetherArgBuilder @Inject constructor() {
                 add("--psiphon-region")
                 add(aether.psiphonExitCountry.trim())
             }
-            val cleanCdnIps = normalizeCliCsvTokens(aether.psiphonCdnFrontingIps)
-            if (cleanCdnIps.isNotBlank()) {
-                add("--psiphon-cdn-ips")
-                add(cleanCdnIps)
-            }
-            val cleanCdnSni = normalizeCliCsvTokens(aether.psiphonCdnSniHostnames)
-            if (cleanCdnSni.isNotBlank()) {
-                add("--psiphon-cdn-sni")
-                add(cleanCdnSni)
-            }
-            val explicitCdnSets = normalizeCliCsvTokens(aether.psiphonCdnSets)
-            if (explicitCdnSets.isNotBlank()) {
-                add("--psiphon-cdn-sets")
-                add(explicitCdnSets)
+            if (psiphonStandalone || psiphonReverse) {
+                val cleanCdnIps = normalizeCliCsvTokens(aether.psiphonCdnFrontingIps)
+                if (cleanCdnIps.isNotBlank()) {
+                    add("--psiphon-cdn-ips")
+                    add(cleanCdnIps)
+                }
+                val cleanCdnSni = normalizeCliCsvTokens(aether.psiphonCdnSniHostnames)
+                if (cleanCdnSni.isNotBlank()) {
+                    add("--psiphon-cdn-sni")
+                    add(cleanCdnSni)
+                }
+                val explicitCdnSets = normalizeCliCsvTokens(aether.psiphonCdnSets)
+                if (explicitCdnSets.isNotBlank()) {
+                    add("--psiphon-cdn-sets")
+                    add(explicitCdnSets)
+                }
             }
         } else if (useTor) {
             add("--bind")

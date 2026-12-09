@@ -1382,11 +1382,13 @@ fun ScannerDesktopTab(
                     }
                     val healthyIps = state.scanResults.filter { it.lossPct <= 35.0 }.take(25).map { it.ip }
                     if (healthyIps.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { holder.applyScannedIpsToPsiphonCdn(healthyIps, provider.first) },
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(dtr("Apply Top ${healthyIps.size} to Akamai", "اعمال ${healthyIps.size} IP به اکامای"), maxLines = 1)
+                        if (provider.first.equals("akamai", ignoreCase = true)) {
+                            OutlinedButton(
+                                onClick = { holder.applyScannedIpsToPsiphonCdn(healthyIps, provider.first) },
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(dtr("Apply Top ${healthyIps.size} to Akamai", "اعمال ${healthyIps.size} IP به اکامای"), maxLines = 1)
+                            }
                         }
                         OutlinedButton(
                             onClick = {
@@ -1437,9 +1439,11 @@ fun ScannerDesktopTab(
                     OutlinedButton(onClick = { holder.applyScannedIp(res.ip, res.port) }, shape = RoundedCornerShape(8.dp)) {
                         Text(dtr("Apply IP", "اعمال IP"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
-                    Spacer(Modifier.width(6.dp))
-                    OutlinedButton(onClick = { holder.applyScannedIpsToPsiphonCdn(listOf(res.ip), provider.first) }, shape = RoundedCornerShape(8.dp)) {
-                        Text(dtr("Akamai", "اکامای"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    if (provider.first.equals("akamai", ignoreCase = true)) {
+                        Spacer(Modifier.width(6.dp))
+                        OutlinedButton(onClick = { holder.applyScannedIpsToPsiphonCdn(listOf(res.ip), provider.first) }, shape = RoundedCornerShape(8.dp)) {
+                            Text(dtr("Akamai", "اکامای"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
                     }
                 }
             }

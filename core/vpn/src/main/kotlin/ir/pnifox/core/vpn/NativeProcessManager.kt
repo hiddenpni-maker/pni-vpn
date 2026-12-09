@@ -363,6 +363,7 @@ class NativeProcessManager @Inject constructor(
         onEndpointDiscovered: (ip: String, port: Int) -> Unit = { _, _ -> },
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
         onCdnPlanSucceeded: (cdnSet: String, ips: String, sni: String) -> Unit = { _, _, _ -> },
+        onCachedEndpointFailed: () -> Unit = {},
         forceFreshScan: Boolean = false,
         bindTimeoutOverrideMs: Long? = null,
     ): ConnectionError? = withContext(Dispatchers.IO) {
@@ -429,7 +430,7 @@ class NativeProcessManager @Inject constructor(
         val usingCachedAttempt = !forceFreshScan && hasCachedIp
         val timeoutMs = when {
             bindTimeoutOverrideMs != null -> bindTimeoutOverrideMs
-            usingCachedAttempt -> 26_000L // Fail-fast on stale cached IP instead of waiting 120s
+            usingCachedAttempt -> 15_000L // Fail-fast on stale cached IP instead of waiting 120s
             usePsiphon || useTor -> 120_000L
             else -> 120_000L
         }
@@ -496,7 +497,8 @@ class NativeProcessManager @Inject constructor(
         // Auto-fallback to fresh scan if a cached endpoint timed out or failed validation
         if (firstErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null && (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)) {
             onStageUpdate("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
-            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; retrying with fresh scan...")
+            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; clearing stale cache & retrying with fresh scan...")
+            onCachedEndpointFailed()
             stopAll()
             val freshArgs = argBuilder.buildRunArgs(
                 appSettings = appSettings,
@@ -1029,10 +1031,14 @@ class NativeProcessManager @Inject constructor(
                 val len = logFile.length()
                 if (len > readOffset) {
                     runCatching {
+                        val toRead = (len - readOffset).coerceAtMost(65_536L).toInt()
                         logFile.inputStream().use { ins ->
                             ins.skip(readOffset)
-                            val text = ins.bufferedReader().readText()
-                            readOffset = len
+                            val buf = ByteArray(toRead)
+                            val actual = ins.read(buf)
+                            if (actual <= 0) return@use
+                            readOffset += actual.toLong()
+                            val text = String(buf, 0, actual, Charsets.UTF_8)
                             text.lineSequence().filter { it.isNotBlank() }.forEach { line ->
                                 val lvl = if (line.contains("error", ignoreCase = true) || line.contains("failed", ignoreCase = true)) {
                                     LogLevel.WARN

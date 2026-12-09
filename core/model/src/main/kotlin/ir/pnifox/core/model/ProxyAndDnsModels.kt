@@ -163,7 +163,7 @@ enum class ScanStyle(
 enum class ScanCategoryFilter(val labelEn: String, val labelFa: String) {
     ALL("All Ranked", "همه"),
     ULTRA_FAST("Ultra Fast (<130ms)", "پرسرعت (<130ms)"),
-    ZERO_LOSS("0% Loss / Low Jitter", "بدون قطعی (0% Loss)"),
+    ZERO_LOSS("0% Loss", "بدون قطعی (0%)"),
     HIGH_THROUGHPUT("Best Download Speed", "بالاترین سرعت دانلود"),
     TLS_OK("TLS & SNI Verified", "تاییدشده TLS"),
 }

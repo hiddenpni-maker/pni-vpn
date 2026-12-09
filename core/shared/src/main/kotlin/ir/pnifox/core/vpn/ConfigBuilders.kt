@@ -24,6 +24,94 @@ object ConfigBuilders {
 
     private val parserJson = Json { ignoreUnknownKeys = true }
 
+    /**
+     * Standalone lenient pre-connect profile validator (pure Kotlin, minSdk 24 compatible).
+     * Returns null when valid, or a human-readable error message when malformed.
+     * Kept separate from buildXrayConfig/buildSingBoxConfig so pure config builders remain permissive.
+     */
+    fun validateProfile(profile: ProxyProfile): String? {
+        if (profile.rawUri.trimStart().startsWith("{")) return null
+        if (profile.address.isBlank()) return "Server address is empty"
+        if (profile.port !in 1..65535) return "Invalid server port (${profile.port})"
+        if (profile.security.equals("reality", ignoreCase = true)) {
+            val pbk = profile.realityPublicKey.trim()
+            if (pbk.isNotBlank()) {
+                val decoded = decodeBase64PureKotlin(pbk)
+                    ?: return "Reality publicKey is not valid Base64"
+                if (decoded.size != 32) {
+                    return "Reality publicKey must decode to 32 bytes (got ${decoded.size})"
+                }
+            }
+            val sid = profile.realityShortId.trim()
+            if (sid.isNotBlank()) {
+                if (sid.length > 16 || sid.length % 2 != 0 || !sid.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                    return "Reality shortId must be even-length hex (max 16 chars)"
+                }
+            }
+        }
+        if (profile.protocol == ProxyProtocol.WIREGUARD) {
+            val priv = profile.wgPrivateKey.trim()
+            if (priv.isNotBlank()) {
+                val decoded = decodeBase64PureKotlin(priv)
+                    ?: return "WireGuard private key is not valid Base64"
+                if (decoded.size != 32) {
+                    return "WireGuard private key must decode to 32 bytes (got ${decoded.size})"
+                }
+            }
+            val pub = profile.wgPublicKey.trim()
+            if (pub.isNotBlank()) {
+                val decoded = decodeBase64PureKotlin(pub)
+                    ?: return "WireGuard public key is not valid Base64"
+                if (decoded.size != 32) {
+                    return "WireGuard public key must decode to 32 bytes (got ${decoded.size})"
+                }
+            }
+        }
+        return null
+    }
+
+    private fun decodeBase64PureKotlin(input: String): ByteArray? {
+        val clean = input.trim().replace('-', '+').replace('_', '/')
+        if (clean.isEmpty()) return null
+        val padded = when (clean.length % 4) {
+            0 -> clean
+            2 -> "$clean=="
+            3 -> "$clean="
+            else -> return null
+        }
+        val out = ByteArray((padded.length / 4) * 3)
+        var outIdx = 0
+        var i = 0
+        while (i < padded.length) {
+            val c0 = base64CharValue(padded[i])
+            val c1 = base64CharValue(padded[i + 1])
+            val c2 = if (padded[i + 2] == '=') -2 else base64CharValue(padded[i + 2])
+            val c3 = if (padded[i + 3] == '=') -2 else base64CharValue(padded[i + 3])
+            if (c0 < 0 || c1 < 0 || c2 == -1 || c3 == -1) return null
+            val b0 = (c0 shl 2) or (c1 ushr 4)
+            out[outIdx++] = b0.toByte()
+            if (c2 != -2) {
+                val b1 = ((c1 and 0x0F) shl 4) or (c2 ushr 2)
+                out[outIdx++] = b1.toByte()
+                if (c3 != -2) {
+                    val b2 = ((c2 and 0x03) shl 6) or c3
+                    out[outIdx++] = b2.toByte()
+                }
+            }
+            i += 4
+        }
+        return out.copyOf(outIdx)
+    }
+
+    private fun base64CharValue(ch: Char): Int = when (ch) {
+        in 'A'..'Z' -> ch - 'A'
+        in 'a'..'z' -> ch - 'a' + 26
+        in '0'..'9' -> ch - '0' + 52
+        '+' -> 62
+        '/' -> 63
+        else -> -1
+    }
+
     fun buildXrayConfig(
         profile: ProxyProfile,
         appSettings: AppSettings,

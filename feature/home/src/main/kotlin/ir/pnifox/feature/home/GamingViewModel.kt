@@ -51,6 +51,8 @@ data class GamingUiState(
     val gameCatalogResults: List<GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isCheckingNat: Boolean = false,
+    val stunNatResult: ir.pnifox.core.vpn.StunNatResult? = null,
     val isProbingCustomGame: Boolean = false,
     val customGamePingResult: GameLivePingResult? = null,
     val isAutoOptimizingDns: Boolean = false,
@@ -72,6 +74,8 @@ private data class GamingRuntimeFlags(
     val gameCatalogResults: List<GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isCheckingNat: Boolean = false,
+    val stunNatResult: ir.pnifox.core.vpn.StunNatResult? = null,
     val isProbingCustomGame: Boolean = false,
     val customGamePingResult: GameLivePingResult? = null,
     val isAutoOptimizingDns: Boolean = false,
@@ -147,6 +151,8 @@ class GamingViewModel @Inject constructor(
             gameCatalogResults = rt.gameCatalogResults,
             isVerifyingActiveDns = rt.isVerifyingActiveDns,
             activeDnsReport = rt.activeDnsReport,
+            isCheckingNat = rt.isCheckingNat,
+            stunNatResult = rt.stunNatResult,
             isProbingCustomGame = rt.isProbingCustomGame,
             customGamePingResult = rt.customGamePingResult,
             isAutoOptimizingDns = rt.isAutoOptimizingDns,
@@ -325,6 +331,15 @@ class GamingViewModel @Inject constructor(
                 selectedDnsIp = dnsIp,
             )
             rtFlags.value = rtFlags.value.copy(isVerifyingActiveDns = false, activeDnsReport = report)
+        }
+    }
+
+    fun checkStunNatType() {
+        if (rtFlags.value.isCheckingNat) return
+        viewModelScope.launch {
+            rtFlags.value = rtFlags.value.copy(isCheckingNat = true)
+            val res = ir.pnifox.core.vpn.StunNatDetector.detect()
+            rtFlags.value = rtFlags.value.copy(isCheckingNat = false, stunNatResult = res)
         }
     }
 

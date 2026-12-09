@@ -555,6 +555,57 @@ fun GamingRoute(
                             )
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = viewModel::checkStunNatType,
+                        enabled = !state.isCheckingNat,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (state.isCheckingNat) tr("Checking NAT Type (STUN)...", "در حال تشخیص NAT Type (STUN)...") else tr("Check NAT Type & UDP (STUN)", "تست NAT Type و سلامت UDP (STUN)"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    state.stunNatResult?.let { nat ->
+                        val natOk = nat.natType == ir.pnifox.core.vpn.StunNatType.OPEN || nat.natType == ir.pnifox.core.vpn.StunNatType.MODERATE_CONE
+                        val natColor = when (nat.natType) {
+                            ir.pnifox.core.vpn.StunNatType.OPEN, ir.pnifox.core.vpn.StunNatType.MODERATE_CONE -> Color(0xFF10B981)
+                            ir.pnifox.core.vpn.StunNatType.STRICT_SYMMETRIC, ir.pnifox.core.vpn.StunNatType.UNKNOWN -> Color(0xFFF59E0B)
+                            ir.pnifox.core.vpn.StunNatType.UDP_BLOCKED -> MaterialTheme.colorScheme.error
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = natColor.copy(alpha = if (natOk) 0.14f else 0.12f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (isFa) nat.natType.titleFa else nat.natType.titleEn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = natColor,
+                                )
+                                Text(
+                                    text = if (isFa) nat.natType.gamingNoteFa else nat.natType.gamingNoteEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                nat.publicIp?.let { pubIp ->
+                                    val rttPart = nat.udpRttMs?.let { " • UDP ${it}ms" } ?: ""
+                                    val portPart = nat.publicPortPrimary?.let { ":$it" } ?: ""
+                                    Text(
+                                        text = "STUN: $pubIp$portPart$rttPart",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),

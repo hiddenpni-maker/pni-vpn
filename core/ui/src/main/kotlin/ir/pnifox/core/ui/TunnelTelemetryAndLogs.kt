@@ -109,7 +109,7 @@ fun TunnelTelemetryRow(
                 isTestingPing -> tr("Testing...", "تست...")
                 isConnectedForSection && pingMs != null && pingMs > 0 -> "$pingMs ms"
                 isConnectedForSection && pingMs != null && pingMs < 0 -> tr("Timeout", "تایم‌اوت")
-                isConnectedForSection -> tr("Tap Test", "لمس برای تست")
+                isConnectedForSection -> tr("Test", "تست پینگ")
                 pingMs != null && pingMs > 0 -> "$pingMs ms"
                 else -> "—"
             }

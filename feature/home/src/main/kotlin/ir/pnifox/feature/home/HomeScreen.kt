@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
@@ -712,9 +713,18 @@ fun HomeRoute(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
+                            val advSummary = buildList {
+                                if (isAkamaiStandalone) {
+                                    add("Akamai CDN • Auto Edge")
+                                } else {
+                                    add("${state.aetherSettings.protocol.label} (${state.aetherSettings.masqueTransport.label})")
+                                    if (state.aetherSettings.fragmentEnabled) add("Fragment")
+                                    if (state.aetherSettings.sni.isNotBlank()) add("SNI: ${state.aetherSettings.sni.trim()}")
+                                    if (state.aetherSettings.endpointIp.isNotBlank()) add(if (isFa) "IP دستی" else "Manual IP")
+                                }
+                            }.joinToString(" • ")
                             Text(
-                                text = if (isAkamaiStandalone) "Akamai CDN • Auto Edge"
-                                else "${state.aetherSettings.protocol.label} (${state.aetherSettings.masqueTransport.label}) • ${state.aetherSettings.scanMode.label}",
+                                text = advSummary,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1249,7 +1259,14 @@ fun HomeRoute(
                                         value = state.aetherSettings.sni,
                                         onValueChange = { v -> viewModel.updateAether { it.copy(sni = v) } },
                                         label = { Text("MASQUE SNI (--masque-sni)") },
-                                        placeholder = { Text("chatgpt.com") },
+                                        placeholder = { Text(tr("Blank = default (or Auto-Test)", "خالی = پیش‌فرض (یا تست خودکار)")) },
+                                        trailingIcon = if (state.aetherSettings.sni.isNotBlank()) {
+                                            {
+                                                IconButton(onClick = { viewModel.updateAether { it.copy(sni = "") } }) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear SNI")
+                                                }
+                                            }
+                                        } else null,
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                     )

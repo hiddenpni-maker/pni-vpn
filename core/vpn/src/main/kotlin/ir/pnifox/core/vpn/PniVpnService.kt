@@ -109,6 +109,7 @@ class PniVpnService : VpnService() {
     @Volatile private var notifConnectedAtMs = 0L
     @Volatile private var notifIsFa = false
     @Volatile private var notifLatestPingMs: Int? = null
+    @Volatile private var reconnectAttemptCount = 0
 
     private val underlyingNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -120,6 +121,7 @@ class PniVpnService : VpnService() {
             val isActiveOrWaiting = state is TunnelState.Connected || state is TunnelState.Error
             if ((hadPhysicalNetworkLoss || !prevOnline) && isActiveOrWaiting) {
                 hadPhysicalNetworkLoss = false
+                reconnectAttemptCount = 0
                 if (::logs.isInitialized) {
                     logs.append("VpnService", LogLevel.INFO, "Underlying internet restored/switched — scheduling automatic tunnel refresh...")
                 }
@@ -245,6 +247,9 @@ class PniVpnService : VpnService() {
                 return@launch
             }
 
+            if (!isAutoRetry) {
+                reconnectAttemptCount = 0
+            }
             // Tear down previous TUN/proxy cleanly on auto-refresh before restarting daemon
             if (isAutoRetry) {
                 statsJob?.cancel()
@@ -310,6 +315,18 @@ class PniVpnService : VpnService() {
                     aether = effectiveAether,
                     onStageUpdate = onStageUpdate,
                     onEndpointDiscovered = onEndpointDiscovered,
+                    onCachedEndpointFailed = {
+                        serviceScope.launch {
+                            preferencesRepo.updateAetherSettings { cur ->
+                                val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                                cur.copy(
+                                    lastScannedEndpointIp = "",
+                                    endpointIp = if (isAutoCached) "" else cur.endpointIp,
+                                    scanForEndpoint = if (isAutoCached) true else cur.scanForEndpoint,
+                                )
+                            }
+                        }
+                    },
                     onExitInfoDiscovered = { exIp, exLoc ->
                         discoveredExitIp = exIp
                         discoveredExitLoc = exLoc
@@ -507,6 +524,7 @@ class PniVpnService : VpnService() {
                 if (appSettings.bypassIranEnabled) append(" • Bypass IR")
                 if (appSettings.blockAdsEnabled) append(" • AdBlock")
             }
+            reconnectAttemptCount = 0
             vpnStateHolder.updateState(
                 TunnelState.Connected(
                     section = section,
@@ -575,6 +593,13 @@ class PniVpnService : VpnService() {
 
     private fun scheduleAutoReconnect(reason: String, delayMs: Long = 2000L) {
         if (userRequestedStop || !autoReconnectEnabled) return
+        if (reconnectAttemptCount >= MAX_AUTO_RECONNECT_ATTEMPTS) {
+            if (::logs.isInitialized) {
+                logs.append("Watchdog", LogLevel.WARN, "Max auto-reconnect attempts ($MAX_AUTO_RECONNECT_ATTEMPTS) reached — pausing until network changes or manual reconnect.")
+            }
+            return
+        }
+        reconnectAttemptCount++
         reconnectJob?.cancel()
         reconnectJob = serviceScope.launch {
             delay(delayMs)
@@ -870,6 +895,15 @@ class PniVpnService : VpnService() {
         }
     }
 
+    override fun onRevoke() {
+        userRequestedStop = true
+        if (::logs.isInitialized) {
+            logs.append("VpnService", LogLevel.WARN, "VPN permission revoked by system/user — tearing down tunnel immediately.")
+        }
+        teardownAndStop(keepErrorState = false)
+        super.onRevoke()
+    }
+
     override fun onDestroy() {
         isRunning = false
         runCatching { unregisterReceiver(screenStateReceiver) }
@@ -897,5 +931,6 @@ class PniVpnService : VpnService() {
         const val EXTRA_SECTION = "section"
         private const val CHANNEL_ID = "pnifox_vpn_channel"
         private const val NOTIF_ID = 2001
+        private const val MAX_AUTO_RECONNECT_ATTEMPTS = 6
     }
 }

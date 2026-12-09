@@ -65,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,6 +138,13 @@ fun main(args: Array<String>) {
     }
     val state by holder.uiState.collectAsState()
     var windowVisible by remember { mutableStateOf(true) }
+    val mainWindowState = rememberWindowState(width = 1120.dp, height = 760.dp)
+    var restoreRequestTick by remember { mutableStateOf(0) }
+    val restoreMainWindow = {
+        windowVisible = true
+        mainWindowState.isMinimized = false
+        restoreRequestTick++
+    }
 
     if (instanceLock == null) {
         Window(
@@ -176,11 +184,17 @@ fun main(args: Array<String>) {
                 is TunnelState.Connecting -> "pnifox • Connecting..."
                 else -> "pnifox • Disconnected ✕"
             },
-            onAction = { windowVisible = true },
+            onAction = { restoreMainWindow() },
             menu = {
                 Item(
-                    text = if (windowVisible) "Hide Window" else "Show pnifox",
-                    onClick = { windowVisible = !windowVisible },
+                    text = if (windowVisible && !mainWindowState.isMinimized) "Minimize Window" else "Show pnifox",
+                    onClick = {
+                        if (windowVisible && !mainWindowState.isMinimized) {
+                            mainWindowState.isMinimized = true
+                        } else {
+                            restoreMainWindow()
+                        }
+                    },
                 )
                 Item(
                     text = if (isTunnelActive) "Disconnect" else "Connect",
@@ -202,8 +216,8 @@ fun main(args: Array<String>) {
         visible = windowVisible,
         onCloseRequest = {
             if (isTunnelActive && isTrayAvailable) {
-                // Keep tunnel alive in system tray when active; otherwise exit cleanly
-                windowVisible = false
+                // Minimize cleanly so both Taskbar icon click and System Tray restore pnifox without a dead ghost window
+                mainWindowState.isMinimized = true
             } else {
                 holder.controller.disconnectSync()
                 exitApplication()
@@ -211,8 +225,16 @@ fun main(args: Array<String>) {
         },
         title = if (WindowsPrivilegeHelper.isWindows()) "pnifox — Windows VPN & Anti-Sanction Client" else "pnifox — Linux VPN & Anti-Sanction Client",
         icon = logoPainter,
-        state = rememberWindowState(width = 1120.dp, height = 760.dp),
+        state = mainWindowState,
     ) {
+        LaunchedEffect(restoreRequestTick) {
+            if (restoreRequestTick > 0) {
+                window.isVisible = true
+                window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+                window.toFront()
+                window.requestFocus()
+            }
+        }
         val app = state.persisted.appSettings
         val clipboard = LocalClipboardManager.current
 

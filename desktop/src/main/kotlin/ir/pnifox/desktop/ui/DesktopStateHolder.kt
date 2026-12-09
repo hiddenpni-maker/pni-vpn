@@ -148,6 +148,8 @@ data class DesktopUiState(
     val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isCheckingNat: Boolean = false,
+    val stunNatResult: ir.pnifox.core.vpn.StunNatResult? = null,
     val isProbingCustomGame: Boolean = false,
     val customGamePingResult: ir.pnifox.core.vpn.GameLivePingResult? = null,
     val isAutoOptimizingDns: Boolean = false,
@@ -157,7 +159,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.5",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.6",
 )
 
 private data class RuntimeUiFlags(
@@ -196,6 +198,8 @@ private data class RuntimeUiFlags(
     val gameCatalogResults: List<ir.pnifox.core.vpn.GameLivePingResult> = emptyList(),
     val isVerifyingActiveDns: Boolean = false,
     val activeDnsReport: ir.pnifox.core.vpn.ActiveGamingDnsReport? = null,
+    val isCheckingNat: Boolean = false,
+    val stunNatResult: ir.pnifox.core.vpn.StunNatResult? = null,
     val isProbingCustomGame: Boolean = false,
     val customGamePingResult: ir.pnifox.core.vpn.GameLivePingResult? = null,
     val isAutoOptimizingDns: Boolean = false,
@@ -299,6 +303,8 @@ class DesktopStateHolder {
             gameCatalogResults = f.gameCatalogResults,
             isVerifyingActiveDns = f.isVerifyingActiveDns,
             activeDnsReport = f.activeDnsReport,
+            isCheckingNat = f.isCheckingNat,
+            stunNatResult = f.stunNatResult,
             isProbingCustomGame = f.isProbingCustomGame,
             customGamePingResult = f.customGamePingResult,
             isAutoOptimizingDns = f.isAutoOptimizingDns,
@@ -704,7 +710,7 @@ class DesktopStateHolder {
 
     fun clearAppliedEndpointIp() {
         store.updateAetherSettings { it.copy(endpointIp = "", scanForEndpoint = true) }
-        setBanner("Cleared applied WARP endpoint IP (Auto-Scan active).")
+        setBanner(if (store.stateFlow.value.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN) "آی‌پی دستی WARP پاک شد (اسکن خودکار فعال)" else "Cleared applied WARP endpoint IP (Auto-Scan active)")
     }
 
     fun clearAppliedCdnIps() {
@@ -730,7 +736,7 @@ class DesktopStateHolder {
                 lastWorkingCdnSet = "",
             )
         }
-        setBanner("Cleared all applied IPs.")
+        setBanner(if (store.stateFlow.value.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN) "همهٔ آی‌پی‌های دستی پاک شدند" else "Cleared all applied IPs")
     }
 
     fun toggleConnect(section: ActiveSectionEngine) {
@@ -1076,6 +1082,15 @@ class DesktopStateHolder {
                 selectedDnsIp = dnsIp,
             )
             flags.value = flags.value.copy(isVerifyingActiveDns = false, activeDnsReport = rep)
+        }
+    }
+
+    fun checkStunNatType() {
+        if (flags.value.isCheckingNat) return
+        scope.launch {
+            flags.value = flags.value.copy(isCheckingNat = true)
+            val res = ir.pnifox.core.vpn.StunNatDetector.detect()
+            flags.value = flags.value.copy(isCheckingNat = false, stunNatResult = res)
         }
     }
 

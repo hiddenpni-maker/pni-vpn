@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -138,7 +139,7 @@ fun SettingsRoute(
 
     ResponsiveScreenContainer { metrics ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
             contentPadding = responsiveListPadding(metrics),
             verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
@@ -400,7 +401,7 @@ fun SettingsRoute(
                             },
                         )
                         PnifoxSecondaryButton(
-                            text = tr("Paste Restore", "بازیابی کلیپ‌بورد"),
+                            text = tr("Restore", "بازیابی"),
                             icon = Icons.Rounded.Restore,
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -721,7 +722,7 @@ fun SettingsRoute(
                         ) {
                             Icon(if (copiedDiag) Icons.Rounded.Check else Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (copiedDiag) tr("Copied ✓", "کپی شد ✓") else tr("Copy Diagnostics", "کپی گزارش خطا"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (copiedDiag) tr("Copied ✓", "کپی شد ✓") else tr("Copy Report", "کپی گزارش"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"))) } },

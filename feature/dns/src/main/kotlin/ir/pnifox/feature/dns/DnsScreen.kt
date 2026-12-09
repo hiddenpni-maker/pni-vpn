@@ -538,7 +538,7 @@ fun DnsRoute(
                                 Text(
                                     text = tr(
                                         "Step 2 — Where do links/configs come from?\n• Normal/filtered net: No link needed! Use 'Unblock' tab or 'Auto Tunnel' above.\n• Port-53 Leak Open (blackout): Get a slipnet:// link or DNSTT credentials (Nameserver + PubKey) from your own VPS with NS record or panels like OpenTunnel, paste below, then tap Connect.\n• Total UDP/53 Cut: Get a Telegram tg://proxy link with 'ee...' secret hosted on an inside-Iran whitelisted relay IP and test it below.",
-                                        "قدم ۲ — لینک یا کانفیگ را از کجا بیاورم؟\n• نت عادی یا اختلال معمولی: نیازی به هیچ لینکی نداری؛ از تب «رفع فیلتر» یا «اتصال خودکار» بالا وصل شو.\n• وقتی اسکن نشتی پورت ۵۳ باز بود: لینک آماده slipnet:// یا dnstt:// (یا دامنه NS + کلید عمومی سرور شخصی / پنل‌هایی مثل OpenTunnel) را از منبع مطمئن بگیر، پایین Paste کن و وصل شو.\n• وقتی پورت ۵۳ هم کامل قطع است: لینک پروکسی تلگرام با سکرت ee (ترجیحاً روی IP واسط داخل ایران با اینترنت وایت‌لیست) را پایین Paste کن و تست FakeTLS بگیر تا مطمئن شوی واقعی است.",
+                                        "قدم ۲ — لینک یا کانفیگ را از کجا بیاورم؟\n• نت عادی یا اختلال معمولی: نیازی به هیچ لینکی نداری؛ از تب «رفع فیلتر» یا «اتصال خودکار» بالا وصل شو.\n• وقتی اسکن نشتی پورت ۵۳ باز بود: لینک آماده ‎slipnet://‎ یا ‎dnstt://‎ (یا دامنه NS + کلید عمومی سرور شخصی / پنل‌هایی مثل OpenTunnel) را از منبع مطمئن بگیر، پایین Paste کن و وصل شو.\n• وقتی پورت ۵۳ هم کامل قطع است: لینک پروکسی تلگرام با سکرت ee (ترجیحاً روی IP واسط داخل ایران با اینترنت وایت‌لیست) را پایین Paste کن و تست FakeTLS بگیر تا مطمئن شوی واقعی است.",
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(10.dp),
@@ -567,7 +567,7 @@ fun DnsRoute(
             // 2. Quick slipnet:// / dnstt:// Link Importer
             item {
                 PnifoxCard(contentPadding = metrics.cardPadding) {
-                    PnifoxSectionLabel(title = tr("Import slipnet:// or dnstt:// Config", "ورود سریع لینک slipnet:// یا dnstt://"))
+                    PnifoxSectionLabel(title = tr("Import slipnet:// or dnstt:// Config", "ورود سریع لینک ‎slipnet://‎ یا ‎dnstt://‎"))
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = tr(
@@ -581,7 +581,7 @@ fun DnsRoute(
                     OutlinedTextField(
                         value = slipnetPasteInput,
                         onValueChange = { slipnetPasteInput = it },
-                        label = { Text(tr("Paste slipnet:// or dnstt:// link", "جای‌گذاری لینک slipnet:// یا dnstt://")) },
+                        label = { Text(tr("Paste slipnet:// or dnstt:// link", "جای‌گذاری لینک ‎slipnet://‎ یا ‎dnstt://‎")) },
                         minLines = 1,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),

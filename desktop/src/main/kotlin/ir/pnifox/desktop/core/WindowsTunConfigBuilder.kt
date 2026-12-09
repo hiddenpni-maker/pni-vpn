@@ -61,6 +61,11 @@ object WindowsTunConfigBuilder {
                     put("auto_route", true)
                     put("strict_route", false)
                     put("stack", "mixed")
+                    // Split default IPv4 route (/1 > /0) so Windows Ethernet default route can never hijack public IPv4 traffic (sing-box #4747)
+                    putJsonArray("route_address") {
+                        add(JsonPrimitive("0.0.0.0/1"))
+                        add(JsonPrimitive("128.0.0.0/1"))
+                    }
                     if (excludeCidrs.isNotEmpty()) {
                         putJsonArray("route_exclude_address") {
                             excludeCidrs.forEach { add(JsonPrimitive(it)) }

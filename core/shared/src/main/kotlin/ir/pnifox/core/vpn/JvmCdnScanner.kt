@@ -230,13 +230,17 @@ object JvmCdnScanner {
                             testTls = testTls && port !in setOf(2408, 500, 4500, 1701, 80),
                             measureColoAndSpeed = measureColoAndSpeed && port !in setOf(2408, 500, 4500, 1701, 80),
                         )
-                        healthyCount.incrementAndGet()
-                        onResult(res)
-                        onProgress(JvmScanProgress(tested = total, total = total, healthy = healthyCount.get()))
-                        res
+                        if (res.packetLossPct < 100.0) {
+                            healthyCount.incrementAndGet()
+                            onResult(res)
+                            onProgress(JvmScanProgress(tested = total, total = total, healthy = healthyCount.get()))
+                            res
+                        } else {
+                            null
+                        }
                     }
                 }
-            }.awaitAll()
+            }.awaitAll().filterNotNull()
         }
         results.sortedByDescending { it.score }
     }
@@ -282,10 +286,14 @@ object JvmCdnScanner {
             if (ms != null) latencies += ms
         }
 
+        val rawAvg = latencies.average().toInt().coerceAtLeast(1)
+        val isPrivateIp = ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("172.16.")
+        val likelyLocalTunTcp = !isPrivateIp && rawAvg <= 5 && port !in setOf(2408, 500, 4500, 1701, 80)
+
         var tlsMs: Int? = null
         var speedKbps = 0
         var colo = ""
-        if (testTls) {
+        if (testTls || likelyLocalTunTcp) {
             runCatching {
                 val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
                 Socket().use { raw ->
@@ -340,10 +348,14 @@ object JvmCdnScanner {
             }
         }
 
-        val avg = latencies.average().toInt().coerceAtLeast(1)
-        val min = latencies.min()
-        val jitter = if (latencies.size >= 2) abs(latencies.max() - latencies.min()) else 1
-        val lossPct = (((attempts - latencies.size).coerceAtLeast(0).toDouble()) / attempts.toDouble()) * 100.0
+        val avg = if (likelyLocalTunTcp && tlsMs != null) tlsMs!! else rawAvg
+        val min = if (likelyLocalTunTcp && tlsMs != null) tlsMs!! else latencies.min()
+        val jitter = if (likelyLocalTunTcp) 0 else if (latencies.size >= 2) abs(latencies.max() - latencies.min()) else 1
+        val lossPct = if (likelyLocalTunTcp && tlsMs == null) {
+            100.0
+        } else {
+            (((attempts - latencies.size).coerceAtLeast(0).toDouble()) / attempts.toDouble()) * 100.0
+        }
         var score = (1000.0 / avg.toDouble()) * (1.0 - (lossPct / 100.0)) - (jitter * 0.15)
         if (tlsMs != null) score += 1.5
         if (speedKbps >= 500) score += 2.0 else if (speedKbps >= 150) score += 1.0

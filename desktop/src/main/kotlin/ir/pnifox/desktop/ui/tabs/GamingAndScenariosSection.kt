@@ -465,6 +465,52 @@ fun GamingDesktopTab(
                             maxLines = 1,
                         )
                     }
+                    OutlinedButton(
+                        onClick = { holder.checkStunNatType() },
+                        enabled = !state.isCheckingNat,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            if (state.isCheckingNat) dtr("Checking NAT...", "تشخیص NAT...") else dtr("NAT Type (STUN)", "تست NAT Type (STUN)"),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                state.stunNatResult?.let { nat ->
+                    val natColor = when (nat.natType) {
+                        ir.pnifox.core.vpn.StunNatType.OPEN, ir.pnifox.core.vpn.StunNatType.MODERATE_CONE -> Color(0xFF10B981)
+                        ir.pnifox.core.vpn.StunNatType.STRICT_SYMMETRIC, ir.pnifox.core.vpn.StunNatType.UNKNOWN -> Color(0xFFF59E0B)
+                        ir.pnifox.core.vpn.StunNatType.UDP_BLOCKED -> MaterialTheme.colorScheme.error
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = natColor.copy(alpha = 0.13f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isFa) nat.natType.titleFa else nat.natType.titleEn,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = natColor,
+                            )
+                            Text(
+                                text = if (isFa) nat.natType.gamingNoteFa else nat.natType.gamingNoteEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            nat.publicIp?.let { pubIp ->
+                                val rttPart = nat.udpRttMs?.let { " • UDP ${it}ms" } ?: ""
+                                val portPart = nat.publicPortPrimary?.let { ":$it" } ?: ""
+                                Text(
+                                    text = "STUN: $pubIp$portPart$rttPart",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
                 state.autoOptimizeNote?.let { note ->
                     Spacer(Modifier.height(6.dp))

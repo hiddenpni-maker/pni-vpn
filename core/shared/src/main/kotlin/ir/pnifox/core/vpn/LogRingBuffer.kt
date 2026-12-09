@@ -21,13 +21,13 @@ class LogRingBuffer @Inject constructor() {
     val logsFlow: StateFlow<List<LogEntry>> = _logsFlow.asStateFlow()
 
     fun append(tag: String, level: LogLevel, message: String) {
-        val item = LogEntry(
-            timestamp = timeFmt.format(Date()),
-            tag = tag,
-            level = level,
-            message = message,
-        )
         synchronized(lock) {
+            val item = LogEntry(
+                timestamp = timeFmt.format(Date()),
+                tag = tag,
+                level = level,
+                message = message,
+            )
             if (entries.size >= MAX_ENTRIES) {
                 entries.removeFirst()
             }

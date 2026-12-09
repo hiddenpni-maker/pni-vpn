@@ -293,7 +293,7 @@ fun ServersRoute(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PnifoxPrimaryButton(
-                            text = tr("Add Config", "افزودن کانفیگ"),
+                            text = tr("Add", "افزودن"),
                             icon = Icons.Rounded.Add,
                             onClick = { showImportDialog = true },
                             modifier = Modifier.weight(1f),
@@ -352,7 +352,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Export/QR", "بکاپ و خروجی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Backup", "بکاپ"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -368,7 +368,7 @@ fun ServersRoute(
                             modifier = Modifier.weight(1f),
                         )
                         PnifoxSecondaryButton(
-                            text = if (state.isTestingAllPings) tr("Stop Test", "توقف تست") else tr("Real Delay 204", "پینگ واقعی ۲۰۴"),
+                            text = if (state.isTestingAllPings) tr("Stop", "توقف") else tr("Real Ping", "پینگ واقعی"),
                             icon = Icons.Rounded.Speed,
                             enabled = state.profiles.isNotEmpty(),
                             accentTint = if (state.isTestingAllPings) PnifoxSpatialTokens.Warning else MaterialTheme.colorScheme.secondary,

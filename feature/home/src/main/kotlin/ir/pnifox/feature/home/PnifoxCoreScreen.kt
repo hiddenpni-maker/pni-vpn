@@ -97,6 +97,7 @@ data class PnifoxCoreUiState(
 private data class PnifoxCoreDiagTuple(
     val busy: Boolean = false,
     val output: String = "",
+    val isTestingPing: Boolean = false,
 )
 
 @HiltViewModel
@@ -120,18 +121,10 @@ class PnifoxCoreViewModel @Inject constructor(
     val uiState: StateFlow<PnifoxCoreUiState> = combine(
         prefs.appSettingsFlow,
         vpnController.tunnelState,
-        vpnController.isTestingPing,
         trafficFlow,
         diagFlow,
-        logRingBuffer.entries,
-    ) { arr ->
-        val app = arr[0] as AppSettings
-        val tunnel = arr[1] as TunnelState
-        val pingTesting = arr[2] as Boolean
-        val traffic = arr[3] as LongArray
-        val diag = arr[4] as PnifoxCoreDiagTuple
-        @Suppress("UNCHECKED_CAST")
-        val logList = arr[5] as List<LogEntry>
+        logRingBuffer.logsFlow,
+    ) { app, tunnel, traffic, diag, logList ->
         val ready = binaryRegistry.inspectAll()
             .firstOrNull { it.binary == NativeBinaryId.PNIFOX_CORE }
             ?.isAvailable ?: false
@@ -139,7 +132,7 @@ class PnifoxCoreViewModel @Inject constructor(
             appSettings = app,
             tunnelState = tunnel,
             coreBinaryReady = ready,
-            isTestingPing = pingTesting,
+            isTestingPing = diag.isTestingPing,
             rxSpeedBps = traffic[0],
             txSpeedBps = traffic[1],
             sessionRxBytes = traffic[2],
@@ -150,7 +143,7 @@ class PnifoxCoreViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PnifoxCoreUiState())
 
-    fun prepareVpnIntent() = vpnController.prepareVpnIntent()
+    fun prepareVpnIntent() = vpnController.prepareVpnPermissionIntent()
 
     fun toggleConnect() {
         viewModelScope.launch {
@@ -165,7 +158,12 @@ class PnifoxCoreViewModel @Inject constructor(
     }
 
     fun testActivePing() {
-        vpnController.refreshActiveRealDelay()
+        if (diagFlow.value.isTestingPing) return
+        viewModelScope.launch {
+            diagFlow.update { it.copy(isTestingPing = true) }
+            runCatching { vpnController.refreshActiveRealDelay() }
+            diagFlow.update { it.copy(isTestingPing = false) }
+        }
     }
 
     fun exportLogs(): String = logRingBuffer.exportPlainText()

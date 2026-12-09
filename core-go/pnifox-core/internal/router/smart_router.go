@@ -1,0 +1,212 @@
+package router
+
+import (
+	"net"
+	"strings"
+)
+
+// Lane represents the routing decision made by the PNIFOX Smart 3-Lane Router.
+type Lane string
+
+const (
+	// LaneDirectIR bypasses Iran & private LAN traffic directly at full line speed (1ms).
+	LaneDirectIR Lane = "DIRECT_IR"
+	// LaneCleanExit routes IP-sensitive & geo-sanctioned domains (AI, gaming, finance, dev)
+	// through the clean foreign-IP exit upstream (e.g., Psiphon / non-sanctioned exit).
+	LaneCleanExit Lane = "CLEAN_EXIT"
+	// LaneFastTunnel routes high-bandwidth streaming, social, downloads & general web
+	// through the max-speed WARP/MASQUE tunnel (or direct anti-DPI split if standalone).
+	LaneFastTunnel Lane = "FAST_TUNNEL"
+)
+
+// SmartRouter classifies target addresses into Direct-IR, Clean-Exit, or Fast-Tunnel lanes.
+type SmartRouter struct {
+	BypassIran      bool
+	HasCleanExit    bool
+	ExtraCleanHosts []string
+}
+
+var irDirectSuffixes = []string{
+	".ir",
+	"digikala.com",
+	"snapp.ir",
+	"snappfood.ir",
+	"divar.ir",
+	"aparat.com",
+	"filimo.com",
+	"namava.ir",
+	"torob.com",
+	"tapsi.ir",
+	"bale.ai",
+	"eitaa.com",
+	"rubika.ir",
+	"cafebazaar.ir",
+	"myket.ir",
+	"alibaba.ir",
+	"nobitex.ir",
+	"shaparak.ir",
+	"varzesh3.com",
+}
+
+// Curated IP-sensitive & geo-sanctioned domains that require a clean non-Iran/non-blocked IP.
+var cleanExitSuffixes = []string{
+	// AI & LLM Platforms
+	"openai.com",
+	"chatgpt.com",
+	"oaistatic.com",
+	"oaiusercontent.com",
+	"sora.com",
+	"anthropic.com",
+	"claude.ai",
+	"gemini.google.com",
+	"aistudio.google.com",
+	"generativelanguage.googleapis.com",
+	"notebooklm.google.com",
+	"labs.google",
+	"copilot.microsoft.com",
+	"bing.com",
+	"perplexity.ai",
+	"grok.com",
+	"x.ai",
+	"midjourney.com",
+	"elevenlabs.io",
+	"cursor.sh",
+	"cursor.com",
+	"windsurf.ai",
+	"codeium.com",
+	"huggingface.co",
+	// Developer, Cloud & Sanctions-Sensitive Infra
+	"developer.android.com",
+	"dl.google.com",
+	"firebase.google.com",
+	"firebaseio.com",
+	"cloud.google.com",
+	"console.cloud.google.com",
+	"npmjs.org",
+	"npmjs.com",
+	"docker.io",
+	"docker.com",
+	"aws.amazon.com",
+	"oracle.com",
+	"nvidia.com",
+	"gitlab.com",
+	"atlassian.com",
+	"jira.com",
+	"trello.com",
+	"notion.so",
+	"figma.com",
+	"adobe.com",
+	"canva.com",
+	"jetbrains.com",
+	"vercel.com",
+	"netlify.com",
+	"supabase.com",
+	"stripe.com",
+	// Music, Streaming & Gaming Platforms
+	"spotify.com",
+	"scdn.co",
+	"spotifycdn.com",
+	"netflix.com",
+	"nflxvideo.net",
+	"disneyplus.com",
+	"hulu.com",
+	"hbomax.com",
+	"max.com",
+	"twitch.tv",
+	"steampowered.com",
+	"steamcommunity.com",
+	"steamstatic.com",
+	"epicgames.com",
+	"unrealengine.com",
+	"riotgames.com",
+	"leagueoflegends.com",
+	"valorant.com",
+	"ea.com",
+	"origin.com",
+	"battle.net",
+	"blizzard.com",
+	"ubisoft.com",
+	"rockstargames.com",
+	"playstation.com",
+	"playstation.net",
+	"xbox.com",
+	"xboxlive.com",
+	"supercell.com",
+	"discord.com",
+	"discordapp.com",
+	// Finance & Exchanges
+	"binance.com",
+	"bnbstatic.com",
+	"coinbase.com",
+	"kraken.com",
+	"okx.com",
+	"bybit.com",
+	"kucoin.com",
+	"paypal.com",
+	"wise.com",
+	"payoneer.com",
+	"upwork.com",
+	"fiverr.com",
+	"freelancer.com",
+	"linkedin.com",
+}
+
+// Classify returns the optimal lane for a `host:port` or bare host target.
+func (r *SmartRouter) Classify(addr string) Lane {
+	host := extractHost(addr)
+	if host == "" {
+		return LaneFastTunnel
+	}
+
+	if ip := net.ParseIP(host); ip != nil {
+		if r.BypassIran && isPrivateOrLocalIP(ip) {
+			return LaneDirectIR
+		}
+		return LaneFastTunnel
+	}
+
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+
+	if r.BypassIran {
+		for _, s := range irDirectSuffixes {
+			if matchDomain(lower, s) {
+				return LaneDirectIR
+			}
+		}
+	}
+
+	if r.HasCleanExit {
+		for _, s := range r.ExtraCleanHosts {
+			s = strings.ToLower(strings.TrimSpace(s))
+			if s != "" && matchDomain(lower, s) {
+				return LaneCleanExit
+			}
+		}
+		for _, s := range cleanExitSuffixes {
+			if matchDomain(lower, s) {
+				return LaneCleanExit
+			}
+		}
+	}
+
+	return LaneFastTunnel
+}
+
+func extractHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err == nil {
+		return host
+	}
+	return strings.Trim(addr, "[]")
+}
+
+func matchDomain(host, suffix string) bool {
+	if strings.HasPrefix(suffix, ".") {
+		return strings.HasSuffix(host, suffix)
+	}
+	return host == suffix || strings.HasSuffix(host, "."+suffix)
+}
+
+func isPrivateOrLocalIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}

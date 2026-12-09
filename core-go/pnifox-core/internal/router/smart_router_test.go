@@ -1,0 +1,47 @@
+package router
+
+import "testing"
+
+func TestSmartRouterClassification(t *testing.T) {
+	r := &SmartRouter{
+		BypassIran:   true,
+		HasCleanExit: true,
+	}
+
+	cases := []struct {
+		addr string
+		want Lane
+	}{
+		{"bankmellat.ir:443", LaneDirectIR},
+		{"www.digikala.com:443", LaneDirectIR},
+		{"192.168.1.1:80", LaneDirectIR},
+		{"127.0.0.1:8080", LaneDirectIR},
+		{"chatgpt.com:443", LaneCleanExit},
+		{"api.openai.com:443", LaneCleanExit},
+		{"gemini.google.com:443", LaneCleanExit},
+		{"claude.ai:443", LaneCleanExit},
+		{"open.spotify.com:443", LaneCleanExit},
+		{"store.steampowered.com:443", LaneCleanExit},
+		{"www.binance.com:443", LaneCleanExit},
+		{"www.youtube.com:443", LaneFastTunnel},
+		{"instagram.com:443", LaneFastTunnel},
+		{"web.telegram.org:443", LaneFastTunnel},
+		{"1.1.1.1:443", LaneFastTunnel},
+	}
+
+	for _, tc := range cases {
+		if got := r.Classify(tc.addr); got != tc.want {
+			t.Errorf("Classify(%q) = %s, want %s", tc.addr, got, tc.want)
+		}
+	}
+}
+
+func TestSmartRouterFallbackWhenNoCleanExit(t *testing.T) {
+	r := &SmartRouter{
+		BypassIran:   true,
+		HasCleanExit: false,
+	}
+	if got := r.Classify("chatgpt.com:443"); got != LaneFastTunnel {
+		t.Fatalf("expected LaneFastTunnel when HasCleanExit=false, got %s", got)
+	}
+}

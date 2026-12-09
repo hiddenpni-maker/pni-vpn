@@ -280,4 +280,5 @@ data class AppSettings(
     val pnifoxCoreAutoPilot: Boolean = true,
     val pnifoxCoreTlsRecordSplit: Boolean = true,
     val pnifoxCorePrewarmTtlSec: Int = 9,
+    val pnifoxCoreTurboDualExit: Boolean = true,
 )

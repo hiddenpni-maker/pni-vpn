@@ -15,6 +15,14 @@ import (
 // DialFunc dials an upstream TCP target (direct, fragmented, or chained via upstream SOCKS5).
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
+// relayBufPool reuses 64KB buffers across SOCKS5 streams for high throughput & low GC overhead.
+var relayBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 64*1024)
+		return &b
+	},
+}
+
 // Server is a lightweight zero-dependency RFC 1928 SOCKS5 TCP server.
 type Server struct {
 	BindAddr string
@@ -137,9 +145,19 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 	}
 	defer up.Close()
 
-	// Clear handshake deadline for active relay.
+	// Clear handshake deadline and tune TCP sockets for max throughput & lowest latency.
 	_ = c.SetDeadline(time.Time{})
 	_ = up.SetDeadline(time.Time{})
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(30 * time.Second)
+	}
+	if tc, ok := up.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(30 * time.Second)
+	}
 
 	if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
 		return
@@ -149,14 +167,18 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(up, c)
+		bufPtr := relayBufPool.Get().(*[]byte)
+		defer relayBufPool.Put(bufPtr)
+		_, _ = io.CopyBuffer(up, c, *bufPtr)
 		if tc, ok := up.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(c, up)
+		bufPtr := relayBufPool.Get().(*[]byte)
+		defer relayBufPool.Put(bufPtr)
+		_, _ = io.CopyBuffer(c, up, *bufPtr)
 		if tc, ok := c.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}

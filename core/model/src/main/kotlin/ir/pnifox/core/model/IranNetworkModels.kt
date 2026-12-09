@@ -57,7 +57,7 @@ enum class NativeBinaryId(
     ),
     PNIFOX_CORE(
         fileName = "libpnifoxcore.so",
-        displayTitle = "PNIFOX Core v0.3.1 (libpnifoxcore.so)",
+        displayTitle = "PNIFOX Core v0.4.0 (libpnifoxcore.so)",
         requiredFor = "Proprietary Auto-Pilot Anti-DPI + Multi-Record TLS Split + Pre-Freeze Pool",
     ),
 }

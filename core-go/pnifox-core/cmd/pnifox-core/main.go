@@ -9,18 +9,30 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"ir.pnifox/pnifox-core/internal/antidpi"
 	"ir.pnifox/pnifox-core/internal/autopilot"
 	"ir.pnifox/pnifox-core/internal/identity"
+	"ir.pnifox/pnifox-core/internal/router"
 	"ir.pnifox/pnifox-core/internal/scanner"
 	"ir.pnifox/pnifox-core/internal/socks"
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.3.1"
+const CoreVersion = "pnifox-core v0.4.0"
+
+func parseList(csv string) []string {
+	var out []string
+	for _, part := range strings.Split(csv, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
@@ -40,7 +52,9 @@ func main() {
 	fragDelayMs := flag.Int("frag-delay-ms", 8, "Max inter-chunk delay in milliseconds")
 	prewarmTTLSec := flag.Int("prewarm-ttl", 9, "Proactive pre-freeze rotation TTL in seconds")
 	autoPilotOnStart := flag.Bool("autopilot", false, "Run 3-second ISP DPI Auto-Pilot before starting proxy mode")
-	upstreamSocks := flag.String("upstream-socks", "", "Comma-separated upstream SOCKS5 proxies for Happy-Eyeballs failover chaining")
+	bypassIran := flag.Bool("bypass-iran", true, "Bypass .ir & private LAN traffic directly at full speed")
+	upstreamSocks := flag.String("upstream-socks", "", "Comma-separated high-speed upstream SOCKS5 proxies (Fast Lane)")
+	cleanExitSocks := flag.String("clean-exit-socks", "", "Comma-separated clean foreign-IP SOCKS5 proxies for IP-sensitive & sanctioned sites")
 	flag.Parse()
 
 	if *showVersion {
@@ -60,8 +74,8 @@ func main() {
 		DelayMax:       time.Duration(*fragDelayMs) * time.Millisecond,
 	}
 
-	log.Printf("[+] %s starting (mode=%s, autopilot=%v, fragment=%v, tlsRecordSplit=%v, prewarmTTL=%ds)",
-		CoreVersion, *mode, *autoPilotOnStart, fragCfg.Enabled, fragCfg.TLSRecordSplit, *prewarmTTLSec)
+	log.Printf("[+] %s starting (mode=%s, autopilot=%v, tlsRecordSplit=%v, prewarmTTL=%ds, bypassIran=%v)",
+		CoreVersion, *mode, *autoPilotOnStart, fragCfg.TLSRecordSplit, *prewarmTTLSec, *bypassIran)
 
 	switch strings.ToLower(strings.TrimSpace(*mode)) {
 	case "autopilot":
@@ -116,36 +130,96 @@ func main() {
 			}
 		}
 
-		var upstreamList []string
-		for _, part := range strings.Split(*upstreamSocks, ",") {
-			if p := strings.TrimSpace(part); p != "" {
-				upstreamList = append(upstreamList, p)
-			}
+		fastList := parseList(*upstreamSocks)
+		cleanList := parseList(*cleanExitSocks)
+
+		var fastPool *tunnel.EndpointPool
+		if len(fastList) > 0 {
+			fastPool = tunnel.NewEndpointPool(fastList, 45*time.Second)
+			log.Printf("[+] Fast Lane upstreams: %v", fastList)
 		}
-		var pool *tunnel.EndpointPool
-		if len(upstreamList) > 0 {
-			pool = tunnel.NewEndpointPool(upstreamList, 2*time.Minute)
+		var cleanPool *tunnel.EndpointPool
+		if len(cleanList) > 0 {
+			cleanPool = tunnel.NewEndpointPool(cleanList, 20*time.Second)
+			log.Printf("[+] Clean Foreign-IP Anti-Sanction upstreams: %v", cleanList)
 		}
 
-		dialer := &net.Dialer{Timeout: 12 * time.Second}
+		smartRouter := &router.SmartRouter{
+			BypassIran:   *bypassIran,
+			HasCleanExit: cleanPool != nil,
+		}
+
+		var directCount, fastCount, cleanCount atomic.Int64
+		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+
+		dialDirectAntiDPI := func(dctx context.Context, addr string) (net.Conn, error) {
+			c, err := dialer.DialContext(dctx, "tcp", addr)
+			if err != nil {
+				return nil, err
+			}
+			return antidpi.WrapFragmentConn(c, fragCfg), nil
+		}
+
+		dialFast := func(dctx context.Context, addr string) (net.Conn, error) {
+			if fastPool != nil {
+				conn, _, err := fastPool.RaceDial(dctx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
+					return socks.DialViaSocks5(rctx, proxyAddr, addr)
+				})
+				if err == nil {
+					return conn, nil
+				}
+			}
+			return dialDirectAntiDPI(dctx, addr)
+		}
+
 		srv := &socks.Server{
 			BindAddr: *bindAddr,
 			Dial: func(dctx context.Context, network, addr string) (net.Conn, error) {
-				if pool != nil {
-					conn, _, err := pool.RaceDial(dctx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
-						return socks.DialViaSocks5(rctx, proxyAddr, addr)
-					})
-					return conn, err
+				lane := smartRouter.Classify(addr)
+				switch lane {
+				case router.LaneDirectIR:
+					directCount.Add(1)
+					return dialer.DialContext(dctx, "tcp", addr)
+
+				case router.LaneCleanExit:
+					if cleanPool != nil {
+						// Quick dial attempt on Clean Foreign-IP Exit; seamlessly falls back to Fast Lane while Clean Exit warms up.
+						cleanCtx, cancel := context.WithTimeout(dctx, 5*time.Second)
+						conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
+							return socks.DialViaSocks5(rctx, proxyAddr, addr)
+						})
+						cancel()
+						if err == nil {
+							cleanCount.Add(1)
+							return conn, nil
+						}
+					}
+					fastCount.Add(1)
+					return dialFast(dctx, addr)
+
+				default:
+					fastCount.Add(1)
+					return dialFast(dctx, addr)
 				}
-				c, err := dialer.DialContext(dctx, network, addr)
-				if err != nil {
-					return nil, err
-				}
-				return antidpi.WrapFragmentConn(c, fragCfg), nil
 			},
 		}
+
+		go func() {
+			ticker := time.NewTicker(45 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					log.Printf("[stats] lanes: fast=%d clean_exit=%d direct_ir=%d",
+						fastCount.Load(), cleanCount.Load(), directCount.Load())
+				}
+			}
+		}()
+
 		err := srv.ListenAndServe(ctx, func(addr string) {
-			log.Printf("[+] socks5 server listening on %s", addr)
+			log.Printf("[+] socks5 3-lane smart server listening on %s", addr)
 		})
 		if err != nil {
 			log.Fatalf("[-] socks5 server stopped: %v", err)

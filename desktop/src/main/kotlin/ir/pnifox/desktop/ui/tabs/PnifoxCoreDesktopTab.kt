@@ -79,7 +79,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DesktopBadgePill(dtr("pnifox-core v0.3.1", "هسته اختصاصی pnifox-core v0.3.1"))
+                            DesktopBadgePill(dtr("pnifox-core v0.4.0 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v0.4.0 • توربو ۳-مسیره"))
                             DesktopBadgePill(
                                 text = if (coreReady) dtr("Binary Ready", "هسته آماده است") else dtr("Binary Missing", "فایل هسته موجود نیست"),
                                 containerColor = if (coreReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,
@@ -165,6 +165,25 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dtr("Turbo 3-Lane (Max Speed + Clean Foreign IP)", "حالت توربو ۳-مسیره (پرسرعت‌ترین + بازگشایی سایت‌های حساس به IP)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            dtr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance via Clean Foreign IP", "سایت ایرانی مستقیم (۱ms) • یوتیوب/دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance با آی‌پی خارجی تمیز"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = app.pnifoxCoreTurboDualExit,
+                        onCheckedChange = { checked -> holder.updateApp { it.copy(pnifoxCoreTurboDualExit = checked) } },
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

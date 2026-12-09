@@ -460,8 +460,8 @@ class WindowsVpnController(
                         startFirefoxVpnCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.PNIFOX_CORE -> {
-                        activeEndpointLabel = "PNIFOX Core v0.3.1 (Auto-Pilot)"
-                        startPnifoxCore(app, internalSocksPort)
+                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.0 (Turbo 3-Lane)" else "PNIFOX Core v0.4.0 (Auto-Pilot)"
+                        startPnifoxCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
                         val cleanDnsHost = IranPresetsCatalog.extractDnsHostOrIp(dns.resolverAddress)
@@ -2045,7 +2045,7 @@ class WindowsVpnController(
         return awaitSocksReady("FirefoxVPN", proc, socksPort, timeoutMs = 15_000L)
     }
 
-    private suspend fun startPnifoxCore(app: AppSettings, socksPort: Int): ConnectionError? {
+    private suspend fun startPnifoxCore(app: AppSettings, aether: AetherSettings, socksPort: Int): ConnectionError? {
         val bin = coreLocator.binaryFile("pnifox-core.exe")
         if (!bin.exists()) {
             return ConnectionError.MissingBinary(
@@ -2054,14 +2054,83 @@ class WindowsVpnController(
                 buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
             )
         }
-        val cmd = listOf(
-            bin.absolutePath,
-            "--mode", "proxy",
-            "--bind", "127.0.0.1:$socksPort",
-            "--autopilot=${app.pnifoxCoreAutoPilot}",
-            "--tls-record-split=${app.pnifoxCoreTlsRecordSplit}",
-            "--prewarm-ttl", app.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString(),
-        )
+
+        val fastLanePort = 10825
+        val cleanLanePort = 10826
+        var fastUpstreamArg = ""
+        var cleanUpstreamArg = ""
+
+        val aetherBin = coreLocator.binaryFile("aether.exe")
+        if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) {
+            // Lane 1: Fast WARP MASQUE H2 (full line speed, connects in ~2-4s)
+            logs.append("PNIFOX-FastLane", LogLevel.INFO, "Starting Turbo Fast Lane (WARP MASQUE H2) on 127.0.0.1:$fastLanePort")
+            val fastErr = startAether(
+                app = app.copy(
+                    allowLan = false,
+                    activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+                    exitNode = ExitNode.DEFAULT,
+                ),
+                aether = aether.copy(
+                    protocol = AetherProtocol.MASQUE,
+                    masqueTransport = MasqueTransport.HTTP2,
+                    psiphonEnabled = false,
+                    torEnabled = false,
+                ),
+                coreSocksPort = fastLanePort,
+                onStage = { _, _ -> },
+                onDiscovered = { _, _ -> },
+                onLastLine = {},
+            )
+            if (fastErr == null && coreProcess != null) {
+                secondaryProcess = coreProcess
+                coreProcess = null
+                fastUpstreamArg = "127.0.0.1:$fastLanePort"
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Turbo Fast Lane ready on $fastUpstreamArg")
+            } else {
+                logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
+            }
+
+            // Lane 2: Clean Foreign-IP Anti-Sanction Exit (WARP->Psiphon) warming up asynchronously in dedicated folder
+            val cleanDir = File(store.dataDir, "pnifox-clean-lane").apply { mkdirs() }
+            val cleanCmd = buildList {
+                add(aetherBin.absolutePath)
+                add("-b"); add("127.0.0.1:$cleanLanePort")
+                add("--masque")
+                add("--masque-h2")
+                add("--psiphon")
+                if (aether.psiphonExitCountry.isNotBlank() && !aether.psiphonExitCountry.equals("AUTO", ignoreCase = true)) {
+                    add("--country"); add(aether.psiphonExitCountry.uppercase())
+                }
+            }
+            val cleanProc = runCatching {
+                ProcessBuilder(cleanCmd)
+                    .directory(cleanDir)
+                    .redirectErrorStream(true)
+                    .start()
+            }.getOrNull()
+            if (cleanProc != null) {
+                extraDnsttProcesses.add(cleanProc)
+                pumpProcessOutput("PNIFOX-CleanExit", cleanProc) {}
+                cleanUpstreamArg = "127.0.0.1:$cleanLanePort"
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+            }
+        }
+
+        val cmd = buildList {
+            add(bin.absolutePath)
+            add("--mode"); add("proxy")
+            add("--bind"); add("127.0.0.1:$socksPort")
+            add("--autopilot=${app.pnifoxCoreAutoPilot}")
+            add("--tls-record-split=${app.pnifoxCoreTlsRecordSplit}")
+            add("--bypass-iran=${app.bypassIranEnabled}")
+            add("--prewarm-ttl"); add(app.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
+            if (fastUpstreamArg.isNotBlank()) {
+                add("--upstream-socks"); add(fastUpstreamArg)
+            }
+            if (cleanUpstreamArg.isNotBlank()) {
+                add("--clean-exit-socks"); add(cleanUpstreamArg)
+            }
+        }
         logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${cmd.joinToString(" ")}")
         val proc = ProcessBuilder(cmd)
             .directory(store.dataDir)

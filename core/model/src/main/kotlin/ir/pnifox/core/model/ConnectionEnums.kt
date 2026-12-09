@@ -48,7 +48,7 @@ enum class CoreEngine(val displayEn: String, val displayFa: String, val binaryNa
     DNSTT("DNSTT Tunnel", "تونل DNSTT", "libdnstt.so"),
     MHR("MasterHttpRelay", "هسته MHR", "libmhrv_rs.so"),
     FIREFOX_VPN("Firefox VPN (Mozilla)", "فایرفاکس VPN (موزیلا)", "libfirefoxvpn.so"),
-    PNIFOX_CORE("PNIFOX Core v0.3.1", "هسته اختصاصی PNIFOX", "libpnifoxcore.so"),
+    PNIFOX_CORE("PNIFOX Core v0.4.0", "هسته اختصاصی PNIFOX", "libpnifoxcore.so"),
     LOCAL_DESYNC("Local DPI Desync", "ضدDPI محلی (بدون سرور)", null),
     SERVERLESS("Serverless Fragment", "بدون سرور", null),
 }

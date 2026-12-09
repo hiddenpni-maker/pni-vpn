@@ -371,6 +371,7 @@ class PniVpnService : VpnService() {
                 )
                 ActiveSectionEngine.PNIFOX_CORE -> processManager.startPnifoxCoreDaemon(
                     appSettings = appSettings,
+                    aetherSettings = effectiveAether,
                     localSocksPort = aetherSettings.localSocksPort,
                     onStageUpdate = onStageUpdate,
                 )
@@ -504,7 +505,7 @@ class PniVpnService : VpnService() {
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                 ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
-                ActiveSectionEngine.PNIFOX_CORE -> "PNIFOX Core v0.3.1 (Auto-Pilot)"
+                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.0 (Turbo 3-Lane)" else "PNIFOX Core v0.4.0 (Auto-Pilot)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn

@@ -1581,6 +1581,7 @@ class NativeProcessManager @Inject constructor(
 
     suspend fun startPnifoxCoreDaemon(
         appSettings: AppSettings = AppSettings(),
+        aetherSettings: AetherSettings = AetherSettings(),
         localSocksPort: Int = 10820,
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
@@ -1593,18 +1594,142 @@ class NativeProcessManager @Inject constructor(
                 buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
             )
         }
+
+        val fastLanePort = 10825
+        val cleanLanePort = 10826
+        var fastUpstreamArg = ""
+        var cleanUpstreamArg = ""
+
+        val aetherExe = File(nativeDir, "libaether.so")
+        if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) {
+            val ldPaths = listOfNotNull(nativeDir, System.getenv("LD_LIBRARY_PATH")?.takeIf { it.isNotBlank() }).joinToString(":")
+
+            // Lane 1 (Max-Speed): Pure WARP MASQUE H2 in dedicated workDir -> connects in ~2-4s
+            val fastDir = File(context.filesDir, "pnifox-fast-lane").apply { mkdirs() }
+            onStageUpdate(
+                "Starting Turbo Fast Lane (WARP MASQUE H2)...",
+                "در حال راه‌اندازی مسیر توربو پرسرعت (WARP MASQUE H2)...",
+            )
+            val fastApp = appSettings.copy(
+                allowLan = false,
+                activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+                exitNode = ExitNode.DEFAULT,
+            )
+            val fastAether = aetherSettings.copy(
+                localSocksPort = fastLanePort,
+                protocol = AetherProtocol.MASQUE,
+                masqueTransport = MasqueTransport.HTTP2,
+                psiphonEnabled = false,
+                torEnabled = false,
+            )
+            val fastArgs = argBuilder.buildRunArgs(
+                appSettings = fastApp,
+                aether = fastAether,
+                nativeDir = nativeDir,
+                workDir = fastDir,
+                psiphonServersDatPath = null,
+                routesFile = null,
+                forceFreshScan = false,
+            )
+            val fastProc = runCatching {
+                ProcessBuilder(listOf(aetherExe.absolutePath) + fastArgs)
+                    .directory(fastDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
+                    .start()
+            }.getOrNull()
+
+            if (fastProc != null) {
+                secondaryProcess = fastProc
+                secondaryOutputPumpJob = pumpProcessOutput("PNIFOX-FastLane", fastProc, AtomicReference(""))
+                val deadline = System.currentTimeMillis() + 18_000L
+                var fastReady = false
+                while (System.currentTimeMillis() < deadline && isProcessAlive(fastProc)) {
+                    val ok = runCatching {
+                        Socket().use { s ->
+                            s.connect(InetSocketAddress("127.0.0.1", fastLanePort), 300)
+                            s.soTimeout = 500
+                            s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                            s.getOutputStream().flush()
+                            s.getInputStream().read() == 0x05 && s.getInputStream().read() == 0x00
+                        }
+                    }.getOrDefault(false)
+                    if (ok) {
+                        fastReady = true
+                        break
+                    }
+                    delay(250L)
+                }
+                if (fastReady) {
+                    fastUpstreamArg = "127.0.0.1:$fastLanePort"
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Turbo Fast Lane ready on $fastUpstreamArg")
+                } else {
+                    logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
+                    terminateProcessGracefully(fastProc)
+                    secondaryProcess = null
+                }
+            }
+
+            // Lane 2 (Clean Foreign-IP Anti-Sanction Exit): WARP->Psiphon warmed up in background (0ms connect delay!)
+            val cleanDir = File(context.filesDir, "pnifox-clean-lane").apply { mkdirs() }
+            val serversDat = ensurePsiphonServersAsset()
+            val cleanApp = appSettings.copy(
+                allowLan = false,
+                activePreset = OneTapPreset.WARP_TO_PSIPHON,
+                exitNode = ExitNode.PSIPHON,
+            )
+            val cleanAether = aetherSettings.copy(
+                localSocksPort = cleanLanePort,
+                innerAetherBindPort = 10827,
+                protocol = AetherProtocol.MASQUE,
+                masqueTransport = MasqueTransport.HTTP2,
+                psiphonEnabled = true,
+                psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
+                torEnabled = false,
+            )
+            val cleanArgs = argBuilder.buildRunArgs(
+                appSettings = cleanApp,
+                aether = cleanAether,
+                nativeDir = nativeDir,
+                workDir = cleanDir,
+                psiphonServersDatPath = serversDat,
+                routesFile = null,
+                forceFreshScan = false,
+            )
+            val cleanProc = runCatching {
+                ProcessBuilder(listOf(aetherExe.absolutePath) + cleanArgs)
+                    .directory(cleanDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
+                    .start()
+            }.getOrNull()
+            if (cleanProc != null) {
+                extraDnsttProcesses.add(cleanProc)
+                pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference(""))
+                cleanUpstreamArg = "127.0.0.1:$cleanLanePort"
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+            }
+        }
+
         onStageUpdate(
-            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot DPI fingerprint..." else "Starting PNIFOX Core v0.3.1...",
-            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای تست هوشمند DPI (Auto-Pilot)..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core...",
+            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.0...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.0...",
         )
-        val cmd = listOf(
-            bin.absolutePath,
-            "--mode", "proxy",
-            "--bind", "127.0.0.1:$localSocksPort",
-            "--autopilot=${appSettings.pnifoxCoreAutoPilot}",
-            "--tls-record-split=${appSettings.pnifoxCoreTlsRecordSplit}",
-            "--prewarm-ttl", appSettings.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString(),
-        )
+        val cmd = buildList {
+            add(bin.absolutePath)
+            add("--mode"); add("proxy")
+            add("--bind"); add("127.0.0.1:$localSocksPort")
+            add("--autopilot=${appSettings.pnifoxCoreAutoPilot}")
+            add("--tls-record-split=${appSettings.pnifoxCoreTlsRecordSplit}")
+            add("--bypass-iran=${appSettings.bypassIranEnabled}")
+            add("--prewarm-ttl"); add(appSettings.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
+            if (fastUpstreamArg.isNotBlank()) {
+                add("--upstream-socks"); add(fastUpstreamArg)
+            }
+            if (cleanUpstreamArg.isNotBlank()) {
+                add("--clean-exit-socks"); add(cleanUpstreamArg)
+            }
+        }
         launchAndAwaitCoreReady(
             tag = "PNIFOX-Core",
             command = cmd,
@@ -1793,6 +1918,7 @@ class NativeProcessManager @Inject constructor(
         killOrphanedProcesses(
             "libaether.so",
             "libfirefoxvpn.so",
+            "libpnifoxcore.so",
             "libpsiphon.so",
             "libdnstt.so",
             "libpnisingbox.so",

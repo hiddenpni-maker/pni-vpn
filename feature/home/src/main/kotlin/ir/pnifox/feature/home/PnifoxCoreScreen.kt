@@ -270,8 +270,8 @@ fun PnifoxCoreRoute(
                                 )
                                 Text(
                                     text = tr(
-                                        "v0.3.1 • Auto-Pilot DPI + Multi-Record TLS Split + Pre-Freeze Pool",
-                                        "نسخه ۰.۳.۱ • Auto-Pilot ضد-DPI + شکست رکورد TLS + استخر ضد‌فریز",
+                                        "v0.4.0 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
+                                        "نسخه ۰.۴.۰ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -346,7 +346,7 @@ fun PnifoxCoreRoute(
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    modeLabel = "pnifox-core v0.3.1",
+                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.4.0 Turbo" else "pnifox-core v0.4.0",
                     isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
@@ -423,6 +423,25 @@ fun PnifoxCoreRoute(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tr("Turbo 3-Lane (Max Speed + Clean IP)", "حالت توربو ۳-مسیره (پرسرعت + بازگشایی سایت‌های تحریمی)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                tr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam via Clean Foreign IP", "سایت ایرانی مستقیم (۱ms) • یوتیوب و دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam با آی‌پی خارجی تمیز"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.appSettings.pnifoxCoreTurboDualExit,
+                            onCheckedChange = { checked -> viewModel.updateApp { it.copy(pnifoxCoreTurboDualExit = checked) } },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

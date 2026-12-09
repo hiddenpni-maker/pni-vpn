@@ -108,6 +108,39 @@ class NativeProcessManager @Inject constructor(
         )
     }
 
+    fun resetAetherIdentities(): Int {
+        val dir = aetherWorkDir
+        val targets = listOf(
+            "aether-masque.toml",
+            "aether-wg.toml",
+            "aether.toml",
+            "aether-masque-gool.toml",
+            "aether-gool.toml",
+        )
+        var removed = 0
+        targets.forEach { name ->
+            val f = File(dir, name)
+            if (f.exists() && runCatching { f.delete() }.getOrDefault(false)) {
+                removed++
+            }
+        }
+        logs.append("AETHER", LogLevel.INFO, "Reset $removed WARP/MASQUE identity file(s); fresh key will be registered on next connect.")
+        return removed
+    }
+
+    private fun isIdentityRejectionLine(line: String): Boolean {
+        val l = line.lowercase()
+        return l.contains("connect-ip status: 400") ||
+            l.contains("connect-ip status 400") ||
+            l.contains("connect-ip status: 401") ||
+            l.contains("connect-ip status 401") ||
+            l.contains("connect-ip status: 403") ||
+            l.contains("connect-ip status 403") ||
+            l.contains("peer closed: code=0x102") ||
+            l.contains("invalid identity") ||
+            l.contains("failed to parse masque")
+    }
+
     fun ensurePsiphonServersAsset(): String? = runCatching {
         val target = File(aetherWorkDir, "psiphon_servers.dat")
         if (!target.exists() || target.length() < 1024L) {
@@ -430,6 +463,7 @@ class NativeProcessManager @Inject constructor(
         val usingCachedAttempt = !forceFreshScan && hasCachedIp
         val timeoutMs = when {
             bindTimeoutOverrideMs != null -> bindTimeoutOverrideMs
+            usingCachedAttempt && (usePsiphon || useTor) -> 45_000L // Give chained Psiphon/Tor time to finish handshake on working cached MASQUE IP
             usingCachedAttempt -> 15_000L // Fail-fast on stale cached IP instead of waiting 120s
             usePsiphon || useTor -> 120_000L
             else -> 120_000L
@@ -446,6 +480,7 @@ class NativeProcessManager @Inject constructor(
         )
 
         var lastObservedLine = ""
+        val identityRejectedRef = AtomicBoolean(false)
         val firstErr = launchAndAwaitCoreReady(
             tag = "AETHER",
             command = listOf(exe.absolutePath) + args,
@@ -454,11 +489,60 @@ class NativeProcessManager @Inject constructor(
             readyMarkers = readyMarkers,
             verifySocksReply = true,
             abortOnCachedFailure = usingCachedAttempt,
+            abortOnIdentityRejection = !effectiveAether.psiphonMode.isStandalone,
+            onIdentityRejected = { identityRejectedRef.set(true) },
             onStageUpdate = onStageUpdate,
             onEndpointDiscovered = onEndpointDiscovered,
             onExitInfoDiscovered = onExitInfoDiscovered,
             onLastLineObserved = { lastObservedLine = it },
         )
+
+        // Auto-recover from expired/rejected WARP/MASQUE identity (HTTP 400/401/403 or H3 0x102)
+        if (firstErr != null && identityRejectedRef.get() && !effectiveAether.psiphonMode.isStandalone) {
+            onStageUpdate(
+                "WARP/MASQUE key rejected — registering fresh key... 🔑",
+                "کلید WARP/MASQUE رد شد — در حال ساخت کلید تازه... 🔑",
+            )
+            logs.append(
+                "AETHER",
+                LogLevel.WARN,
+                "Detected rejected/expired WARP/MASQUE key (400/0x102); resetting identity files & retrying with fresh registration...",
+            )
+            stopAll()
+            resetAetherIdentities()
+            onCachedEndpointFailed()
+            delay(350L)
+            val freshKeyArgs = argBuilder.buildRunArgs(
+                appSettings = appSettings,
+                aether = effectiveAether,
+                nativeDir = nativeDir,
+                workDir = aetherWorkDir,
+                psiphonServersDatPath = serversDat,
+                routesFile = routesFile,
+                forceFreshScan = true,
+            )
+            val retryKeyErr = launchAndAwaitCoreReady(
+                tag = "AETHER",
+                command = listOf(exe.absolutePath) + freshKeyArgs,
+                socksPort = aether.localSocksPort,
+                timeoutMs = 120_000L,
+                readyMarkers = readyMarkers,
+                verifySocksReply = true,
+                onStageUpdate = onStageUpdate,
+                onEndpointDiscovered = onEndpointDiscovered,
+                onExitInfoDiscovered = onExitInfoDiscovered,
+                onLastLineObserved = { lastObservedLine = it },
+            )
+            return@withContext retryKeyErr?.let {
+                ConnectionErrorAdvisor.diagnose(
+                    rawError = it,
+                    lastLogLine = lastObservedLine,
+                    usePsiphon = usePsiphon,
+                    isAkamaiCdn = isAkamaiCdn,
+                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+                )
+            }
+        }
 
         // Auto-recover from Psiphon BoltDB lock / datastore timeout by clearing stale cache & retrying once
         if (firstErr is ConnectionError.ProcessExited && usePsiphon &&
@@ -1116,6 +1200,8 @@ class NativeProcessManager @Inject constructor(
         verifySocksReply: Boolean = true,
         socksReplyReadTimeoutMs: Int = 1500,
         abortOnCachedFailure: Boolean = false,
+        abortOnIdentityRejection: Boolean = false,
+        onIdentityRejected: () -> Unit = {},
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
         onEndpointDiscovered: (ip: String, port: Int) -> Unit = { _, _ -> },
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
@@ -1142,6 +1228,7 @@ class NativeProcessManager @Inject constructor(
         val lastLineRef = AtomicReference("")
         val markerSeenRef = AtomicBoolean(readyMarkers.isEmpty())
         val earlyAbortRef = AtomicBoolean(false)
+        val identityRejectHits = java.util.concurrent.atomic.AtomicInteger(0)
         val endpointRegex = Regex(
             """(?:selected (?:MASQUE gateway|WireGuard endpoint)|best (?:gateway|endpoint)|using cloudflare edge)\s+(\[?[0-9a-fA-F:.]+\]?):(\d+)""",
             RegexOption.IGNORE_CASE,
@@ -1154,6 +1241,17 @@ class NativeProcessManager @Inject constructor(
 
         outputPumpJob = pumpProcessOutput(tag, proc, lastLineRef) { line ->
             onLastLineObserved(line)
+            if (abortOnIdentityRejection && isIdentityRejectionLine(line)) {
+                val hits = identityRejectHits.incrementAndGet()
+                val hardHttpReject = line.contains("status: 400", ignoreCase = true) ||
+                    line.contains("status 400", ignoreCase = true) ||
+                    line.contains("status: 401", ignoreCase = true) ||
+                    line.contains("status: 403", ignoreCase = true)
+                if (hardHttpReject || hits >= 2) {
+                    onIdentityRejected()
+                    earlyAbortRef.set(true)
+                }
+            }
             if (abortOnCachedFailure && (
                     line.contains("tunnel startup timed out", ignoreCase = true) ||
                         line.contains("data-plane validation timed out", ignoreCase = true)

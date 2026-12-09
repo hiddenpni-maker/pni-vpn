@@ -223,6 +223,36 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun resetAetherKeys() {
+        if (aetherRuntime.value.isRegisteringKeys) return
+        viewModelScope.launch {
+            if (uiState.value.tunnelState !is TunnelState.Disconnected) {
+                vpnController.disconnect()
+            }
+            withContext(Dispatchers.IO) {
+                processManager.resetAetherIdentities()
+            }
+            val ids = processManager.inspectAetherIdentities()
+            preferencesRepo.updateAetherSettings {
+                it.copy(
+                    masqueAccountRegistered = ids.hasMasqueToml,
+                    wgAccountRegistered = ids.hasWgToml,
+                    goolAccountRegistered = ids.hasGoolToml,
+                    lastScannedEndpointIp = "",
+                )
+            }
+            val isFa = uiState.value.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN
+            aetherRuntime.value = aetherRuntime.value.copy(
+                identities = ids,
+                keyActionMessage = if (isFa) {
+                    "کلیدهای WARP / MASQUE ریست شدند — در اتصال بعدی کلید تازه ساخته می‌شود."
+                } else {
+                    "WARP / MASQUE keys reset — a fresh key will be registered on next connect."
+                },
+            )
+        }
+    }
+
     fun updateAether(transform: (AetherSettings) -> AetherSettings) {
         viewModelScope.launch {
             preferencesRepo.updateAetherSettings(transform)

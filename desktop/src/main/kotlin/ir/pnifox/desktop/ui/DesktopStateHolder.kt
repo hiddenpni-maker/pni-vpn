@@ -159,7 +159,7 @@ data class DesktopUiState(
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.6",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.7",
 )
 
 private data class RuntimeUiFlags(
@@ -802,6 +802,31 @@ class DesktopStateHolder {
         controller.clearAetherCache()
             .onSuccess { setBanner("Cleared AETHER Psiphon & Tor caches.") }
             .onFailure { setBanner("Cache cleanup error: ${it.message}") }
+    }
+
+    fun resetAetherKeys() {
+        scope.launch {
+            if (controller.tunnelState.value !is TunnelState.Disconnected) {
+                controller.disconnect()
+            }
+            controller.resetAetherIdentities()
+                .onSuccess {
+                    store.updateAetherSettings {
+                        it.copy(
+                            masqueAccountRegistered = false,
+                            wgAccountRegistered = false,
+                            goolAccountRegistered = false,
+                            lastScannedEndpointIp = "",
+                        )
+                    }
+                    val isFa = store.stateFlow.value.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN
+                    setBanner(
+                        if (isFa) "کلیدهای WARP / MASQUE ریست شدند — در اتصال بعدی کلید تازه ساخته می‌شود."
+                        else "WARP / MASQUE keys reset — a fresh key will be registered on next connect.",
+                    )
+                }
+                .onFailure { setBanner("Key reset error: ${it.message}") }
+        }
     }
 
     fun importServerConfigs(rawText: String) {

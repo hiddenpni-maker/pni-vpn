@@ -1,0 +1,132 @@
+package tunnel
+
+import (
+	"context"
+	"net"
+	"sync"
+	"time"
+)
+
+type warmEntry struct {
+	conn      net.Conn
+	createdAt time.Time
+}
+
+// PreWarmPool maintains background pre-warmed connections that rotate BEFORE
+// ISP stateful DPI hits its 12-15s TCP freeze window, giving 0ms handoff latency.
+type PreWarmPool struct {
+	dialFn func(ctx context.Context) (net.Conn, error)
+	maxTTL time.Duration
+	size   int
+
+	mu      sync.Mutex
+	entries []warmEntry
+	closed  bool
+}
+
+// NewPreWarmPool creates a proactive rotation pool with the given capacity and max age (e.g. 9s).
+func NewPreWarmPool(size int, maxTTL time.Duration, dialFn func(ctx context.Context) (net.Conn, error)) *PreWarmPool {
+	if size <= 0 {
+		size = 2
+	}
+	if maxTTL <= 0 {
+		maxTTL = 9 * time.Second
+	}
+	return &PreWarmPool{
+		dialFn: dialFn,
+		maxTTL: maxTTL,
+		size:   size,
+	}
+}
+
+// Start launches the background warmer & pre-freeze evictor until ctx is cancelled.
+func (p *PreWarmPool) Start(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(1 * time.Second)
+		defer ticker.Stop()
+		p.replenish(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				p.Close()
+				return
+			case <-ticker.C:
+				p.evictExpired()
+				p.replenish(ctx)
+			}
+		}
+	}()
+}
+
+// Acquire returns a fresh pre-warmed connection immediately if available, or dials on demand.
+func (p *PreWarmPool) Acquire(ctx context.Context) (net.Conn, bool, error) {
+	p.mu.Lock()
+	now := time.Now()
+	for len(p.entries) > 0 {
+		e := p.entries[0]
+		p.entries = p.entries[1:]
+		if now.Sub(e.createdAt) < p.maxTTL {
+			p.mu.Unlock()
+			go p.replenish(context.Background())
+			return e.conn, true, nil
+		}
+		_ = e.conn.Close()
+	}
+	p.mu.Unlock()
+
+	c, err := p.dialFn(ctx)
+	return c, false, err
+}
+
+func (p *PreWarmPool) evictExpired() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	kept := p.entries[:0]
+	for _, e := range p.entries {
+		if now.Sub(e.createdAt) < p.maxTTL {
+			kept = append(kept, e)
+		} else {
+			_ = e.conn.Close()
+		}
+	}
+	p.entries = kept
+}
+
+func (p *PreWarmPool) replenish(ctx context.Context) {
+	p.mu.Lock()
+	if p.closed || len(p.entries) >= p.size {
+		p.mu.Unlock()
+		return
+	}
+	needed := p.size - len(p.entries)
+	p.mu.Unlock()
+
+	for i := 0; i < needed; i++ {
+		dctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		c, err := p.dialFn(dctx)
+		cancel()
+		if err != nil || c == nil {
+			return
+		}
+		p.mu.Lock()
+		if p.closed || len(p.entries) >= p.size {
+			p.mu.Unlock()
+			_ = c.Close()
+			return
+		}
+		p.entries = append(p.entries, warmEntry{conn: c, createdAt: time.Now()})
+		p.mu.Unlock()
+	}
+}
+
+// Close closes all queued warm connections.
+func (p *PreWarmPool) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = true
+	for _, e := range p.entries {
+		_ = e.conn.Close()
+	}
+	p.entries = nil
+}

@@ -49,5 +49,20 @@ build_sb arm64-v8a arm64 aarch64-linux-android
 build_sb armeabi-v7a arm armv7a-linux-androideabi 7
 build_sb x86_64 amd64 x86_64-linux-android
 
+echo "[3/3] Building libpnifoxcore.so (pnifox-core proprietary Go engine)..."
+cd "$ROOT_DIR/core-go/pnifox-core"
+go test ./...
+
+build_pnifox_core() {
+  local abi="$1" goarch="$2" clang_target="$3" goarm="${4:-}"
+  mkdir -p "$JNI_OUT/$abi"
+  echo "  -> libpnifoxcore.so for $abi"
+  CGO_ENABLED=1 GOOS=android GOARCH="$goarch" GOARM="$goarm" CC="$BIN/${clang_target}24-clang$EXT"     go build -trimpath -buildvcs=false -ldflags "-s -w -buildid="     -o "$JNI_OUT/$abi/libpnifoxcore.so" ./cmd/pnifox-core
+}
+
+build_pnifox_core arm64-v8a arm64 aarch64-linux-android
+build_pnifox_core armeabi-v7a arm armv7a-linux-androideabi 7
+build_pnifox_core x86_64 amd64 x86_64-linux-android
+
 echo "Done building Go cores!"
-ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so
+ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so "$JNI_OUT"/*/libpnifoxcore.so

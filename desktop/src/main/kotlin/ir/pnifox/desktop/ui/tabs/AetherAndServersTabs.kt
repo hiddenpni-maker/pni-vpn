@@ -558,6 +558,14 @@ fun AetherDesktopTab(
                                 Spacer(Modifier.width(5.dp))
                                 Text(dtr("Clear Cache", "پاکسازی کش"), maxLines = 1)
                             }
+                            OutlinedButton(
+                                onClick = { holder.resetAetherKeys() },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(dtr("Reset WARP Key", "ریست کلید وارپ"), maxLines = 1)
+                            }
                         }
 
                         DesktopSettingDivider()

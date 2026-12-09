@@ -110,6 +110,11 @@ else
   echo "WARN: Go not installed; skipping dnstt-client and firefox-vpn-core build."
 fi
 
+if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/pnifox-core" ]; then
+  echo "[6b/7] Building pnifox-core (proprietary Go engine) for Linux amd64..."
+  (cd "$ROOT_DIR/core-go/pnifox-core" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/pnifox-core" ./cmd/pnifox-core)
+fi
+
 echo "[7/7] Copying shared geo/scanner/MHR assets..."
 APP_ASSETS="$ROOT_DIR/app/src/main/assets"
 cp -rf "$APP_ASSETS"/geo/* "$ASSETS_OUT"/ 2>/dev/null || true

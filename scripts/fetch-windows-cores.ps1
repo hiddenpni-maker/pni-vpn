@@ -142,6 +142,19 @@ $env:GOARCH = "amd64"
 & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "firefox-vpn-core.exe") ./cmd/arman-vpn-core
 Pop-Location
 
+Write-Host "Building pnifox-core.exe (pnifox-core proprietary Go engine)..."
+$pnifoxCoreDir = Join-Path $RootDir "core-go\pnifox-core"
+if (Test-Path $pnifoxCoreDir) {
+    Push-Location $pnifoxCoreDir
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    & $goBin test ./...
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "pnifox-core Go tests failed" }
+    & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "pnifox-core.exe") ./cmd/pnifox-core
+    Pop-Location
+}
+
 Write-Host "Copying shared geo, scanner, and MHR assets..."
 $AppAssets = Join-Path $RootDir "app\src\main\assets"
 Copy-Item (Join-Path $AppAssets "geo\*") $AssetsOut -Force -ErrorAction SilentlyContinue

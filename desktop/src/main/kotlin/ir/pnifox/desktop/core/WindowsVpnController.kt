@@ -665,6 +665,7 @@ class WindowsVpnController(
         onExitInfo: (String, String) -> Unit = { _, _ -> },
         forceFreshScan: Boolean = false,
         bindTimeoutOverrideMs: Long? = null,
+        allowIdentityResetRetry: Boolean = true,
     ): ConnectionError? {
         val bin = coreLocator.binaryFile("aether.exe")
         if (!bin.exists()) {
@@ -750,6 +751,8 @@ class WindowsVpnController(
         val secondaryTunnelReady = AtomicBoolean(!(usesPsiphon || usesTor))
         val detectedExitLocation = AtomicBoolean(false)
         val cachedFailedEarly = AtomicBoolean(false)
+        val identityRejectedEarly = AtomicBoolean(false)
+        val identityRejectHits = java.util.concurrent.atomic.AtomicInteger(0)
         var latestLine = ""
 
         val peerPattern = Regex("""(\d{1,3}(?:\.\d{1,3}){3}):(\d+)""")
@@ -760,6 +763,17 @@ class WindowsVpnController(
         pumpProcessOutput("AETHER", proc) { line ->
             latestLine = line
             onLastLine(line)
+            if (allowIdentityResetRetry && !psiphonStandalone && isIdentityRejectionLine(line)) {
+                val hits = identityRejectHits.incrementAndGet()
+                val hardHttpReject = line.contains("status: 400", ignoreCase = true) ||
+                    line.contains("status 400", ignoreCase = true) ||
+                    line.contains("status: 401", ignoreCase = true) ||
+                    line.contains("status: 403", ignoreCase = true)
+                if (hardHttpReject || hits >= 2) {
+                    identityRejectedEarly.set(true)
+                    cachedFailedEarly.set(true)
+                }
+            }
             if (usingCachedAttempt && (
                     line.contains("tunnel startup timed out", ignoreCase = true) ||
                         line.contains("data-plane validation timed out", ignoreCase = true)
@@ -821,7 +835,11 @@ class WindowsVpnController(
             }
         }
 
-        val bindTimeout = bindTimeoutOverrideMs ?: if (usingCachedAttempt) 15_000L else 90_000L
+        val bindTimeout = bindTimeoutOverrideMs ?: if (usingCachedAttempt) {
+            if (usesPsiphon || usesTor) 45_000L else 15_000L
+        } else {
+            90_000L
+        }
         val bindErr = awaitSocksReady("AETHER", proc, coreSocksPort, timeoutMs = bindTimeout)
         val effectiveErr: ConnectionError? = when {
             cachedFailedEarly.get() -> ConnectionError.HandshakeTimeout("Cached endpoint failed validation early. $latestLine")
@@ -852,6 +870,26 @@ class WindowsVpnController(
                 } else null
             }
             else -> null
+        }
+
+        if (effectiveErr != null && identityRejectedEarly.get() && allowIdentityResetRetry && !psiphonStandalone && !userRequestedDisconnect && currentCoroutineContext().isActive) {
+            onStage("WARP/MASQUE key rejected — registering fresh key... 🔑", "کلید WARP/MASQUE رد شد — در حال ساخت کلید تازه... 🔑")
+            logs.append("AETHER", LogLevel.WARN, "Detected rejected/expired WARP/MASQUE key (400/0x102) on desktop; resetting identity files & retrying...")
+            resetAetherIdentities()
+            store.updateAetherSettings { cur -> cur.copy(lastScannedEndpointIp = "") }
+            runCatching { proc.destroyForcibly() }
+            delay(350L)
+            return startAether(
+                app = app,
+                aether = aether,
+                coreSocksPort = coreSocksPort,
+                onStage = onStage,
+                onDiscovered = onDiscovered,
+                onLastLine = onLastLine,
+                onExitInfo = onExitInfo,
+                forceFreshScan = true,
+                allowIdentityResetRetry = false,
+            )
         }
 
         if (effectiveErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null && !userRequestedDisconnect && currentCoroutineContext().isActive) {
@@ -1450,6 +1488,36 @@ class WindowsVpnController(
         File(store.aetherDir, "psiphon-cache").deleteRecursively()
         File(store.aetherDir, "tor-cache").deleteRecursively()
         logs.append("AETHER", LogLevel.INFO, "Cleared Psiphon & Tor cache directories.")
+    }
+
+    fun resetAetherIdentities(): Result<Int> = runCatching {
+        val targets = listOf(
+            "aether-masque.toml",
+            "aether-wg.toml",
+            "aether.toml",
+            "aether-masque-gool.toml",
+            "aether-gool.toml",
+        )
+        var removed = 0
+        targets.forEach { name ->
+            val f = File(store.aetherDir, name)
+            if (f.exists() && f.delete()) removed++
+        }
+        logs.append("AETHER", LogLevel.INFO, "Reset $removed WARP/MASQUE identity file(s); fresh key will be registered on next connect.")
+        removed
+    }
+
+    private fun isIdentityRejectionLine(line: String): Boolean {
+        val l = line.lowercase()
+        return l.contains("connect-ip status: 400") ||
+            l.contains("connect-ip status 400") ||
+            l.contains("connect-ip status: 401") ||
+            l.contains("connect-ip status 401") ||
+            l.contains("connect-ip status: 403") ||
+            l.contains("connect-ip status 403") ||
+            l.contains("peer closed: code=0x102") ||
+            l.contains("invalid identity") ||
+            l.contains("failed to parse masque")
     }
 
     suspend fun installMhrCaCert(): Result<String> = withContext(Dispatchers.IO) {

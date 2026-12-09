@@ -1076,6 +1076,22 @@ fun HomeRoute(
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = viewModel::resetAetherKeys,
+                                enabled = !state.isRegisteringKeys,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    tr("Reset WARP / MASQUE Key", "ریست کلید WARP / MASQUE"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
 
                             Spacer(Modifier.height(8.dp))
                             Row(

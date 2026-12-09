@@ -719,16 +719,16 @@ object DnsE2EScanner {
         protocol: DnsScanProtocol? = null,
     ): BlackoutDiagnosisSummary {
         val inferredProto = protocol ?: when {
-            results.any { it.ip.startsWith("https://", ignoreCase = true) || it.statusNoteEn.contains("DoH", ignoreCase = true) } -> DnsScanProtocol.DOH
-            results.any { it.ip.endsWith(":853") || it.statusNoteEn.contains("DoT", ignoreCase = true) } -> DnsScanProtocol.DOT
+            results.any { it.ip.startsWith("https://", ignoreCase = true) || it.statusNoteEn.contains("DoH", ignoreCase = true) } -> DnsScanProtocol.DOH_HTTPS
+            results.any { it.ip.endsWith(":853") || it.statusNoteEn.contains("DoT", ignoreCase = true) } -> DnsScanProtocol.DOT_853
             else -> DnsScanProtocol.UDP_53
         }
         val leakOpen = results.filter { !it.isPoisoned && (it.nsLeakVerified || it.leakStatus == DnsLeakStatus.EXTERNAL_LEAK_OPEN && it.isReachable) }
         val domesticOrGaming = results.filter { it.isReachable && !it.isPoisoned }
         val poisonedCount = results.count { it.isPoisoned }
 
-        if (inferredProto == DnsScanProtocol.DOH || inferredProto == DnsScanProtocol.DOT) {
-            val protoLabel = if (inferredProto == DnsScanProtocol.DOH) "DoH (HTTPS/443)" else "DoT (TLS/853)"
+        if (inferredProto == DnsScanProtocol.DOH_HTTPS || inferredProto == DnsScanProtocol.DOT_853) {
+            val protoLabel = if (inferredProto == DnsScanProtocol.DOH_HTTPS) "DoH (HTTPS/443)" else "DoT (TLS/853)"
             val cleanEnc = domesticOrGaming.firstOrNull()
             return if (cleanEnc != null) {
                 BlackoutDiagnosisSummary(
@@ -744,12 +744,12 @@ object DnsE2EScanner {
                     level = BlackoutDiagnosisLevel.BLOCKED_NEED_RELAY,
                     titleEn = "All Tested $protoLabel Resolvers Blocked/Unreachable",
                     titleFa = "مسیر $protoLabel بسته است — هیچ رزولوری پاسخ نداد",
-                    detailEn = if (inferredProto == DnsScanProtocol.DOT) {
+                    detailEn = if (inferredProto == DnsScanProtocol.DOT_853) {
                         "Port 853 (DoT) is blocked or dropped on this network. Switch to DoH (HTTPS/443) or UDP Port 53 scan."
                     } else {
                         "Direct DoH endpoints did not respond. Try UDP Port 53 scan, MHR, or Unblock (MASQUE / Firefox VPN)."
                     },
-                    detailFa = if (inferredProto == DnsScanProtocol.DOT) {
+                    detailFa = if (inferredProto == DnsScanProtocol.DOT_853) {
                         "پورت ۸۵۳ (DoT) روی این شبکه بسته است. از «DoH (HTTPS)» یا «اسکن UDP پورت ۵۳» استفاده کنید."
                     } else {
                         "هیچ سرور DoH مستقیمی پاسخ نداد. «اسکن UDP پورت ۵۳»، «MHR» یا تب «رفع فیلتر» را امتحان کنید."

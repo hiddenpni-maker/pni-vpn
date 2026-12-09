@@ -33,7 +33,7 @@ object ConfigBuilders {
         if (profile.rawUri.trimStart().startsWith("{")) return null
         if (profile.address.isBlank()) return "Server address is empty"
         if (profile.port !in 1..65535) return "Invalid server port (${profile.port})"
-        if (profile.security.equals("reality", ignoreCase = true)) {
+        if (profile.protocol != ProxyProtocol.WIREGUARD && (profile.realityPublicKey.isNotBlank() || profile.realityShortId.isNotBlank())) {
             val pbk = profile.realityPublicKey.trim()
             if (pbk.isNotBlank()) {
                 val decoded = decodeBase64PureKotlin(pbk)
@@ -50,7 +50,7 @@ object ConfigBuilders {
             }
         }
         if (profile.protocol == ProxyProtocol.WIREGUARD) {
-            val priv = profile.wgPrivateKey.trim()
+            val priv = profile.secret.trim()
             if (priv.isNotBlank()) {
                 val decoded = decodeBase64PureKotlin(priv)
                     ?: return "WireGuard private key is not valid Base64"
@@ -58,7 +58,7 @@ object ConfigBuilders {
                     return "WireGuard private key must decode to 32 bytes (got ${decoded.size})"
                 }
             }
-            val pub = profile.wgPublicKey.trim()
+            val pub = profile.realityPublicKey.trim()
             if (pub.isNotBlank()) {
                 val decoded = decodeBase64PureKotlin(pub)
                     ?: return "WireGuard public key is not valid Base64"

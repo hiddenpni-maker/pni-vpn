@@ -218,7 +218,7 @@ fun ScannerRoute(
                     if (topHealthy.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (state.provider.equals("akamai", ignoreCase = true)) {
+                            if (state.provider == ScanProvider.AKAMAI) {
                                 OutlinedButton(onClick = { viewModel.applyIpsToPsiphonCdn(topHealthy, state.provider) }) {
                                     Text(tr("Apply Top ${topHealthy.size} to Akamai", "اعمال ${topHealthy.size} IP به اکامای"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -355,7 +355,7 @@ fun ScannerRoute(
                             OutlinedButton(onClick = { viewModel.applyToAether(row) }) {
                                 Text(tr("Use in Unblock", "اعمال به رفع فیلتر"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
-                            if (row.provider.equals("akamai", ignoreCase = true)) {
+                            if (row.provider == ScanProvider.AKAMAI) {
                                 OutlinedButton(onClick = { viewModel.applyIpsToPsiphonCdn(listOf(row.ip), row.provider) }) {
                                     Text(tr("Akamai CDN", "اکامای CDN"), style = MaterialTheme.typography.labelSmall)
                                 }

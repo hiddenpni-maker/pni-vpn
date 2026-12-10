@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,16 @@ type EndpointPool struct {
 	networkKey   string
 	cooldownDur  time.Duration
 	staggerDelay time.Duration
+
+	// Strict-priority resilience state (for Clean Exit: Opera primary, Psiphon backup).
+	hostFallbacks      map[string]time.Time
+	hostFallbackTTL    time.Duration
+	primaryFailHosts   map[string]time.Time
+	primaryFailWindow  time.Duration
+	primaryFailThresh  int
+	primaryStalled     bool
+	primaryBackoffStep int
+	probeRunning       bool
 }
 
 // NewEndpointPool initializes a failover pool from ranked host:port endpoints.
@@ -37,8 +48,13 @@ func NewEndpointPool(endpoints []string, cooldown time.Duration) *EndpointPool {
 		cooldowns:    make(map[string]time.Time),
 		winners:      make(map[string]string),
 		networkKey:   "default",
-		cooldownDur:  cooldown,
-		staggerDelay: 250 * time.Millisecond,
+		cooldownDur:       cooldown,
+		staggerDelay:      250 * time.Millisecond,
+		hostFallbacks:     make(map[string]time.Time),
+		hostFallbackTTL:   10 * time.Minute,
+		primaryFailHosts:  make(map[string]time.Time),
+		primaryFailWindow: 15 * time.Second,
+		primaryFailThresh: 3,
 	}
 }
 
@@ -185,6 +201,206 @@ func (p *EndpointPool) RaceDial(
 	}
 	if lastErr == nil {
 		lastErr = errors.New("all raced endpoints failed")
+	}
+	return nil, "", lastErr
+}
+
+func normalizeTargetHost(targetAddr string) string {
+	host := strings.TrimSpace(targetAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSpace(host))
+}
+
+var primaryBackoffSchedule = []time.Duration{
+	30 * time.Second,
+	60 * time.Second,
+	120 * time.Second,
+	300 * time.Second,
+}
+
+func (p *EndpointPool) scheduleBackgroundProbeLocked(
+	bgCtx context.Context,
+	primary string,
+	initialDelay time.Duration,
+	bgProbe func(ctx context.Context, primaryAddr string) error,
+	onRecover func(primaryAddr string),
+) {
+	if bgProbe == nil || p.probeRunning {
+		return
+	}
+	p.probeRunning = true
+	go func(wait time.Duration) {
+		for {
+			if wait > 0 {
+				t := time.NewTimer(wait)
+				select {
+				case <-bgCtx.Done():
+					t.Stop()
+					p.mu.Lock()
+					p.probeRunning = false
+					p.mu.Unlock()
+					return
+				case <-t.C:
+				}
+			}
+			probeCtx, cancel := context.WithTimeout(bgCtx, 3500*time.Millisecond)
+			err := bgProbe(probeCtx, primary)
+			cancel()
+			if err == nil {
+				p.mu.Lock()
+				p.primaryStalled = false
+				p.primaryBackoffStep = 0
+				p.primaryFailHosts = make(map[string]time.Time)
+				delete(p.cooldowns, primary)
+				p.probeRunning = false
+				p.mu.Unlock()
+				if onRecover != nil {
+					onRecover(primary)
+				}
+				return
+			}
+			if bgCtx.Err() != nil {
+				p.mu.Lock()
+				p.probeRunning = false
+				p.mu.Unlock()
+				return
+			}
+			p.mu.Lock()
+			idx := p.primaryBackoffStep
+			if idx >= len(primaryBackoffSchedule) {
+				idx = len(primaryBackoffSchedule) - 1
+			}
+			wait = primaryBackoffSchedule[idx]
+			if p.primaryBackoffStep < len(primaryBackoffSchedule)-1 {
+				p.primaryBackoffStep++
+			}
+			p.mu.Unlock()
+		}
+	}(initialDelay)
+}
+
+// PriorityDialForHost dials endpoints strictly in priority order (ep[0] primary, ep[1..] backups)
+// with per-host sticky fallback (10m) so one blocked/slow site never disables primary for all sites,
+// a multi-host circuit breaker (3 distinct failing hosts within 15s) to isolate true primary outages,
+// and an out-of-band background probe with exponential backoff (30s->60s->120s->300s) so recovery
+// never stalls live user traffic.
+func (p *EndpointPool) PriorityDialForHost(
+	ctx context.Context,
+	bgCtx context.Context,
+	targetAddr string,
+	perAttemptTimeout time.Duration,
+	warmupRetryDelay time.Duration,
+	isFastFail func(error) bool,
+	dialOne func(ctx context.Context, addr string) (net.Conn, error),
+	bgProbe func(ctx context.Context, primaryAddr string) error,
+	onRecover func(primaryAddr string),
+) (net.Conn, string, error) {
+	p.mu.Lock()
+	if len(p.endpoints) == 0 {
+		p.mu.Unlock()
+		return nil, "", errors.New("endpoint pool is empty")
+	}
+	endpoints := make([]string, len(p.endpoints))
+	copy(endpoints, p.endpoints)
+	primary := endpoints[0]
+	hostKey := normalizeTargetHost(targetAddr)
+	now := time.Now()
+
+	skipPrimary := p.primaryStalled
+	if !skipPrimary && hostKey != "" {
+		if until, ok := p.hostFallbacks[hostKey]; ok {
+			if now.Before(until) {
+				skipPrimary = true
+			} else {
+				delete(p.hostFallbacks, hostKey)
+			}
+		}
+	}
+	p.mu.Unlock()
+
+	tryList := endpoints
+	if skipPrimary && len(endpoints) > 1 {
+		tryList = endpoints[1:]
+	}
+
+	var lastErr error
+	for _, ep := range tryList {
+		attemptCtx := ctx
+		var cancel context.CancelFunc
+		if perAttemptTimeout > 0 {
+			attemptCtx, cancel = context.WithTimeout(ctx, perAttemptTimeout)
+		}
+		conn, err := dialOne(attemptCtx, ep)
+		if cancel != nil {
+			cancel()
+		}
+		if err == nil && conn != nil {
+			if ep == primary {
+				p.mu.Lock()
+				if hostKey != "" {
+					delete(p.primaryFailHosts, hostKey)
+					delete(p.hostFallbacks, hostKey)
+				}
+				p.primaryBackoffStep = 0
+				p.mu.Unlock()
+			}
+			return conn, ep, nil
+		}
+		if err == nil {
+			err = errors.New("nil connection returned")
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+
+		if ep == primary && len(endpoints) > 1 {
+			p.mu.Lock()
+			if isFastFail != nil && isFastFail(err) {
+				// Startup warmup (connection refused): pause primary briefly and let background probe re-enable it.
+				p.primaryStalled = true
+				delay := warmupRetryDelay
+				if delay <= 0 {
+					delay = 3 * time.Second
+				}
+				p.scheduleBackgroundProbeLocked(bgCtx, primary, delay, bgProbe, onRecover)
+			} else {
+				// Isolate failing host to backup (sticky IP for this site for hostFallbackTTL).
+				nowFail := time.Now()
+				if hostKey != "" {
+					p.hostFallbacks[hostKey] = nowFail.Add(p.hostFallbackTTL)
+					p.primaryFailHosts[hostKey] = nowFail
+				}
+				// Prune expired entries outside the circuit-breaker window.
+				cutoff := nowFail.Add(-p.primaryFailWindow)
+				for h, ts := range p.primaryFailHosts {
+					if ts.Before(cutoff) {
+						delete(p.primaryFailHosts, h)
+					}
+				}
+				// Trip global primary stall only when multiple distinct hosts fail within the window.
+				if len(p.primaryFailHosts) >= p.primaryFailThresh {
+					p.primaryStalled = true
+					p.primaryFailHosts = make(map[string]time.Time)
+					idx := p.primaryBackoffStep
+					if idx >= len(primaryBackoffSchedule) {
+						idx = len(primaryBackoffSchedule) - 1
+					}
+					delay := primaryBackoffSchedule[idx]
+					if p.primaryBackoffStep < len(primaryBackoffSchedule)-1 {
+						p.primaryBackoffStep++
+					}
+					p.scheduleBackgroundProbeLocked(bgCtx, primary, delay, bgProbe, onRecover)
+				}
+			}
+			p.mu.Unlock()
+		}
+	}
+
+	if lastErr == nil {
+		lastErr = errors.New("all priority endpoints failed")
 	}
 	return nil, "", lastErr
 }

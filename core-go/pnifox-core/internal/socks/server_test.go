@@ -64,3 +64,47 @@ func TestSocks5ServerAndClientEcho(t *testing.T) {
 		t.Fatalf("expected %q, got %q", msg, string(buf))
 	}
 }
+
+func TestDialViaHTTPConnectHonorsContextTimeout(t *testing.T) {
+	// Upstream accepts TCP immediately but never sends HTTP/1.1 200.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	accepted := make(chan net.Conn, 4)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	defer func() {
+		for {
+			select {
+			case c := <-accepted:
+				_ = c.Close()
+			default:
+				return
+			}
+		}
+	}()
+
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	conn, err := DialViaHTTPConnect(ctx, ln.Addr().String(), "example.com:443")
+	elapsed := time.Since(start)
+	if err == nil {
+		_ = conn.Close()
+		t.Fatalf("expected timeout error from hung HTTP CONNECT upstream, got nil")
+	}
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("DialViaHTTPConnect ignored ctx timeout: took %v (expected ~300ms)", elapsed)
+	}
+}

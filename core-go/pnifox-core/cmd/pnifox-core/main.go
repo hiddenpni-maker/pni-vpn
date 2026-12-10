@@ -144,8 +144,8 @@ func main() {
 		}
 		var cleanPool *tunnel.EndpointPool
 		if len(cleanList) > 0 {
-			cleanPool = tunnel.NewEndpointPool(cleanList, 45*time.Second)
-			log.Printf("[+] Clean Foreign-IP Anti-Sanction upstreams: %v", cleanList)
+			cleanPool = tunnel.NewEndpointPool(cleanList, 30*time.Second)
+			log.Printf("[+] Clean Foreign-IP Anti-Sanction upstreams (strict priority): %v", cleanList)
 		}
 
 		smartRouter := &router.SmartRouter{
@@ -155,6 +155,14 @@ func main() {
 		}
 
 		var directCount, fastCount, cleanCount atomic.Int64
+		var lastCleanWinner atomic.Value
+		isConnRefused := func(err error) bool {
+			if err == nil {
+				return false
+			}
+			msg := strings.ToLower(err.Error())
+			return strings.Contains(msg, "connection refused") || strings.Contains(msg, "actively refused")
+		}
 		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 
 		dialDirectAntiDPI := func(dctx context.Context, addr string) (net.Conn, error) {
@@ -186,13 +194,35 @@ func main() {
 
 			case router.LaneCleanExit:
 				if cleanPool != nil {
-					// Dial Clean Foreign-IP Exit (Opera VPN HTTP CONNECT / Psiphon SOCKS5); falls back to Fast Lane only while warming up.
-					cleanCtx, cancel := context.WithTimeout(dctx, 4*time.Second)
-					conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
-						return socks.DialViaUpstream(rctx, proxyAddr, addr)
-					})
+					// Strict priority with per-host 10m sticky fallback, 3-host circuit breaker,
+					// and out-of-band background CONNECT recovery probe (30s->60s->120s->300s backoff).
+					cleanCtx, cancel := context.WithTimeout(dctx, 7*time.Second)
+					conn, winner, err := cleanPool.PriorityDialForHost(
+						cleanCtx,
+						ctx,
+						addr,
+						3500*time.Millisecond,
+						3*time.Second,
+						isConnRefused,
+						func(rctx context.Context, proxyAddr string) (net.Conn, error) {
+							return socks.DialViaUpstream(rctx, proxyAddr, addr)
+						},
+						func(pctx context.Context, primaryAddr string) error {
+							pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "1.1.1.1:443")
+							if perr == nil && pc != nil {
+								_ = pc.Close()
+							}
+							return perr
+						},
+						func(primaryAddr string) {
+							log.Printf("[+] clean-exit primary recovered (background probe): %s", primaryAddr)
+						},
+					)
 					cancel()
 					if err == nil {
+						if prev, _ := lastCleanWinner.Swap(winner).(string); prev != winner {
+							log.Printf("[+] clean-exit active: %s", winner)
+						}
 						cleanCount.Add(1)
 						return conn, nil
 					}

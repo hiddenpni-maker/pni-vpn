@@ -234,6 +234,32 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 	wg.Wait()
 }
 
+// applyHandshakeDeadline enforces the tighter of ctx.Deadline() and maxWait on conn,
+// and immediately interrupts blocked reads/writes if ctx is cancelled.
+func applyHandshakeDeadline(ctx context.Context, conn net.Conn, maxWait time.Duration) func() {
+	deadline := time.Now().Add(maxWait)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = conn.SetDeadline(deadline)
+	var mu sync.Mutex
+	finished := false
+	stop := context.AfterFunc(ctx, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !finished {
+			_ = conn.SetDeadline(time.Now())
+		}
+	})
+	return func() {
+		stop()
+		mu.Lock()
+		finished = true
+		_ = conn.SetDeadline(time.Time{})
+		mu.Unlock()
+	}
+}
+
 // DialViaSocks5 establishes a TCP connection to target through an upstream SOCKS5 proxy.
 func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 10 * time.Second}
@@ -241,7 +267,14 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 	if err != nil {
 		return nil, err
 	}
-	_ = conn.SetDeadline(time.Now().Add(12 * time.Second))
+	clearDeadline := applyHandshakeDeadline(ctx, conn, 12*time.Second)
+	ok := false
+	defer func() {
+		clearDeadline()
+		if !ok {
+			_ = conn.Close()
+		}
+	}()
 
 	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
 		_ = conn.Close()
@@ -303,7 +336,7 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 		}
 	}
 
-	_ = conn.SetDeadline(time.Time{})
+	ok = true
 	return conn, nil
 }
 
@@ -314,7 +347,14 @@ func DialViaHTTPConnect(ctx context.Context, proxyAddr, targetAddr string) (net.
 	if err != nil {
 		return nil, err
 	}
-	_ = conn.SetDeadline(time.Now().Add(12 * time.Second))
+	clearDeadline := applyHandshakeDeadline(ctx, conn, 12*time.Second)
+	ok := false
+	defer func() {
+		clearDeadline()
+		if !ok {
+			_ = conn.Close()
+		}
+	}()
 
 	req := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Connection: Keep-Alive\r\n\r\n", targetAddr, targetAddr)
 	if _, err := conn.Write([]byte(req)); err != nil {
@@ -342,7 +382,7 @@ func DialViaHTTPConnect(ctx context.Context, proxyAddr, targetAddr string) (net.
 			break
 		}
 	}
-	_ = conn.SetDeadline(time.Time{})
+	ok = true
 	if br.Buffered() > 0 {
 		return &bufferedConn{Conn: conn, br: br}, nil
 	}

@@ -127,4 +127,17 @@ git clone --depth=1 https://github.com/armanlife/arman-vpn-client.git "$TMP/fire
     go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/x86_64/libfirefoxvpn.so" ./cmd/arman-vpn-core
 )
 
+echo "[8/8] Building liboperaproxy.so (Opera VPN clean-exit Go client)..."
+git clone --depth=1 https://github.com/snawoot-proxies-forks/opera-proxy.git "$TMP/opera-proxy"
+(
+  cd "$TMP/opera-proxy"
+  export GOTOOLCHAIN=auto
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/arm64-v8a/liboperaproxy.so" .
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/armeabi-v7a/liboperaproxy.so" .
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/x86_64/liboperaproxy.so" .
+)
+
 ls -lh "$JNI_OUT"/*/*.so

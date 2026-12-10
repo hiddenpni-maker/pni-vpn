@@ -2057,10 +2057,12 @@ class WindowsVpnController(
 
         val fastLanePort = 10825
         val cleanLanePort = 10826
+        val operaLanePort = 10828
         var fastUpstreamArg = ""
-        var cleanUpstreamArg = ""
+        val cleanUpstreams = mutableListOf<String>()
 
         val aetherBin = coreLocator.binaryFile("aether.exe")
+        val operaBin = coreLocator.binaryFile("opera-proxy.exe")
         if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) {
             // Lane 1: Fast WARP MASQUE H2 (full line speed, connects in ~2-4s)
             logs.append("PNIFOX-FastLane", LogLevel.INFO, "Starting Turbo Fast Lane (WARP MASQUE H2) on 127.0.0.1:$fastLanePort")
@@ -2090,7 +2092,54 @@ class WindowsVpnController(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
             }
 
-            // Lane 2: Clean Foreign-IP Anti-Sanction Exit (WARP->Psiphon) using verified Aether CLI args
+            // Lane 2A (Primary Clean Foreign-IP Exit): Opera VPN chained over WARP Fast Lane (WARP->Opera)
+            if (operaBin.exists()) {
+                val operaRegion = when (app.pnifoxCoreExitCountry.trim().uppercase()) {
+                    "US", "CA", "AM" -> "AM"
+                    "JP", "SG", "AS" -> "AS"
+                    else -> "EU"
+                }
+                val operaCmd = buildList {
+                    add(operaBin.absolutePath)
+                    add("-bind-address"); add("127.0.0.1:$operaLanePort")
+                    add("-country"); add(operaRegion)
+                    add("-server-selection"); add("fastest")
+                    add("-init-retries"); add("0")
+                    if (fastUpstreamArg.isNotBlank()) {
+                        add("-proxy"); add("socks5://$fastUpstreamArg")
+                    }
+                }
+                val operaProc = runCatching {
+                    ProcessBuilder(operaCmd)
+                        .directory(operaBin.parentFile)
+                        .redirectErrorStream(true)
+                        .start()
+                }.getOrNull()
+                if (operaProc != null) {
+                    extraDnsttProcesses.add(operaProc)
+                    pumpProcessOutput("PNIFOX-OperaVPN", operaProc) {}
+                    cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion over WARP) starting on http://127.0.0.1:$operaLanePort")
+                    if (app.pnifoxCoreGlobalForeignIp) {
+                        val deadline = System.currentTimeMillis() + 18_000L
+                        var operaReady = false
+                        while (System.currentTimeMillis() < deadline && operaProc.isAlive) {
+                            val ok = runCatching {
+                                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", operaLanePort), 350); true }
+                            }.getOrDefault(false)
+                            if (ok) { operaReady = true; break }
+                            delay(250L)
+                        }
+                        logs.append(
+                            "PNIFOX-Core",
+                            if (operaReady) LogLevel.INFO else LogLevel.WARN,
+                            if (operaReady) "Opera VPN Clean Exit READY ($operaRegion)" else "Opera VPN still warming up; fallback active until ready.",
+                        )
+                    }
+                }
+            }
+
+            // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon using verified Aether CLI args
             val cleanDir = File(store.dataDir, "pnifox-clean-lane").apply { mkdirs() }
             val cleanApp = app.copy(
                 allowLan = false,
@@ -2130,20 +2179,21 @@ class WindowsVpnController(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc) {}
-                cleanUpstreamArg = "127.0.0.1:$cleanLanePort"
-                if (app.pnifoxCoreGlobalForeignIp) {
+                cleanUpstreams.add("127.0.0.1:$cleanLanePort")
+                if (app.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
                     val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = 28_000L)
                     logs.append(
                         "PNIFOX-Core",
                         if (readyErr == null) LogLevel.INFO else LogLevel.WARN,
-                        if (readyErr == null) "Clean Foreign-IP Exit READY on $cleanUpstreamArg" else "Clean Foreign-IP Exit warming up; Fast Lane active until ready.",
+                        if (readyErr == null) "Clean Foreign-IP Exit READY on 127.0.0.1:$cleanLanePort" else "Clean Foreign-IP Exit warming up; Fast Lane active until ready.",
                     )
                 } else {
-                    logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Fallback Clean Exit (Psiphon) warming up on 127.0.0.1:$cleanLanePort")
                 }
             }
         }
 
+        val cleanUpstreamArg = cleanUpstreams.joinToString(",")
         val cmd = buildList {
             add(bin.absolutePath)
             add("--mode"); add("proxy")

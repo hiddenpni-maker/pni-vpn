@@ -133,6 +133,19 @@ $env:GOARCH = "amd64"
 & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "firefox-vpn-core.exe") ./cmd/arman-vpn-core
 Pop-Location
 
+Write-Host "Building opera-proxy.exe (Opera VPN clean-exit Go client)..."
+$operaDir = Join-Path $TmpDir "opera-proxy"
+if (-not (Test-Path $operaDir)) {
+    & git clone --depth=1 https://github.com/snawoot-proxies-forks/opera-proxy.git $operaDir
+}
+Push-Location $operaDir
+$env:GOTOOLCHAIN = "auto"
+$env:CGO_ENABLED = "0"
+$env:GOOS = "windows"
+$env:GOARCH = "amd64"
+& $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "opera-proxy.exe") .
+Pop-Location
+
 Write-Host "Building pnifox-core.exe (pnifox-core proprietary Go engine)..."
 $pnifoxCoreDir = Join-Path $RootDir "core-go\pnifox-core"
 if (Test-Path $pnifoxCoreDir) {

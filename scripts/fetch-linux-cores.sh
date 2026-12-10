@@ -102,6 +102,11 @@ if command -v go >/dev/null 2>&1; then
     git clone --depth=1 https://github.com/armanlife/arman-vpn-client.git "$TMP_DIR/firefox-vpn"
   fi
   (cd "$TMP_DIR/firefox-vpn/core" && GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/firefox-vpn-core" ./cmd/arman-vpn-core)
+
+  if [ ! -d "$TMP_DIR/opera-proxy" ]; then
+    git clone --depth=1 https://github.com/snawoot-proxies-forks/opera-proxy.git "$TMP_DIR/opera-proxy"
+  fi
+  (cd "$TMP_DIR/opera-proxy" && GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/opera-proxy" .)
 else
   echo "WARN: Go not installed; skipping firefox-vpn-core build."
 fi

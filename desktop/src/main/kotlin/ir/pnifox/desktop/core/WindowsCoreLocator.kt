@@ -76,6 +76,7 @@ class WindowsCoreLocator {
             add(normalizeBinaryName("sing-box.exe") to if (isWin) "Sing-box + Wintun (Hysteria2 / WireGuard / SSH / TUN)" else "Sing-box + Linux TUN (Hysteria2 / WireGuard / SSH / TUN)")
             add(normalizeBinaryName("mhrv-rs.exe") to "MasterHttpRelay Engine (Apps Script / SNI Front)")
             add(normalizeBinaryName("firefox-vpn-core.exe") to "Firefox VPN Core (Mozilla 50GB/mo Fastly HTTP/2-3)")
+            add(normalizeBinaryName("opera-proxy.exe") to "Opera VPN Clean Exit (EU / AM / AS over WARP)")
             add(normalizeBinaryName("psiphon-tunnel-core.exe") to "Psiphon Anti-Sanction Exit")
             add(normalizeBinaryName("tor.exe") to "Tor Network Binary")
             add(normalizeBinaryName("lyrebird.exe") to "Tor obfs4 Pluggable Transport")

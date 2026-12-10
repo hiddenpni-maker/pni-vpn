@@ -1,6 +1,7 @@
 package socks
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -303,4 +305,68 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 
 	_ = conn.SetDeadline(time.Time{})
 	return conn, nil
+}
+
+// DialViaHTTPConnect establishes a TCP tunnel through an upstream HTTP CONNECT proxy (e.g. Opera VPN).
+func DialViaHTTPConnect(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", proxyAddr)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(12 * time.Second))
+
+	req := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Connection: Keep-Alive\r\n\r\n", targetAddr, targetAddr)
+	if _, err := conn.Write([]byte(req)); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("upstream http connect read failed: %w", err)
+	}
+	if !strings.Contains(statusLine, " 200 ") && !strings.HasSuffix(strings.TrimSpace(statusLine), " 200") {
+		_ = conn.Close()
+		return nil, fmt.Errorf("upstream http connect rejected: %s", strings.TrimSpace(statusLine))
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+	}
+	_ = conn.SetDeadline(time.Time{})
+	if br.Buffered() > 0 {
+		return &bufferedConn{Conn: conn, br: br}, nil
+	}
+	return conn, nil
+}
+
+type bufferedConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (b *bufferedConn) Read(p []byte) (int, error) {
+	return b.br.Read(p)
+}
+
+// DialViaUpstream dials targetAddr through either an HTTP CONNECT proxy ("http://host:port")
+// or a SOCKS5 proxy ("socks5://host:port" or bare "host:port").
+func DialViaUpstream(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, error) {
+	trimmed := strings.TrimSpace(proxyAddr)
+	if strings.HasPrefix(trimmed, "http://") {
+		return DialViaHTTPConnect(ctx, strings.TrimPrefix(trimmed, "http://"), targetAddr)
+	}
+	if strings.HasPrefix(trimmed, "socks5://") {
+		return DialViaSocks5(ctx, strings.TrimPrefix(trimmed, "socks5://"), targetAddr)
+	}
+	return DialViaSocks5(ctx, trimmed, targetAddr)
 }

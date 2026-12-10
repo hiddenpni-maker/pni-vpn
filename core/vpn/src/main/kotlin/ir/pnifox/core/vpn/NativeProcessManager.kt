@@ -1611,10 +1611,12 @@ class NativeProcessManager @Inject constructor(
 
         val fastLanePort = 10825
         val cleanLanePort = 10826
+        val operaLanePort = 10828
         var fastUpstreamArg = ""
-        var cleanUpstreamArg = ""
+        val cleanUpstreams = mutableListOf<String>()
 
         val aetherExe = File(nativeDir, "libaether.so")
+        val operaExe = File(nativeDir, "liboperaproxy.so")
         if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) {
             val ldPaths = listOfNotNull(nativeDir, System.getenv("LD_LIBRARY_PATH")?.takeIf { it.isNotBlank() }).joinToString(":")
 
@@ -1696,7 +1698,59 @@ class NativeProcessManager @Inject constructor(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
             }
 
-            // Lane 2 (Clean Foreign-IP Anti-Sanction Exit): WARP->Psiphon warmed up in background (0ms connect delay!)
+            // Lane 2A (Primary Clean Foreign-IP Exit): Opera VPN chained over WARP Fast Lane (WARP->Opera)
+            if (operaExe.exists()) {
+                val operaRegion = when (appSettings.pnifoxCoreExitCountry.trim().uppercase()) {
+                    "US", "CA", "AM" -> "AM"
+                    "JP", "SG", "AS" -> "AS"
+                    else -> "EU"
+                }
+                val operaCmd = buildList {
+                    add(operaExe.absolutePath)
+                    add("-bind-address"); add("127.0.0.1:$operaLanePort")
+                    add("-country"); add(operaRegion)
+                    add("-server-selection"); add("fastest")
+                    add("-init-retries"); add("0")
+                    if (fastUpstreamArg.isNotBlank()) {
+                        add("-proxy"); add("socks5://$fastUpstreamArg")
+                    }
+                }
+                val operaProc = runCatching {
+                    ProcessBuilder(operaCmd)
+                        .directory(context.filesDir)
+                        .redirectErrorStream(true)
+                        .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
+                        .start()
+                }.getOrNull()
+                if (operaProc != null) {
+                    extraDnsttProcesses.add(operaProc)
+                    pumpProcessOutput("PNIFOX-OperaVPN", operaProc, AtomicReference(""))
+                    cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion over WARP) starting on http://127.0.0.1:$operaLanePort")
+                    if (appSettings.pnifoxCoreGlobalForeignIp) {
+                        onStageUpdate(
+                            "Connecting Opera VPN Clean Exit ($operaRegion)...",
+                            "در حال دریافت آی‌پی خارجی Opera VPN ($operaRegion)...",
+                        )
+                        val operaDeadline = System.currentTimeMillis() + 18_000L
+                        var operaReady = false
+                        while (System.currentTimeMillis() < operaDeadline && isProcessAlive(operaProc)) {
+                            val ok = runCatching {
+                                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", operaLanePort), 350); true }
+                            }.getOrDefault(false)
+                            if (ok) { operaReady = true; break }
+                            delay(250L)
+                        }
+                        logs.append(
+                            "PNIFOX-Core",
+                            if (operaReady) LogLevel.INFO else LogLevel.WARN,
+                            if (operaReady) "Opera VPN Clean Exit READY ($operaRegion)" else "Opera VPN still warming up; fallback active until ready.",
+                        )
+                    }
+                }
+            }
+
+            // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon warmed up in background
             val cleanDir = File(context.filesDir, "pnifox-clean-lane").apply { mkdirs() }
             val serversDat = ensurePsiphonServersAsset()
             val cleanApp = appSettings.copy(
@@ -1733,8 +1787,8 @@ class NativeProcessManager @Inject constructor(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference(""))
-                cleanUpstreamArg = "127.0.0.1:$cleanLanePort"
-                if (appSettings.pnifoxCoreGlobalForeignIp) {
+                cleanUpstreams.add("127.0.0.1:$cleanLanePort")
+                if (appSettings.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
                     onStageUpdate(
                         "Waiting for Clean Foreign IP (${appSettings.pnifoxCoreExitCountry})...",
                         "در حال دریافت آی‌پی خارجی تمیز (${appSettings.pnifoxCoreExitCountry})...",
@@ -1760,14 +1814,15 @@ class NativeProcessManager @Inject constructor(
                     logs.append(
                         "PNIFOX-Core",
                         if (cleanReady) LogLevel.INFO else LogLevel.WARN,
-                        if (cleanReady) "Clean Foreign-IP Exit READY on $cleanUpstreamArg (${appSettings.pnifoxCoreExitCountry})" else "Clean Foreign-IP Exit still warming up; Fast Lane will handle traffic until ready.",
+                        if (cleanReady) "Clean Foreign-IP Exit READY on 127.0.0.1:$cleanLanePort (${appSettings.pnifoxCoreExitCountry})" else "Clean Foreign-IP Exit still warming up; Fast Lane will handle traffic until ready.",
                     )
                 } else {
-                    logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Fallback Clean Exit (Psiphon) warming up on 127.0.0.1:$cleanLanePort")
                 }
             }
         }
 
+        val cleanUpstreamArg = cleanUpstreams.joinToString(",")
         onStageUpdate(
             if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.3...",
             if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.3...",

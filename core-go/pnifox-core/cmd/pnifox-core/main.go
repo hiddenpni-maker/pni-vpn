@@ -166,7 +166,7 @@ func main() {
 		dialFast := func(dctx context.Context, addr string) (net.Conn, error) {
 			if fastPool != nil {
 				conn, _, err := fastPool.RaceDial(dctx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
-					return socks.DialViaSocks5(rctx, proxyAddr, addr)
+					return socks.DialViaUpstream(rctx, proxyAddr, addr)
 				})
 				if err == nil {
 					return conn, nil
@@ -184,10 +184,10 @@ func main() {
 
 			case router.LaneCleanExit:
 				if cleanPool != nil {
-					// Dial Clean Foreign-IP Exit; falls back to Fast Lane only if Clean Exit is still warming up.
+					// Dial Clean Foreign-IP Exit (Opera VPN HTTP CONNECT / Psiphon SOCKS5); falls back to Fast Lane only while warming up.
 					cleanCtx, cancel := context.WithTimeout(dctx, 8*time.Second)
 					conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
-						return socks.DialViaSocks5(rctx, proxyAddr, addr)
+						return socks.DialViaUpstream(rctx, proxyAddr, addr)
 					})
 					cancel()
 					if err == nil {

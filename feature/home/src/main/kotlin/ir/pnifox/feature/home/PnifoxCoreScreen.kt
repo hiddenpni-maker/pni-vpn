@@ -243,7 +243,7 @@ fun PnifoxCoreRoute(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = responsiveListPadding(metrics),
-            verticalArrangement = Arrangement.spacedBy(metrics.itemSpacing),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             // 1. Header & Status Badge
             item {

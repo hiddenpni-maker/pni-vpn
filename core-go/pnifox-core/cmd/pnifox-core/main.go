@@ -57,6 +57,8 @@ func main() {
 	upstreamSocks := flag.String("upstream-socks", "", "Comma-separated high-speed upstream SOCKS5 proxies (Fast Lane)")
 	cleanExitSocks := flag.String("clean-exit-socks", "", "Comma-separated clean foreign-IP SOCKS5 proxies for IP-sensitive & sanctioned sites")
 	globalCleanExit := flag.Bool("global-clean-exit", false, "Route ALL non-Iran traffic through clean foreign-IP exit")
+	operaBridgeBind := flag.String("opera-bridge-bind", "", "Optional local SOCKS5 bridge for opera-proxy (routes only SurfEasy discover API via clean IP, all data via Fast Lane)")
+	operaApiSocks := flag.String("opera-api-socks", "", "Clean foreign-IP SOCKS5 proxy used ONLY for Opera SurfEasy discover API (bypasses IR code=801 geo-block)")
 	flag.Parse()
 
 	if *showVersion {
@@ -202,6 +204,36 @@ func main() {
 				fastCount.Add(1)
 				return dialFast(dctx, addr)
 			}
+		}
+
+		if ob := strings.TrimSpace(*operaBridgeBind); ob != "" {
+			apiUpstream := strings.TrimSpace(*operaApiSocks)
+			operaBridgeDial := func(dctx context.Context, network, addr string) (net.Conn, error) {
+				host := addr
+				if h, _, err := net.SplitHostPort(addr); err == nil {
+					host = h
+				}
+				hostLower := strings.ToLower(strings.TrimSuffix(host, "."))
+				isOperaApi := hostLower == "api2.sec-tunnel.com" ||
+					hostLower == "api.sec-tunnel.com" ||
+					(strings.HasPrefix(hostLower, "api") && strings.HasSuffix(hostLower, ".sec-tunnel.com"))
+				if isOperaApi && apiUpstream != "" {
+					return socks.DialViaUpstream(dctx, apiUpstream, addr)
+				}
+				return dialFast(dctx, addr)
+			}
+			bridgeSrv := &socks.Server{
+				BindAddr:   ob,
+				Dial:       operaBridgeDial,
+				SniffRawIP: true,
+			}
+			go func() {
+				if err := bridgeSrv.ListenAndServe(ctx, func(addr string) {
+					log.Printf("[+] opera-vpn split-API bridge listening on %s (api=%s, data=WARP FastLane)", addr, apiUpstream)
+				}); err != nil {
+					log.Printf("[!] opera-vpn bridge error on %s: %v", ob, err)
+				}
+			}()
 		}
 
 		if hb := strings.TrimSpace(*httpBindAddr); hb != "" {

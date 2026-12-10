@@ -2058,6 +2058,7 @@ class WindowsVpnController(
         val fastLanePort = 10825
         val cleanLanePort = 10826
         val operaLanePort = 10828
+        val operaBridgePort = 10829
         var fastUpstreamArg = ""
         val cleanUpstreams = mutableListOf<String>()
 
@@ -2092,51 +2093,9 @@ class WindowsVpnController(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
             }
 
-            // Lane 2A (Primary Clean Foreign-IP Exit): Opera VPN chained over WARP Fast Lane (WARP->Opera)
+            // Reserve Opera VPN as primary Clean Exit (launched right after pnifox-core bridge binds on 127.0.0.1:$operaBridgePort)
             if (operaBin.exists()) {
-                val operaRegion = when (app.pnifoxCoreExitCountry.trim().uppercase()) {
-                    "US", "CA", "AM" -> "AM"
-                    "JP", "SG", "AS" -> "AS"
-                    else -> "EU"
-                }
-                val operaCmd = buildList {
-                    add(operaBin.absolutePath)
-                    add("-bind-address"); add("127.0.0.1:$operaLanePort")
-                    add("-country"); add(operaRegion)
-                    add("-server-selection"); add("fastest")
-                    add("-init-retries"); add("0")
-                    if (fastUpstreamArg.isNotBlank()) {
-                        add("-proxy"); add("socks5://$fastUpstreamArg")
-                    }
-                }
-                val operaProc = runCatching {
-                    ProcessBuilder(operaCmd)
-                        .directory(operaBin.parentFile)
-                        .redirectErrorStream(true)
-                        .start()
-                }.getOrNull()
-                if (operaProc != null) {
-                    extraDnsttProcesses.add(operaProc)
-                    pumpProcessOutput("PNIFOX-OperaVPN", operaProc) {}
-                    cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
-                    logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion over WARP) starting on http://127.0.0.1:$operaLanePort")
-                    run {
-                        val deadline = System.currentTimeMillis() + if (app.pnifoxCoreGlobalForeignIp) 18_000L else 6_000L
-                        var operaReady = false
-                        while (System.currentTimeMillis() < deadline && operaProc.isAlive) {
-                            val ok = runCatching {
-                                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", operaLanePort), 350); true }
-                            }.getOrDefault(false)
-                            if (ok) { operaReady = true; break }
-                            delay(250L)
-                        }
-                        logs.append(
-                            "PNIFOX-Core",
-                            if (operaReady) LogLevel.INFO else LogLevel.WARN,
-                            if (operaReady) "Opera VPN Clean Exit READY ($operaRegion)" else "Opera VPN still warming up; fallback active until ready.",
-                        )
-                    }
-                }
+                cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
             }
 
             // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon using verified Aether CLI args
@@ -2209,6 +2168,10 @@ class WindowsVpnController(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${app.pnifoxCoreGlobalForeignIp}")
             }
+            if (app.pnifoxCoreTurboDualExit && operaBin.exists()) {
+                add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
+                add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
+            }
         }
         logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${cmd.joinToString(" ")}")
         val proc = ProcessBuilder(cmd)
@@ -2217,7 +2180,34 @@ class WindowsVpnController(
             .start()
         coreProcess = proc
         pumpProcessOutput("PNIFOX-Core", proc) {}
-        return awaitSocksReady("PNIFOX-Core", proc, socksPort, timeoutMs = 20_000L)
+        val coreReadyErr = awaitSocksReady("PNIFOX-Core", proc, socksPort, timeoutMs = 20_000L)
+        if (coreReadyErr == null && app.pnifoxCoreTurboDualExit && operaBin.exists()) {
+            val operaRegion = when (app.pnifoxCoreExitCountry.trim().uppercase()) {
+                "US", "CA", "AM" -> "AM"
+                "JP", "SG", "AS" -> "AS"
+                else -> "EU"
+            }
+            val operaCmd = buildList {
+                add(operaBin.absolutePath)
+                add("-bind-address"); add("127.0.0.1:$operaLanePort")
+                add("-country"); add(operaRegion)
+                add("-server-selection"); add("fastest")
+                add("-init-retries"); add("0")
+                add("-proxy"); add("socks5h://127.0.0.1:$operaBridgePort")
+            }
+            val operaProc = runCatching {
+                ProcessBuilder(operaCmd)
+                    .directory(operaBin.parentFile)
+                    .redirectErrorStream(true)
+                    .start()
+            }.getOrNull()
+            if (operaProc != null) {
+                extraDnsttProcesses.add(operaProc)
+                pumpProcessOutput("PNIFOX-OperaVPN", operaProc) {}
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion: API via CleanIP, Data via WARP) starting on http://127.0.0.1:$operaLanePort")
+            }
+        }
+        return coreReadyErr
     }
 
     suspend fun runPnifoxCoreOneShot(args: List<String>, timeoutMs: Long = 15_000L): Result<String> = withContext(Dispatchers.IO) {

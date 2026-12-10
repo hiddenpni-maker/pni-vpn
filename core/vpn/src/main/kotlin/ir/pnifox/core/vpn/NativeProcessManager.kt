@@ -1612,6 +1612,7 @@ class NativeProcessManager @Inject constructor(
         val fastLanePort = 10825
         val cleanLanePort = 10826
         val operaLanePort = 10828
+        val operaBridgePort = 10829
         var fastUpstreamArg = ""
         val cleanUpstreams = mutableListOf<String>()
 
@@ -1698,56 +1699,9 @@ class NativeProcessManager @Inject constructor(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
             }
 
-            // Lane 2A (Primary Clean Foreign-IP Exit): Opera VPN chained over WARP Fast Lane (WARP->Opera)
+            // Reserve Opera VPN as primary Clean Exit (launched right after pnifox-core bridge binds on 127.0.0.1:$operaBridgePort)
             if (operaExe.exists()) {
-                val operaRegion = when (appSettings.pnifoxCoreExitCountry.trim().uppercase()) {
-                    "US", "CA", "AM" -> "AM"
-                    "JP", "SG", "AS" -> "AS"
-                    else -> "EU"
-                }
-                val operaCmd = buildList {
-                    add(operaExe.absolutePath)
-                    add("-bind-address"); add("127.0.0.1:$operaLanePort")
-                    add("-country"); add(operaRegion)
-                    add("-server-selection"); add("fastest")
-                    add("-init-retries"); add("0")
-                    if (fastUpstreamArg.isNotBlank()) {
-                        add("-proxy"); add("socks5://$fastUpstreamArg")
-                    }
-                }
-                val operaProc = runCatching {
-                    ProcessBuilder(operaCmd)
-                        .directory(context.filesDir)
-                        .redirectErrorStream(true)
-                        .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
-                        .start()
-                }.getOrNull()
-                if (operaProc != null) {
-                    extraDnsttProcesses.add(operaProc)
-                    pumpProcessOutput("PNIFOX-OperaVPN", operaProc, AtomicReference(""))
-                    cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
-                    logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion over WARP) starting on http://127.0.0.1:$operaLanePort")
-                    run {
-                        onStageUpdate(
-                            "Connecting Opera VPN Clean Exit ($operaRegion)...",
-                            "در حال دریافت آی‌پی خارجی Opera VPN ($operaRegion)...",
-                        )
-                        val operaDeadline = System.currentTimeMillis() + if (appSettings.pnifoxCoreGlobalForeignIp) 18_000L else 6_000L
-                        var operaReady = false
-                        while (System.currentTimeMillis() < operaDeadline && isProcessAlive(operaProc)) {
-                            val ok = runCatching {
-                                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", operaLanePort), 350); true }
-                            }.getOrDefault(false)
-                            if (ok) { operaReady = true; break }
-                            delay(250L)
-                        }
-                        logs.append(
-                            "PNIFOX-Core",
-                            if (operaReady) LogLevel.INFO else LogLevel.WARN,
-                            if (operaReady) "Opera VPN Clean Exit READY ($operaRegion)" else "Opera VPN still warming up; fallback active until ready.",
-                        )
-                    }
-                }
+                cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
             }
 
             // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon warmed up in background
@@ -1846,8 +1800,12 @@ class NativeProcessManager @Inject constructor(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${appSettings.pnifoxCoreGlobalForeignIp}")
             }
+            if (appSettings.pnifoxCoreTurboDualExit && operaExe.exists()) {
+                add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
+                add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
+            }
         }
-        launchAndAwaitCoreReady(
+        val coreReadyErr = launchAndAwaitCoreReady(
             tag = "PNIFOX-Core",
             command = cmd,
             socksPort = localSocksPort,
@@ -1855,6 +1813,34 @@ class NativeProcessManager @Inject constructor(
             verifySocksReply = true,
             onStageUpdate = onStageUpdate,
         )
+        if (coreReadyErr == null && appSettings.pnifoxCoreTurboDualExit && operaExe.exists()) {
+            val operaRegion = when (appSettings.pnifoxCoreExitCountry.trim().uppercase()) {
+                "US", "CA", "AM" -> "AM"
+                "JP", "SG", "AS" -> "AS"
+                else -> "EU"
+            }
+            val operaCmd = buildList {
+                add(operaExe.absolutePath)
+                add("-bind-address"); add("127.0.0.1:$operaLanePort")
+                add("-country"); add(operaRegion)
+                add("-server-selection"); add("fastest")
+                add("-init-retries"); add("0")
+                add("-proxy"); add("socks5h://127.0.0.1:$operaBridgePort")
+            }
+            val operaProc = runCatching {
+                ProcessBuilder(operaCmd)
+                    .directory(context.filesDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
+                    .start()
+            }.getOrNull()
+            if (operaProc != null) {
+                extraDnsttProcesses.add(operaProc)
+                pumpProcessOutput("PNIFOX-OperaVPN", operaProc, AtomicReference(""))
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion: API via CleanIP, Data via WARP) starting on http://127.0.0.1:$operaLanePort")
+            }
+        }
+        coreReadyErr
     }
 
     suspend fun runPnifoxCoreAutopilotOnce(): Result<String> = runPnifoxCoreOneShot(

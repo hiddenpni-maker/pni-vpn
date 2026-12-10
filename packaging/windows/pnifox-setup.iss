@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "2.9.13"
+  #define MyAppVersion "2.9.14"
 #endif
 #ifndef MySourceDir
   #define MySourceDir "..\..\desktop\build\compose\binaries\main-release\app\pnifox"

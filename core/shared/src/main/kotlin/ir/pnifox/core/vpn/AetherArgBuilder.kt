@@ -195,7 +195,7 @@ class AetherArgBuilder @Inject constructor() {
             add(effectivePsiphonMode.cliMode)
             add("--psiphon-dir")
             add(File(workDir, "psiphon-cache").absolutePath)
-            val psiphonBin = listOf("psiphon-tunnel-core.exe", "libpsiphon.so")
+            val psiphonBin = listOf("psiphon-tunnel-core.exe", "psiphon-tunnel-core", "libpsiphon.so")
                 .map { File(nativeDir, it) }
                 .firstOrNull { it.exists() }
             if (psiphonBin != null) {
@@ -241,7 +241,7 @@ class AetherArgBuilder @Inject constructor() {
             }
             add("--tor-dir")
             add(File(workDir, "tor-cache").absolutePath)
-            val lyrebirdBin = listOf("lyrebird.exe", "liblyrebird.so")
+            val lyrebirdBin = listOf("lyrebird.exe", "lyrebird", "liblyrebird.so")
                 .map { File(nativeDir, it) }
                 .firstOrNull { it.exists() }
             if (lyrebirdBin != null) {

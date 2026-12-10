@@ -22,7 +22,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.4.2"
+const CoreVersion = "pnifox-core v0.4.3"
 
 func parseList(csv string) []string {
 	var out []string
@@ -142,7 +142,7 @@ func main() {
 		}
 		var cleanPool *tunnel.EndpointPool
 		if len(cleanList) > 0 {
-			cleanPool = tunnel.NewEndpointPool(cleanList, 20*time.Second)
+			cleanPool = tunnel.NewEndpointPool(cleanList, 5*time.Second)
 			log.Printf("[+] Clean Foreign-IP Anti-Sanction upstreams: %v", cleanList)
 		}
 
@@ -184,8 +184,8 @@ func main() {
 
 			case router.LaneCleanExit:
 				if cleanPool != nil {
-					// Quick dial attempt on Clean Foreign-IP Exit; seamlessly falls back to Fast Lane while Clean Exit warms up.
-					cleanCtx, cancel := context.WithTimeout(dctx, 5*time.Second)
+					// Dial Clean Foreign-IP Exit; falls back to Fast Lane only if Clean Exit is still warming up.
+					cleanCtx, cancel := context.WithTimeout(dctx, 8*time.Second)
 					conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
 						return socks.DialViaSocks5(rctx, proxyAddr, addr)
 					})

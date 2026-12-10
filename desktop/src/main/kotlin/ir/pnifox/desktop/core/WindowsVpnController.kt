@@ -532,6 +532,7 @@ class WindowsVpnController(
                         if (tunMode == WindowsTunnelMode.TUN_WINTUN) "win-tun-bridge.json" else "win-gateway.json",
                     )
                     val isFirefoxVpn = section == ActiveSectionEngine.FIREFOX_VPN
+                    val isPnifoxCore = section == ActiveSectionEngine.PNIFOX_CORE
                     val effectiveResolver = if (isFirefoxVpn) "https://1.1.1.1/dns-query" else overrideResolver
                     val gatewayJson = if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         WindowsTunConfigBuilder.buildTunBridgeConfig(
@@ -543,7 +544,7 @@ class WindowsVpnController(
                             dnsChangerOnly = isDnsChangerOnly,
                             overrideResolver = effectiveResolver,
                             secondaryOverrideResolver = secondaryOverrideResolver,
-                            rejectQuic = isFirefoxVpn,
+                            rejectQuic = isFirefoxVpn || isPnifoxCore,
                         )
                     } else {
                         WindowsTunConfigBuilder.buildSystemGatewayConfig(
@@ -2089,24 +2090,42 @@ class WindowsVpnController(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
             }
 
-            // Lane 2: Clean Foreign-IP Anti-Sanction Exit (WARP->Psiphon) warming up asynchronously in dedicated folder
+            // Lane 2: Clean Foreign-IP Anti-Sanction Exit (WARP->Psiphon) using verified Aether CLI args
             val cleanDir = File(store.dataDir, "pnifox-clean-lane").apply { mkdirs() }
-            val cleanCmd = buildList {
-                add(aetherBin.absolutePath)
-                add("-b"); add("127.0.0.1:$cleanLanePort")
-                add("--masque")
-                add("--masque-h2")
-                add("--psiphon")
-                val targetCountry = app.pnifoxCoreExitCountry.ifBlank { aether.psiphonExitCountry }
-                if (targetCountry.isNotBlank() && !targetCountry.equals("AUTO", ignoreCase = true)) {
-                    add("--country"); add(targetCountry.uppercase())
-                }
-            }
+            val cleanApp = app.copy(
+                allowLan = false,
+                activePreset = OneTapPreset.WARP_TO_PSIPHON,
+                exitNode = ExitNode.PSIPHON,
+            )
+            val cleanAether = aether.copy(
+                localSocksPort = cleanLanePort,
+                innerAetherBindPort = 10827,
+                protocol = AetherProtocol.MASQUE,
+                masqueTransport = MasqueTransport.HTTP2,
+                psiphonEnabled = true,
+                psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+                psiphonExitCountry = app.pnifoxCoreExitCountry.ifBlank { aether.psiphonExitCountry }.ifBlank { "AUTO" },
+                torEnabled = false,
+            )
+            val cleanArgs = argBuilder.buildRunArgs(
+                appSettings = cleanApp,
+                aether = cleanAether,
+                nativeDir = coreLocator.resolveCoresDirectory().absolutePath,
+                workDir = cleanDir,
+                psiphonServersDatPath = null,
+                routesFile = null,
+                exposeLocalHttpProxy = false,
+                forceFreshScan = false,
+            )
+            val cleanCmd = listOf(aetherBin.absolutePath) + cleanArgs
+            killOrphanedPsiphonWindows()
             val cleanProc = runCatching {
-                ProcessBuilder(cleanCmd)
-                    .directory(cleanDir)
+                val pb = ProcessBuilder(cleanCmd)
+                    .directory(aetherBin.parentFile)
                     .redirectErrorStream(true)
-                    .start()
+                val curPath = pb.environment()["PATH"].orEmpty()
+                pb.environment()["PATH"] = "${aetherBin.parentFile.absolutePath}${File.pathSeparator}$curPath"
+                pb.start()
             }.getOrNull()
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)

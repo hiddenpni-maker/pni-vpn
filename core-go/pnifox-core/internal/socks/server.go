@@ -15,18 +15,19 @@ import (
 // DialFunc dials an upstream TCP target (direct, fragmented, or chained via upstream SOCKS5).
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
-// relayBufPool reuses 64KB buffers across SOCKS5 streams for high throughput & low GC overhead.
+// relayBufPool reuses 256KB buffers across SOCKS5/HTTP streams for maximum multi-stream throughput & low GC overhead.
 var relayBufPool = sync.Pool{
 	New: func() any {
-		b := make([]byte, 64*1024)
+		b := make([]byte, 256*1024)
 		return &b
 	},
 }
 
 // Server is a lightweight zero-dependency RFC 1928 SOCKS5 TCP server.
 type Server struct {
-	BindAddr string
-	Dial     DialFunc
+	BindAddr   string
+	Dial       DialFunc
+	SniffRawIP bool
 
 	mu       sync.Mutex
 	listener net.Listener
@@ -136,11 +137,45 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 		d := &net.Dialer{Timeout: 12 * time.Second}
 		dialFn = d.DialContext
 	}
+
+	var initialPayload []byte
+	repliedEarly := false
+	if s.SniffRawIP && net.ParseIP(host) != nil && (port == 443 || port == 80 || port == 8443 || port == 8080) {
+		// Reply SOCKS5 success so TUN/Wintun clients transmit TLS ClientHello / HTTP headers,
+		// allowing SmartRouter to classify the real domain even when TUN only sent a raw IP.
+		if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
+			return
+		}
+		repliedEarly = true
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		peekBuf := make([]byte, 8192)
+		n, readErr := c.Read(peekBuf)
+		if n > 0 {
+			// If TLS ClientHello record was split across TCP segments, read remainder up to 8KB.
+			if peekBuf[0] == 0x16 && n >= 5 {
+				recTotal := 5 + int(binary.BigEndian.Uint16(peekBuf[3:5]))
+				if recTotal > n && recTotal <= len(peekBuf) {
+					_ = c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+					extra, _ := io.ReadFull(c, peekBuf[n:recTotal])
+					n += extra
+				}
+			}
+			initialPayload = peekBuf[:n]
+			if sniffed := extractHostFromPayload(initialPayload); sniffed != "" {
+				target = net.JoinHostPort(sniffed, strconv.Itoa(int(port)))
+			}
+		} else if readErr != nil {
+			return
+		}
+	}
+
 	upCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	up, err := dialFn(upCtx, "tcp", target)
 	cancel()
 	if err != nil {
-		_, _ = c.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+		if !repliedEarly {
+			_, _ = c.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+		}
 		return
 	}
 	defer up.Close()
@@ -150,17 +185,28 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 	_ = up.SetDeadline(time.Time{})
 	if tc, ok := c.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
+		_ = tc.SetReadBuffer(256 * 1024)
+		_ = tc.SetWriteBuffer(256 * 1024)
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)
 	}
 	if tc, ok := up.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
+		_ = tc.SetReadBuffer(256 * 1024)
+		_ = tc.SetWriteBuffer(256 * 1024)
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)
 	}
 
-	if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
-		return
+	if !repliedEarly {
+		if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
+			return
+		}
+	}
+	if len(initialPayload) > 0 {
+		if _, err := up.Write(initialPayload); err != nil {
+			return
+		}
 	}
 
 	var wg sync.WaitGroup

@@ -219,8 +219,9 @@ func main() {
 		}
 
 		srv := &socks.Server{
-			BindAddr: *bindAddr,
-			Dial:     smartDial,
+			BindAddr:   *bindAddr,
+			Dial:       smartDial,
+			SniffRawIP: true,
 		}
 
 		go func() {

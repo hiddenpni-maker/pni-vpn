@@ -47,7 +47,7 @@ object WindowsTunConfigBuilder {
             excludeCidrs += "$ip/32"
         }
 
-        val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = true, rejectQuic = rejectQuic, overrideSniffDestination = !dnsChangerOnly)
+        val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = true, rejectQuic = rejectQuic)
         val inbounds = buildJsonArray {
             add(
                 buildJsonObject {
@@ -102,7 +102,7 @@ object WindowsTunConfigBuilder {
     ): String {
         val listenAddr = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val safeHttpPort = if (httpListenPort == socksListenPort) socksListenPort + 1 else httpListenPort
-        val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = false, overrideSniffDestination = !dnsChangerOnly)
+        val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = false)
         val inbounds = buildJsonArray {
             add(
                 buildJsonObject {
@@ -335,15 +335,9 @@ object WindowsTunConfigBuilder {
         bypassTargetIps: List<String>,
         isTunMode: Boolean,
         rejectQuic: Boolean = false,
-        overrideSniffDestination: Boolean = true,
     ): List<JsonObject> {
         val rules = mutableListOf<JsonObject>()
-        rules += buildJsonObject {
-            put("action", "sniff")
-            if (overrideSniffDestination) {
-                put("override_destination", true)
-            }
-        }
+        rules += buildJsonObject { put("action", "sniff") }
 
         // CRITICAL: Bypass local core daemons & JVM process BEFORE hijack-dns so their own
         // upstream DNS/TLS/UDP sockets never loop back into WinTUN -> hijack-dns -> socks-out!

@@ -2161,8 +2161,12 @@ class WindowsVpnController(
             add("--tls-record-split=${app.pnifoxCoreTlsRecordSplit}")
             add("--bypass-iran=${app.bypassIranEnabled}")
             add("--prewarm-ttl"); add(app.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
-            if (fastUpstreamArg.isNotBlank()) {
-                add("--upstream-socks"); add(fastUpstreamArg)
+            val effectiveFastUpstreams = buildList {
+                if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)
+                if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) add("127.0.0.1:10827")
+            }.joinToString(",")
+            if (effectiveFastUpstreams.isNotBlank()) {
+                add("--upstream-socks"); add(effectiveFastUpstreams)
             }
             if (cleanUpstreamArg.isNotBlank()) {
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
@@ -2191,7 +2195,7 @@ class WindowsVpnController(
                 add(operaBin.absolutePath)
                 add("-bind-address"); add("127.0.0.1:$operaLanePort")
                 add("-country"); add(operaRegion)
-                add("-server-selection"); add("random")
+                add("-server-selection"); add("fastest")
                 add("-init-retries"); add("0")
                 add("-proxy"); add("socks5://127.0.0.1:$operaBridgePort")
                 add("-api-proxy"); add("socks5://127.0.0.1:$cleanLanePort")

@@ -1793,8 +1793,12 @@ class NativeProcessManager @Inject constructor(
             add("--tls-record-split=${appSettings.pnifoxCoreTlsRecordSplit}")
             add("--bypass-iran=${appSettings.bypassIranEnabled}")
             add("--prewarm-ttl"); add(appSettings.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
-            if (fastUpstreamArg.isNotBlank()) {
-                add("--upstream-socks"); add(fastUpstreamArg)
+            val effectiveFastUpstreams = buildList {
+                if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)
+                if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) add("127.0.0.1:10827")
+            }.joinToString(",")
+            if (effectiveFastUpstreams.isNotBlank()) {
+                add("--upstream-socks"); add(effectiveFastUpstreams)
             }
             if (cleanUpstreamArg.isNotBlank()) {
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
@@ -1823,7 +1827,7 @@ class NativeProcessManager @Inject constructor(
                 add(operaExe.absolutePath)
                 add("-bind-address"); add("127.0.0.1:$operaLanePort")
                 add("-country"); add(operaRegion)
-                add("-server-selection"); add("random")
+                add("-server-selection"); add("fastest")
                 add("-init-retries"); add("0")
                 add("-proxy"); add("socks5://127.0.0.1:$operaBridgePort")
                 add("-api-proxy"); add("socks5://127.0.0.1:$cleanLanePort")

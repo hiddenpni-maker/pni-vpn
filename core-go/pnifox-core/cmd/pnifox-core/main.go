@@ -144,7 +144,7 @@ func main() {
 		}
 		var cleanPool *tunnel.EndpointPool
 		if len(cleanList) > 0 {
-			cleanPool = tunnel.NewEndpointPool(cleanList, 5*time.Second)
+			cleanPool = tunnel.NewEndpointPool(cleanList, 45*time.Second)
 			log.Printf("[+] Clean Foreign-IP Anti-Sanction upstreams: %v", cleanList)
 		}
 
@@ -187,7 +187,7 @@ func main() {
 			case router.LaneCleanExit:
 				if cleanPool != nil {
 					// Dial Clean Foreign-IP Exit (Opera VPN HTTP CONNECT / Psiphon SOCKS5); falls back to Fast Lane only while warming up.
-					cleanCtx, cancel := context.WithTimeout(dctx, 8*time.Second)
+					cleanCtx, cancel := context.WithTimeout(dctx, 4*time.Second)
 					conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
 						return socks.DialViaUpstream(rctx, proxyAddr, addr)
 					})

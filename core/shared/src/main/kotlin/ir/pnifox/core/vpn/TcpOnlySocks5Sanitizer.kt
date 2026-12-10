@@ -159,23 +159,19 @@ class TcpOnlySocks5Sanitizer(
             client.soTimeout = 0
             up.soTimeout = 0
 
-            val upDone = AtomicBoolean(false)
+            val upDone = java.util.concurrent.CountDownLatch(1)
             executor.execute {
                 try {
                     pump(uIn, cOut)
                 } finally {
-                    upDone.set(true)
                     runCatching { client.shutdownOutput() }
+                    upDone.countDown()
                 }
             }
             pump(cIn, uOut)
             runCatching { up.shutdownOutput() }
             // Wait briefly for upstream->client drain before finally closing both sockets
-            var waited = 0
-            while (!upDone.get() && waited < 100 && running.get()) {
-                Thread.sleep(20L)
-                waited++
-            }
+            runCatching { upDone.await(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
         } catch (_: Throwable) {
             // Normal client EOF / upstream refusal
         } finally {

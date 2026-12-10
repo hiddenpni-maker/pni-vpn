@@ -111,7 +111,7 @@ class WindowsSubscriptionFetcher(
             error("Server returned an HTML page instead of configs (connect AETHER/MHR first and retry)")
         }
         if (parsed.isEmpty()) {
-            error("No valid VLESS / VMess / Trojan / Hy2 / SS / Clash / JSON configs found in response")
+            error("No valid VLESS / VMess / Trojan / Hy2 / SS / YAML / JSON configs found in response")
         }
         return parsed
     }
@@ -121,12 +121,17 @@ class WindowsSubscriptionFetcher(
         proxyArg: String?,
         extraArgs: List<String>,
     ): Result<String> = runCatching {
-        val sysRoot = System.getenv("SystemRoot") ?: "C:\\Windows"
-        val curlExe = File(sysRoot, "System32\\curl.exe")
-        require(curlExe.exists()) { "Windows curl.exe not found" }
+        val curlPath = if (WindowsPrivilegeHelper.isWindows()) {
+            val sysRoot = System.getenv("SystemRoot") ?: "C:\\Windows"
+            val curlExe = File(sysRoot, "System32\\curl.exe")
+            require(curlExe.exists()) { "Windows curl.exe not found" }
+            curlExe.absolutePath
+        } else {
+            listOf("/usr/bin/curl", "/bin/curl").firstOrNull { File(it).exists() } ?: "curl"
+        }
 
         val args = buildList {
-            add(curlExe.absolutePath)
+            add(curlPath)
             add("-sSL")
             add("--fail")
             add("--max-time")

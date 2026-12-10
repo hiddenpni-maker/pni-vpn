@@ -61,10 +61,18 @@ func (n *NoisePacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if addr != nil {
 		key := addr.String()
 		n.mu.Lock()
+		now := time.Now()
+		if len(n.warm) > 128 {
+			for k, ts := range n.warm {
+				if now.Sub(ts) > 2*time.Minute {
+					delete(n.warm, k)
+				}
+			}
+		}
 		lastWarm, ok := n.warm[key]
-		needNoise := !ok || time.Since(lastWarm) > 45*time.Second
+		needNoise := !ok || now.Sub(lastWarm) > 45*time.Second
 		if needNoise {
-			n.warm[key] = time.Now()
+			n.warm[key] = now
 		}
 		n.mu.Unlock()
 

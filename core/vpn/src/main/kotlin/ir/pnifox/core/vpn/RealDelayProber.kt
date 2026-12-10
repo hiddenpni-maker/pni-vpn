@@ -1,6 +1,7 @@
 package ir.pnifox.core.vpn
 
 import android.content.Context
+import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.CoreEngine
@@ -9,6 +10,7 @@ import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.ProxyProfile
 import ir.pnifox.core.model.ProxyProtocol
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -174,7 +176,12 @@ class RealDelayProber @Inject constructor(
             delay(5_500L)
             timedOut.set(true)
             runCatching { sockRef.get()?.close() }
-            runCatching { procRef.get()?.destroyForcibly() }
+            procRef.get()?.let { p ->
+                runCatching { p.destroy() }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching { p.destroyForcibly() }
+                }
+            }
         }
         try {
             tmpCfg.writeText(configBuilder(freePort))
@@ -218,6 +225,8 @@ class RealDelayProber @Inject constructor(
                 },
             )
             if (ms != null) ProfilePingResult.Success(ms) else ProfilePingResult.Failed("Timeout / No 204 response")
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             val msg = t.message ?: "$label ping failed"
             logs.append("RealPing", LogLevel.WARN, "${profile.name}: $msg")
@@ -225,8 +234,12 @@ class RealDelayProber @Inject constructor(
         } finally {
             watchdog.cancel()
             runCatching { sockRef.get()?.close() }
-            runCatching { procRef.get()?.destroy() }
-            runCatching { procRef.get()?.destroyForcibly() }
+            procRef.get()?.let { p ->
+                runCatching { p.destroy() }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching { p.destroyForcibly() }
+                }
+            }
             runCatching { tmpCfg.delete() }
         }
     }

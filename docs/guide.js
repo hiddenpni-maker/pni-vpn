@@ -473,7 +473,7 @@
       bestForFa: "مناسب برای: یوتیوب 4K، دانلود فایل‌های حجیم، بازی با سرور اختصاصی، SSH/برنامه‌نویسی و زمانی که لینک کانفیگ یا سابسکریپشن خودتان را دارید.",
       bestForEn: "Best for: 4K streaming, heavy downloads, SSH/coding, and maximum speed using your own config links or subscriptions.",
       descFa:
-        "اگر خودتان کانفیگ (مثل VLESS Reality، VMess، Trojan، Hysteria2، WireGuard یا SSH) یا لینک سابسکریپشن دارید، دیگر نیازی به نصب v2rayNG یا NekoBox نیست! pnifox هر دو هسته محبوب Xray-core و Sing-box را داخلی دارد و با یک اسکن QR یا کپی از کلیپ‌بورد وصل می‌شود.",
+        "اگر خودتان کانفیگ (مثل VLESS Reality، VMess، Trojan، Hysteria2، WireGuard یا SSH) یا لینک سابسکریپشن دارید، دیگر نیازی به نصب اپلیکیشن‌های جانبی جداگانه نیست! pnifox هر دو هسته محبوب Xray-core و Sing-box را داخلی دارد و با یک اسکن QR یا کپی از کلیپ‌بورد وصل می‌شود.",
       descEn:
         "If you already have configs (VLESS Reality, VMess, Trojan, Hysteria2, WireGuard, SSH) or subscription links, pnifox bundles both Xray-core and Sing-box natively so you don't need separate V2Ray apps.",
       whenFa:

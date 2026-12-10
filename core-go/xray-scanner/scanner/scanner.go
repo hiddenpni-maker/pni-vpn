@@ -203,20 +203,6 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 			})
 		}
 	} else {
-		jobs := make(chan target, len(queue)+64)
-		for _, t := range queue {
-			jobs <- t
-		}
-
-		var wg sync.WaitGroup
-		var pendingNeighbors atomic.Int64
-		var closeOnce sync.Once
-		maybeClose := func() {
-			if pendingNeighbors.Load() == 0 && len(jobs) == 0 {
-				closeOnce.Do(func() { close(jobs) })
-			}
-		}
-
 		// Progress ticker
 		progDone := make(chan struct{})
 		go func() {
@@ -237,9 +223,6 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 							int(inFlightCnt.Load()),
 							1,
 						)
-					}
-					if len(jobs) == 0 && inFlightCnt.Load() == 0 {
-						maybeClose()
 					}
 				}
 			}
@@ -291,9 +274,6 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 				jobSliceMu.Unlock()
 			}
 		}
-		_ = wg
-		_ = jobs
-
 		for w := 0; w < workerCount; w++ {
 			go func() {
 				defer activeWorkers.Done()
@@ -303,6 +283,10 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 					}
 					t, ok := nextJob()
 					if !ok {
+						if cfg.NeighborScan && inFlightCnt.Load() > 0 {
+							time.Sleep(30 * time.Millisecond)
+							continue
+						}
 						return
 					}
 					if limiter != nil {

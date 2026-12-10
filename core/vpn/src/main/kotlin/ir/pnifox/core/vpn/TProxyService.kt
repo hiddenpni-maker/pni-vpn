@@ -23,7 +23,7 @@ class TProxyService(private val context: Context) {
         @JvmStatic
         private external fun TProxyGetStats(): LongArray?
 
-        private var loaded = false
+        @Volatile private var loaded = false
         @Volatile var lastLoadError: String? = null
             private set
 

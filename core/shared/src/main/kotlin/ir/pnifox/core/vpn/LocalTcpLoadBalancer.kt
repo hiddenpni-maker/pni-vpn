@@ -34,8 +34,10 @@ class LocalTcpLoadBalancer(
         if (upstreamPorts.isEmpty()) return false
         if (!running.compareAndSet(false, true)) return true
         return try {
-            val srv = ServerSocket(listenPort, 64, InetAddress.getByName(bindHost))
-            srv.reuseAddress = true
+            val srv = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(InetAddress.getByName(bindHost), listenPort), 64)
+            }
             serverSocket = srv
             executor.submit { acceptLoop(srv) }
             true

@@ -85,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -206,7 +207,8 @@ class MainActivity : ComponentActivity() {
             var showChangelogDialog by remember { mutableStateOf(false) }
 
             val installedVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.8.5" }.getOrDefault("2.8.5")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: BuildConfig.VERSION_NAME }
+                    .getOrDefault(BuildConfig.VERSION_NAME)
             }
 
             LaunchedEffect(loadedSettings?.autoCheckUpdates) {
@@ -419,8 +421,8 @@ private fun PnifoxRootScreen(
     val tabs = BottomTab.entries
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
     val uiScope = rememberCoroutineScope()
-    var activeHubSection by remember { mutableStateOf(HubSubSection.UNBLOCK) }
-    var showSettings by remember { mutableStateOf(false) }
+    var activeHubSection by rememberSaveable { mutableStateOf(HubSubSection.UNBLOCK) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showSettings) {
         showSettings = false

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -89,9 +90,11 @@ class DnsViewModel @Inject constructor(
     private val logRingBuffer: LogRingBuffer,
 ) : ViewModel() {
 
-    private val runtimeFlags = MutableStateFlow(
-        DnsRuntimeFlags(lanIps = LanNetworkHelper.detectLocalIpv4Addresses()),
-    )
+    private val runtimeFlags = MutableStateFlow(DnsRuntimeFlags())
+
+    init {
+        refreshLanIps()
+    }
 
     private val trafficFlow = combine(
         vpnController.rxSpeedBps,
@@ -232,9 +235,12 @@ class DnsViewModel @Inject constructor(
     fun testActiveRealPing() {
         if (runtimeFlags.value.isTestingPing) return
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingPing = true)
-            vpnController.refreshActiveRealDelay()
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingPing = false)
+            runtimeFlags.update { it.copy(isTestingPing = true) }
+            try {
+                vpnController.refreshActiveRealDelay()
+            } finally {
+                runtimeFlags.update { it.copy(isTestingPing = false) }
+            }
         }
     }
 
@@ -255,10 +261,13 @@ class DnsViewModel @Inject constructor(
 
         val nameserver = settings.nameserver.trim()
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isProbing = true,
-                probeStatus = "Testing ${settings.mode.label} reachability to $rawResolver...",
-            )
+            runtimeFlags.update {
+                it.copy(
+                    isProbing = true,
+                    probeStatus = "Testing ${settings.mode.label} reachability to $rawResolver...",
+                )
+            }
+            try {
             logRingBuffer.append("DnsProbe", LogLevel.INFO, "Testing ${settings.mode.label} on $rawResolver...")
             val aOut = withContext(Dispatchers.IO) {
                 when (settings.mode) {
@@ -329,7 +338,10 @@ class DnsViewModel @Inject constructor(
                     }
                 }
             }
-            runtimeFlags.value = runtimeFlags.value.copy(isProbing = false, probeStatus = status)
+            runtimeFlags.update { it.copy(probeStatus = status) }
+            } finally {
+                runtimeFlags.update { it.copy(isProbing = false) }
+            }
         }
     }
 
@@ -349,40 +361,50 @@ class DnsViewModel @Inject constructor(
                 blackoutLeakCheck -> DnsScanGoal.BLACKOUT_NS_LEAK
                 else -> DnsScanGoal.CLEAN_E2E
             }
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isScanningE2e = true,
-                e2eScanProgress = "Scanning ${rangePreset.labelEn} (${protocol.labelEn})...",
-            )
-            val results = DnsE2EScanner.scanPro(
-                rangePreset = rangePreset,
-                scanGoal = effectiveGoal,
-                protocol = protocol,
-                extraInput = extraCsv,
-                customProbeDomain = customProbeDomain,
-                tunnelNameserver = dns.nameserver,
-            ) { done, total ->
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    e2eScanProgress = "Scanned $done/$total (${protocol.labelEn})...",
+            runtimeFlags.update {
+                it.copy(
+                    isScanningE2e = true,
+                    e2eScanProgress = "Scanning ${rangePreset.labelEn} (${protocol.labelEn})...",
                 )
             }
-            val clean = results.count { it.isReachable && !it.isPoisoned }
-            val poisoned = results.count { it.isPoisoned }
-            val diagnosis = DnsE2EScanner.diagnoseBlackout(
-                results = results,
-                hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
-            )
-            logRingBuffer.append("DNS-E2E", LogLevel.INFO, "Pro scan (${rangePreset.name}/${protocol.name}): $clean clean, $poisoned poisoned. Verdict: ${diagnosis.titleEn}")
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isScanningE2e = false,
-                e2eResults = results,
-                blackoutDiagnosis = diagnosis,
-                e2eScanProgress = "Done: $clean clean, $poisoned poisoned (${results.size} tested)",
-            )
+            try {
+                val results = DnsE2EScanner.scanPro(
+                    rangePreset = rangePreset,
+                    scanGoal = effectiveGoal,
+                    protocol = protocol,
+                    extraInput = extraCsv,
+                    customProbeDomain = customProbeDomain,
+                    tunnelNameserver = dns.nameserver,
+                ) { done, total ->
+                    runtimeFlags.update {
+                        it.copy(e2eScanProgress = "Scanned $done/$total (${protocol.labelEn})...")
+                    }
+                }
+                val clean = results.count { it.isReachable && !it.isPoisoned }
+                val poisoned = results.count { it.isPoisoned }
+                val diagnosis = DnsE2EScanner.diagnoseBlackout(
+                    results = results,
+                    hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
+                )
+                logRingBuffer.append("DNS-E2E", LogLevel.INFO, "Pro scan (${rangePreset.name}/${protocol.name}): $clean clean, $poisoned poisoned. Verdict: ${diagnosis.titleEn}")
+                runtimeFlags.update {
+                    it.copy(
+                        e2eResults = results,
+                        blackoutDiagnosis = diagnosis,
+                        e2eScanProgress = "Done: $clean clean, $poisoned poisoned (${results.size} tested)",
+                    )
+                }
+            } finally {
+                runtimeFlags.update { it.copy(isScanningE2e = false) }
+            }
         }
     }
 
     fun refreshLanIps() {
-        runtimeFlags.value = runtimeFlags.value.copy(lanIps = LanNetworkHelper.detectLocalIpv4Addresses())
+        viewModelScope.launch {
+            val ips = withContext(Dispatchers.IO) { LanNetworkHelper.detectLocalIpv4Addresses() }
+            runtimeFlags.update { it.copy(lanIps = ips) }
+        }
     }
 
     fun setAllowLan(enabled: Boolean) {
@@ -431,32 +453,37 @@ class DnsViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
+            var mergedList: List<TelegramProxyEntry> = parsed
             preferencesRepo.updateDnsSettings { dns ->
                 val merged = (parsed + dns.telegramProxies)
                     .distinctBy { "${it.server}:${it.port}:${it.secret}" }
+                mergedList = merged
                 dns.copy(telegramProxies = merged)
             }
             if (probeImmediately) {
-                probeAllTelegramProxies()
+                probeAllTelegramProxies(overrideList = mergedList)
             }
         }
     }
 
-    fun probeAllTelegramProxies() {
-        val list = uiState.value.settings.telegramProxies
+    fun probeAllTelegramProxies(overrideList: List<TelegramProxyEntry>? = null) {
+        val list = overrideList ?: uiState.value.settings.telegramProxies
         if (list.isEmpty() || runtimeFlags.value.isProbingTelegramProxies) return
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isProbingTelegramProxies = true)
-            val probed = withContext(Dispatchers.IO) {
-                list.map { entry -> TelegramProxyToolkit.probeProxy(entry) }
-            }.sortedWith(
-                compareBy<TelegramProxyEntry>(
-                    { it.isReachable != true },
-                    { it.lastPingMs ?: Int.MAX_VALUE },
-                ),
-            )
-            preferencesRepo.updateDnsSettings { dns -> dns.copy(telegramProxies = probed) }
-            runtimeFlags.value = runtimeFlags.value.copy(isProbingTelegramProxies = false)
+            runtimeFlags.update { it.copy(isProbingTelegramProxies = true) }
+            try {
+                val probed = withContext(Dispatchers.IO) {
+                    list.map { entry -> TelegramProxyToolkit.probeProxy(entry) }
+                }.sortedWith(
+                    compareBy<TelegramProxyEntry>(
+                        { it.isReachable != true },
+                        { it.lastPingMs ?: Int.MAX_VALUE },
+                    ),
+                )
+                preferencesRepo.updateDnsSettings { dns -> dns.copy(telegramProxies = probed) }
+            } finally {
+                runtimeFlags.update { it.copy(isProbingTelegramProxies = false) }
+            }
         }
     }
 

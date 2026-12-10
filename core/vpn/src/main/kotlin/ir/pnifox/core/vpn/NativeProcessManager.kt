@@ -1,6 +1,7 @@
 package ir.pnifox.core.vpn
 
 import android.content.Context
+import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ir.pnifox.core.model.AetherIdentityTarget
 import ir.pnifox.core.model.AetherProtocol
@@ -74,12 +75,15 @@ class NativeProcessManager @Inject constructor(
     private var outputPumpJob: Job? = null
     private var secondaryOutputPumpJob: Job? = null
     @Volatile private var xrayStarted = false
+    @Volatile private var sniSpoofAarStarted = false
+    @Volatile private var mhrSessionActive = false
     @Volatile var activeXrayProfileId: String? = null
         private set
     @Volatile private var localDesyncServer: LocalDpiDesyncServer? = null
     @Volatile var activeSocketProtector: ((Socket) -> Unit)? = null
     @Volatile var activeDatagramProtector: ((java.net.DatagramSocket) -> Unit)? = null
     @Volatile private var officialPsiphonSessionActive = false
+    private var firefoxPanelPumpJob: Job? = null
 
     fun localDesyncBytesSnapshot(): Pair<Long, Long>? = localDesyncServer?.bytesSnapshot()
 
@@ -96,6 +100,7 @@ class NativeProcessManager @Inject constructor(
 
     fun isPrimaryDaemonAlive(): Boolean = when {
         officialPsiphonSessionActive -> officialPsiphonManager.isRunning()
+        mhrSessionActive -> mhrEngineManager.isRunning
         else -> activeProcess?.let { isProcessAlive(it) } ?: true
     }
 
@@ -999,6 +1004,8 @@ class NativeProcessManager @Inject constructor(
                         "--frag-delay", "5",
                     ).redirectErrorStream(true).start()
                     secondaryProcess = sp
+                    secondaryOutputPumpJob?.cancel()
+                    secondaryOutputPumpJob = pumpProcessOutput("SNI-Spoof", sp, AtomicReference(""))
                     logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof (libxray.so) 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
                 }
             } else {
@@ -1014,6 +1021,7 @@ class NativeProcessManager @Inject constructor(
                         Int::class.javaPrimitiveType,
                     )
                     startSpoof.invoke(null, "127.0.0.1:40443", "${profile.address}:${profile.port}", fakeSni, "fragment", 12, 5)
+                    sniSpoofAarStarted = true
                     logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof proxy 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
                 }
             }
@@ -1432,7 +1440,9 @@ class NativeProcessManager @Inject constructor(
         }.getOrDefault(false)
         if (alreadyUp) return@withContext true
 
-        runCatching { firefoxPanelProcess?.destroyForcibly() }
+        firefoxPanelPumpJob?.cancel()
+        firefoxPanelPumpJob = null
+        firefoxPanelProcess?.let { destroyProcessSafely(it) }
         ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
             dataDir = firefoxVpnDir,
             enableBridge = false,
@@ -1448,6 +1458,7 @@ class NativeProcessManager @Inject constructor(
             pb.start()
         }.getOrNull() ?: return@withContext false
         firefoxPanelProcess = proc
+        firefoxPanelPumpJob = pumpProcessOutput("FirefoxPanel", proc, AtomicReference(""))
         val deadline = System.currentTimeMillis() + 4500L
         while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
             val up = runCatching {
@@ -1467,7 +1478,9 @@ class NativeProcessManager @Inject constructor(
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
-        runCatching { firefoxPanelProcess?.destroyForcibly() }
+        firefoxPanelPumpJob?.cancel()
+        firefoxPanelPumpJob = null
+        firefoxPanelProcess?.let { destroyProcessSafely(it) }
         firefoxPanelProcess = null
         val bin = File(nativeDir, "libfirefoxvpn.so")
         if (!bin.exists()) {
@@ -1632,20 +1645,26 @@ class NativeProcessManager @Inject constructor(
                 routesFile = null,
                 forceFreshScan = false,
             )
-            val fastProc = runCatching {
-                ProcessBuilder(listOf(aetherExe.absolutePath) + fastArgs)
-                    .directory(fastDir)
-                    .redirectErrorStream(true)
-                    .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
-                    .start()
-            }.getOrNull()
+            suspend fun tryStartFastLane(timeoutMs: Long): Pair<Boolean, Boolean> {
+                val lastLineRef = AtomicReference("")
+                val proc = runCatching {
+                    ProcessBuilder(listOf(aetherExe.absolutePath) + fastArgs)
+                        .directory(fastDir)
+                        .redirectErrorStream(true)
+                        .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
+                        .start()
+                }.getOrNull() ?: return false to false
 
-            if (fastProc != null) {
-                secondaryProcess = fastProc
-                secondaryOutputPumpJob = pumpProcessOutput("PNIFOX-FastLane", fastProc, AtomicReference(""))
-                val deadline = System.currentTimeMillis() + 18_000L
-                var fastReady = false
-                while (System.currentTimeMillis() < deadline && isProcessAlive(fastProc)) {
+                secondaryProcess = proc
+                secondaryOutputPumpJob = pumpProcessOutput("PNIFOX-FastLane", proc, lastLineRef)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                var saw400 = false
+                while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
+                    val line = lastLineRef.get()
+                    if (line.contains("status: 400", ignoreCase = true) || line.contains("status 400", ignoreCase = true)) {
+                        saw400 = true
+                        break
+                    }
                     val ok = runCatching {
                         Socket().use { s ->
                             s.connect(InetSocketAddress("127.0.0.1", fastLanePort), 300)
@@ -1655,20 +1674,26 @@ class NativeProcessManager @Inject constructor(
                             s.getInputStream().read() == 0x05 && s.getInputStream().read() == 0x00
                         }
                     }.getOrDefault(false)
-                    if (ok) {
-                        fastReady = true
-                        break
-                    }
-                    delay(250L)
+                    if (ok) return true to false
+                    delay(200L)
                 }
-                if (fastReady) {
-                    fastUpstreamArg = "127.0.0.1:$fastLanePort"
-                    logs.append("PNIFOX-Core", LogLevel.INFO, "Turbo Fast Lane ready on $fastUpstreamArg")
-                } else {
-                    logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
-                    terminateProcessGracefully(fastProc)
-                    secondaryProcess = null
-                }
+                terminateProcessGracefully(proc)
+                secondaryProcess = null
+                return false to saw400
+            }
+
+            var (fastReady, saw400) = tryStartFastLane(14_000L)
+            if (!fastReady && saw400) {
+                logs.append("PNIFOX-FastLane", LogLevel.WARN, "Detected rejected WARP identity (400) on Fast Lane — resetting & re-registering...")
+                runCatching { File(fastDir, "aether-masque.toml").delete() }
+                runCatching { File(fastDir, "aether-wg.toml").delete() }
+                fastReady = tryStartFastLane(18_000L).first
+            }
+            if (fastReady) {
+                fastUpstreamArg = "127.0.0.1:$fastLanePort"
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Turbo Fast Lane ready on $fastUpstreamArg")
+            } else {
+                logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
             }
 
             // Lane 2 (Clean Foreign-IP Anti-Sanction Exit): WARP->Psiphon warmed up in background (0ms connect delay!)
@@ -1686,6 +1711,7 @@ class NativeProcessManager @Inject constructor(
                 masqueTransport = MasqueTransport.HTTP2,
                 psiphonEnabled = true,
                 psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
+                psiphonExitCountry = appSettings.pnifoxCoreExitCountry.ifBlank { "AUTO" },
                 torEnabled = false,
             )
             val cleanArgs = argBuilder.buildRunArgs(
@@ -1743,8 +1769,8 @@ class NativeProcessManager @Inject constructor(
         }
 
         onStageUpdate(
-            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.2...",
-            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.2...",
+            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.3...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.3...",
         )
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
@@ -1805,12 +1831,16 @@ class NativeProcessManager @Inject constructor(
                     }
                 }
             }.apply { isDaemon = true; start() }
-            val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline && isProcessAlive(proc) && currentCoroutineContext().isActive) {
+                delay(100L)
+            }
+            val finished = !isProcessAlive(proc)
             if (!finished) {
-                proc.destroyForcibly()
+                destroyProcessSafely(proc)
             }
             readerJob.join(1_000L)
-            out.toString().trim().ifBlank { "Completed (exit=${if (finished) proc.exitValue() else -1})" }
+            out.toString().trim().ifBlank { "Completed (exit=${if (finished) runCatching { proc.exitValue() }.getOrDefault(-1) else -1})" }
         }
     }
 
@@ -1822,6 +1852,7 @@ class NativeProcessManager @Inject constructor(
         stopAll()
         val err = mhrEngineManager.start(appSettings, aetherSettings, mhrSettings)
         if (err != null) return@withContext err
+        mhrSessionActive = true
         val socksPort = aetherSettings.localSocksPort
         repeat(24) {
             val open = runCatching {
@@ -1931,12 +1962,15 @@ class NativeProcessManager @Inject constructor(
     @Synchronized
     fun stopAll() {
         officialPsiphonSessionActive = false
+        mhrSessionActive = false
         runCatching { mhrEngineManager.stop() }
         runCatching { officialPsiphonManager.stop() }
         outputPumpJob?.cancel()
         outputPumpJob = null
         secondaryOutputPumpJob?.cancel()
         secondaryOutputPumpJob = null
+        firefoxPanelPumpJob?.cancel()
+        firefoxPanelPumpJob = null
         activeProcess?.let { proc ->
             terminateProcessGracefully(proc)
         }
@@ -1951,22 +1985,15 @@ class NativeProcessManager @Inject constructor(
         extraDnsttProcesses.clear()
         firefoxPanelProcess?.let { proc -> terminateProcessGracefully(proc) }
         firefoxPanelProcess = null
-        killOrphanedProcesses(
-            "libaether.so",
-            "libfirefoxvpn.so",
-            "libpnifoxcore.so",
-            "libpsiphon.so",
-            "libdnstt.so",
-            "libpnisingbox.so",
-            "libtor.so",
-        )
-        if (xrayStarted) {
+        killOrphanedProcesses(*ORPHAN_BINARY_NAMES)
+        if (xrayStarted || sniSpoofAarStarted) {
             runCatching {
                 val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
-                cls.getMethod("stopXray").invoke(null)
-                cls.getMethod("stopSniSpoof").invoke(null)
+                if (xrayStarted) cls.getMethod("stopXray").invoke(null)
+                if (sniSpoofAarStarted || xrayStarted) cls.getMethod("stopSniSpoof").invoke(null)
             }
             xrayStarted = false
+            sniSpoofAarStarted = false
         }
         activeXrayProfileId = null
         localDesyncServer?.stop()
@@ -1980,7 +2007,9 @@ class NativeProcessManager @Inject constructor(
             if (!isProcessAlive(proc)) return
             runCatching { Thread.sleep(45L) }
         }
-        runCatching { proc.destroyForcibly() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { proc.destroyForcibly() }
+        }
         val forceDeadline = System.currentTimeMillis() + 700L
         while (System.currentTimeMillis() < forceDeadline) {
             if (!isProcessAlive(proc)) return
@@ -1999,14 +2028,7 @@ class NativeProcessManager @Inject constructor(
     private fun ensureLocalPortFree(port: Int, tag: String, timeoutMs: Long = 2_500L) {
         if (port !in 1024..65535 || isLocalPortBindable(port)) return
         logs.append(tag, LogLevel.WARN, "Port 127.0.0.1:$port still busy before launch — cleaning orphaned core processes...")
-        killOrphanedProcesses(
-            "libaether.so",
-            "libpsiphon.so",
-            "libfirefoxvpn.so",
-            "libdnstt.so",
-            "libpnisingbox.so",
-            "libtor.so",
-        )
+        killOrphanedProcesses(*ORPHAN_BINARY_NAMES)
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (isLocalPortBindable(port)) return
@@ -2018,6 +2040,13 @@ class NativeProcessManager @Inject constructor(
      * Cleans up orphaned child daemons (e.g. libpsiphon.so holding BoltDB lock in psiphon-cache)
      * owned by this app's UID without requiring root.
      */
+    private fun destroyProcessSafely(proc: Process) {
+        runCatching { proc.destroy() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { proc.destroyForcibly() }
+        }
+    }
+
     private fun killOrphanedProcesses(vararg targetNames: String) {
         val myPid = android.os.Process.myPid()
         runCatching {
@@ -2030,5 +2059,19 @@ class NativeProcessManager @Inject constructor(
                 }
             }
         }
+    }
+
+    companion object {
+        private val ORPHAN_BINARY_NAMES = arrayOf(
+            "libaether.so",
+            "libfirefoxvpn.so",
+            "libpnifoxcore.so",
+            "libpsiphon.so",
+            "libdnstt.so",
+            "libpnisingbox.so",
+            "libtor.so",
+            "liblyrebird.so",
+            "libxray.so",
+        )
     }
 }

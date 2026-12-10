@@ -8,7 +8,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.Base64
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 data class ExportedJsonConfig(
     val engineLabel: String,
@@ -21,6 +22,7 @@ data class ExportedJsonConfig(
  * - Batch subscription URI list (newline-separated)
  * - Pretty-printed Xray or Sing-box JSON configuration
  */
+@OptIn(ExperimentalEncodingApi::class)
 object ConfigShareExporter {
 
     private val TLS_PORTS = setOf(443, 8443, 2053, 2083, 2087, 2096)
@@ -111,14 +113,14 @@ object ConfigShareExporter {
                     put("sni", profile.sni)
                     put("fp", profile.tlsFingerprint.ifBlank { "chrome" })
                 }
-                val b64 = Base64.getEncoder().encodeToString(obj.toString().toByteArray(StandardCharsets.UTF_8))
+                val b64 = Base64.Default.encode(obj.toString().toByteArray(StandardCharsets.UTF_8))
                 "vmess://$b64"
             }
 
             ProxyProtocol.SHADOWSOCKS -> {
                 val method = profile.transport.ifBlank { "aes-256-gcm" }
-                val userInfo = Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString("$method:${profile.secret}".toByteArray(StandardCharsets.UTF_8))
+                val userInfo = Base64.UrlSafe.encode("$method:${profile.secret}".toByteArray(StandardCharsets.UTF_8))
+                    .trimEnd('=')
                 "ss://$userInfo@$host:$port#$tag"
             }
 

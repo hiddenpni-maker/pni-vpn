@@ -110,7 +110,9 @@ class SubscriptionClient @Inject constructor(
                 "https://8.8.8.8/resolve?name=$hostname&type=A",
             )) {
                 val resolved = runCatching {
-                    val dohClient = OkHttpClient.Builder()
+                    val dohClient = okHttpClient.newBuilder()
+                        .proxy(Proxy.NO_PROXY)
+                        .dns(Dns.SYSTEM)
                         .connectTimeout(5, TimeUnit.SECONDS)
                         .readTimeout(5, TimeUnit.SECONDS)
                         .build()

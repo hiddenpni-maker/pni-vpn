@@ -4,6 +4,7 @@ import android.content.Context
 import ir.pnifox.core.model.AetherSettings
 import ir.pnifox.core.model.ConnectionError
 import ir.pnifox.core.model.LogLevel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -228,6 +229,9 @@ class OfficialPsiphonTunnelManager(
                 }
             }
             null
+        } catch (ce: CancellationException) {
+            stop()
+            throw ce
         } catch (t: Throwable) {
             stop()
             val cause = t.cause ?: t

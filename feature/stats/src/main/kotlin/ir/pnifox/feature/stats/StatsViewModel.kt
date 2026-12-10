@@ -117,37 +117,44 @@ class StatsViewModel @Inject constructor(
         val mode = speedTestFlow.value.mode
         val server = speedTestFlow.value.server
         val connected = stateHolder.tunnelState.value as? TunnelState.Connected
+        speedTestFlow.value = speedTestFlow.value.copy(isRunning = true)
         speedTestJob = viewModelScope.launch {
-            val app = runCatching { preferencesRepo.appSettingsFlow.first() }.getOrNull()
-            val dns = runCatching { preferencesRepo.dnsSettingsFlow.first() }.getOrNull()
-            val gaming = runCatching { preferencesRepo.gamingSettingsFlow.first() }.getOrNull()
-            val isDnsOnly = connected != null && (
-                (connected.section == ActiveSectionEngine.DNS && dns?.engineType == DnsEngineType.DNS_CHANGER) ||
-                    (connected.section == ActiveSectionEngine.GAMING && gaming?.mode == GamingMode.DNS_ANTI_SANCTION)
+            try {
+                val app = runCatching { preferencesRepo.appSettingsFlow.first() }.getOrNull()
+                val dns = runCatching { preferencesRepo.dnsSettingsFlow.first() }.getOrNull()
+                val gaming = runCatching { preferencesRepo.gamingSettingsFlow.first() }.getOrNull()
+                val isDnsOnly = connected != null && (
+                    (connected.section == ActiveSectionEngine.DNS && dns?.engineType == DnsEngineType.DNS_CHANGER) ||
+                        (connected.section == ActiveSectionEngine.GAMING && gaming?.mode == GamingMode.DNS_ANTI_SANCTION)
+                    )
+                val bypassDomestic = server == SpeedTestServer.IRAN_DOMESTIC && (app?.bypassIranEnabled == true)
+                // Note: PniVpnService excludes pnifox itself from tun0, so VPN routing goes explicitly via SOCKS5.
+                val socksPort = when {
+                    connected == null || isDnsOnly || bypassDomestic -> null
+                    else -> connected.localSocksPort.takeIf { it > 0 }
+                }
+                val routeMode = when {
+                    connected == null -> SpeedTestRouteMode.DIRECT_ISP
+                    isDnsOnly -> SpeedTestRouteMode.DNS_ONLY
+                    bypassDomestic -> SpeedTestRouteMode.DIRECT_BYPASS_IRAN
+                    socksPort != null -> SpeedTestRouteMode.TUNNEL_SOCKS5
+                    else -> SpeedTestRouteMode.DIRECT_ISP
+                }
+                val result = RealSpeedTestEngine.runSpeedTest(
+                    mode = mode,
+                    activeSocksPort = socksPort,
+                    server = server,
+                    viaSystemVpn = false,
+                    routeMode = routeMode,
+                    onProgress = { snap -> speedTestFlow.value = snap },
                 )
-            val bypassDomestic = server == SpeedTestServer.IRAN_DOMESTIC && (app?.bypassIranEnabled == true)
-            // Note: PniVpnService excludes pnifox itself from tun0, so VPN routing goes explicitly via SOCKS5.
-            val socksPort = when {
-                connected == null || isDnsOnly || bypassDomestic -> null
-                else -> connected.localSocksPort.takeIf { it > 0 }
-            }
-            val routeMode = when {
-                connected == null -> SpeedTestRouteMode.DIRECT_ISP
-                isDnsOnly -> SpeedTestRouteMode.DNS_ONLY
-                bypassDomestic -> SpeedTestRouteMode.DIRECT_BYPASS_IRAN
-                socksPort != null -> SpeedTestRouteMode.TUNNEL_SOCKS5
-                else -> SpeedTestRouteMode.DIRECT_ISP
-            }
-            val result = RealSpeedTestEngine.runSpeedTest(
-                mode = mode,
-                activeSocksPort = socksPort,
-                server = server,
-                viaSystemVpn = false,
-                routeMode = routeMode,
-                onProgress = { snap -> speedTestFlow.value = snap },
-            )
-            if (result.phase == SpeedTestPhase.DONE) {
-                speedTestHistoryFlow.value = (listOf(result) + speedTestHistoryFlow.value).take(5)
+                if (result.phase == SpeedTestPhase.DONE) {
+                    speedTestHistoryFlow.value = (listOf(result) + speedTestHistoryFlow.value).take(5)
+                }
+            } finally {
+                if (speedTestFlow.value.isRunning) {
+                    speedTestFlow.value = speedTestFlow.value.copy(isRunning = false)
+                }
             }
         }
     }

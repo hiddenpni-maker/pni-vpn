@@ -102,6 +102,12 @@ func RewriteSingleShareLink(link, newIP string, newPort int, remark string) (str
 		rawB64 := strings.TrimPrefix(link, "vmess://")
 		decoded, err := base64.StdEncoding.DecodeString(padB64(rawB64))
 		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(rawB64)
+		}
+		if err != nil {
+			decoded, err = base64.URLEncoding.DecodeString(padB64(rawB64))
+		}
+		if err != nil {
 			return "", err
 		}
 		var vm map[string]any

@@ -60,6 +60,17 @@ class LocalDpiDesyncServer(
     private data class CachedResolution(val address: InetAddress, val expiresAtMs: Long)
     private val dnsCache = ConcurrentHashMap<String, CachedResolution>()
 
+    private fun putDnsCache(key: String, address: InetAddress, expiresAtMs: Long, now: Long) {
+        if (dnsCache.size >= 256) {
+            val it = dnsCache.entries.iterator()
+            while (it.hasNext()) {
+                if (it.next().value.expiresAtMs <= now) it.remove()
+            }
+            if (dnsCache.size >= 512) dnsCache.clear()
+        }
+        dnsCache[key] = CachedResolution(address, expiresAtMs)
+    }
+
     private val dohClient = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
@@ -76,7 +87,10 @@ class LocalDpiDesyncServer(
         val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = jobScope
         val bindAddr = InetAddress.getByName(bindHost)
-        val srv = ServerSocket(listenPort, 256, bindAddr)
+        val srv = ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(bindAddr, listenPort), 256)
+        }
         serverSocket = srv
         onLog("Local DPI Desync active on $bindHost:${srv.localPort} (TLS Record+SNI Split + DoH Anti-Poison)")
 
@@ -94,6 +108,10 @@ class LocalDpiDesyncServer(
         serverSocket = null
         runCatching { scope?.cancel() }
         scope = null
+        runCatching {
+            dohClient.dispatcher.cancelAll()
+            dohClient.connectionPool.evictAll()
+        }
         dnsCache.clear()
         onLog("Local DPI Desync stopped.")
     }
@@ -175,18 +193,22 @@ class LocalDpiDesyncServer(
             val remoteIn = remote.getInputStream()
             val remoteOut = remote.getOutputStream()
 
-            // Downstream pump in background thread/coroutine while current coroutine handles initial desync + upstream
-            val downThread = Thread {
-                pumpStream(remoteIn, output, isRx = true)
-                runCatching { client.shutdownOutput() }
-            }.apply {
-                isDaemon = true
-                start()
+            // Downstream pump in managed coroutine scope instead of spawning unbounded raw threads
+            val downDone = java.util.concurrent.CountDownLatch(1)
+            val downJob = scope?.launch(Dispatchers.IO) {
+                try {
+                    pumpStream(remoteIn, output, isRx = true)
+                    runCatching { client.shutdownOutput() }
+                } finally {
+                    downDone.countDown()
+                }
             }
 
             pumpUpstreamWithDesync(input, remoteOut, targetPort)
             runCatching { remote.shutdownOutput() }
-            runCatching { downThread.join(4_000) }
+            if (downJob != null) {
+                runCatching { downDone.await(4_000, TimeUnit.MILLISECONDS) }
+            }
         } catch (_: Exception) {
             // Connection terminated normally or reset by peer
         } finally {
@@ -297,14 +319,14 @@ class LocalDpiDesyncServer(
         // 1. Clean DoH JSON lookup
         val dohResolved = resolveViaDoh(key)
         if (dohResolved != null && !isPoisonedIp(dohResolved.hostAddress.orEmpty())) {
-            dnsCache[key] = CachedResolution(dohResolved, now + 60_000L)
+            putDnsCache(key, dohResolved, now + 60_000L, now)
             return dohResolved
         }
 
         // 2. Clean direct UDP/53 wire lookup (bypasses system resolver)
         val cleanIp = resolveViaUdp53(key, preferCleanDns)
         if (cleanIp != null && !isPoisonedIp(cleanIp.hostAddress.orEmpty())) {
-            dnsCache[key] = CachedResolution(cleanIp, now + 60_000L)
+            putDnsCache(key, cleanIp, now + 60_000L, now)
             return cleanIp
         }
 

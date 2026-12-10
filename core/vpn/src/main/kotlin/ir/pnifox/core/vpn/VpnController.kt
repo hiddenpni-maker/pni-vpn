@@ -375,7 +375,7 @@ class VpnController @Inject constructor(
                         }
                         ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                         ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
-                        ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.0 (Turbo 3-Lane)" else "PNIFOX Core v0.4.0 (Auto-Pilot)"
+                        ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.3 (Turbo 3-Lane)" else "PNIFOX Core v0.4.3 (Auto-Pilot)"
                     }
                     val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
                     val dnsLabel = if (section == ActiveSectionEngine.GAMING) {
@@ -477,8 +477,9 @@ class VpnController @Inject constructor(
             }
         }
         proxyStatsBatcher = null
+        val wasConnecting = stateHolder.tunnelState.value is TunnelState.Connecting
         processManager.stopAll()
-        if (PniVpnService.isRunning) {
+        if (PniVpnService.isRunning || wasConnecting) {
             val stopIntent = Intent(context, PniVpnService::class.java).apply {
                 action = PniVpnService.ACTION_STOP
             }

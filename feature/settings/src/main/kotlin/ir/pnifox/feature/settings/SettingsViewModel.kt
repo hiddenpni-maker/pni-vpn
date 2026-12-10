@@ -39,7 +39,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -76,7 +78,11 @@ class SettingsViewModel @Inject constructor(
     private val binariesSnapshot = MutableStateFlow(binaryRegistry.inspectAll())
     private val updateChecker = AppUpdateChecker()
     private val updateStateFlow = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
-    private val detectedLanIpsFlow = MutableStateFlow(LanNetworkHelper.detectLocalIpv4Addresses())
+    private val detectedLanIpsFlow = MutableStateFlow<List<String>>(emptyList())
+
+    init {
+        refreshLanIps()
+    }
     private val appVersion: String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.0.0"
     }.getOrDefault("2.0.0")
@@ -160,36 +166,41 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             isFetchingWarpKeys.value = true
             statusBanner.value = "Registering fresh WARP keys via ${aether.warpApiPrimaryHost}..."
-            var okCount = 0
-            var lastErr = ""
-            for (tag in tags) {
-                warpKeyClient.registerFreshKey(
-                    protocolTag = tag,
-                    primaryHost = aether.warpApiPrimaryHost,
-                    fallbackHost = aether.warpApiFallbackHost,
-                ).onSuccess { keyEntity ->
-                    dataRepo.saveWarpKey(keyEntity)
-                    okCount++
-                    logRingBuffer.append("WARP", LogLevel.INFO, "Registered $tag key (device=${keyEntity.deviceId.take(8)})")
-                }.onFailure { err ->
-                    lastErr = err.message ?: "Network error"
-                    logRingBuffer.append("WARP", LogLevel.ERROR, "Failed $tag registration: $lastErr")
+            try {
+                var okCount = 0
+                var lastErr = ""
+                for (tag in tags) {
+                    warpKeyClient.registerFreshKey(
+                        protocolTag = tag,
+                        primaryHost = aether.warpApiPrimaryHost,
+                        fallbackHost = aether.warpApiFallbackHost,
+                    ).onSuccess { keyEntity ->
+                        dataRepo.saveWarpKey(keyEntity)
+                        okCount++
+                        logRingBuffer.append("WARP", LogLevel.INFO, "Registered $tag key (device=${keyEntity.deviceId.take(8)})")
+                    }.onFailure { err ->
+                        lastErr = err.message ?: "Network error"
+                        logRingBuffer.append("WARP", LogLevel.ERROR, "Failed $tag registration: $lastErr")
+                    }
                 }
+                if (okCount > 0) {
+                    preferencesRepo.updateAetherSettings { it.copy(masqueAccountRegistered = true) }
+                    statusBanner.value = "$okCount WARP key(s) saved successfully."
+                } else {
+                    statusBanner.value = "WARP key registration failed: $lastErr"
+                }
+            } finally {
+                isFetchingWarpKeys.value = false
             }
-            if (okCount > 0) {
-                preferencesRepo.updateAetherSettings { it.copy(masqueAccountRegistered = true) }
-                statusBanner.value = "$okCount WARP key(s) saved successfully."
-            } else {
-                statusBanner.value = "WARP key registration failed: $lastErr"
-            }
-            isFetchingWarpKeys.value = false
         }
     }
 
     fun clearPsiphonData() {
         viewModelScope.launch {
-            val dir = File(context.filesDir, "aether/psiphon-cache")
-            val deleted = if (dir.exists()) dir.deleteRecursively() else true
+            val deleted = withContext(Dispatchers.IO) {
+                val dir = File(context.filesDir, "aether/psiphon-cache")
+                if (dir.exists()) dir.deleteRecursively() else true
+            }
             logRingBuffer.append("Psiphon", LogLevel.INFO, "Cleared Psiphon cache directory ($deleted).")
             statusBanner.value = "Psiphon cached state cleared."
         }
@@ -244,7 +255,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun refreshLanIps() {
-        detectedLanIpsFlow.value = LanNetworkHelper.detectLocalIpv4Addresses()
+        viewModelScope.launch {
+            detectedLanIpsFlow.value = withContext(Dispatchers.IO) {
+                LanNetworkHelper.detectLocalIpv4Addresses()
+            }
+        }
     }
 
     fun exportLogs(): String = logRingBuffer.exportPlainText()

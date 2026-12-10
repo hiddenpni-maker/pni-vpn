@@ -161,7 +161,7 @@ data class DesktopUiState(
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
     val pnifoxCoreDiagOutput: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.11",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.12",
 )
 
 private data class RuntimeUiFlags(
@@ -544,31 +544,38 @@ class DesktopStateHolder {
             } else {
                 DnsScanGoal.BLACKOUT_NS_LEAK
             }
-            flags.value = flags.value.copy(
-                isScanningDnsE2e = true,
-                dnsE2eProgressText = "Scanning ${rangePreset.labelEn} (${protocol.labelEn})...",
-            )
-            val results = controller.scanDnsE2EPro(
-                rangePreset = rangePreset,
-                scanGoal = effectiveGoal,
-                protocol = protocol,
-                extraCsv = extraCsv,
-                customProbeDomain = customProbeDomain,
-            ) { done, total ->
-                flags.value = flags.value.copy(dnsE2eProgressText = "Scanned $done/$total (${protocol.labelEn})...")
+            flags.update {
+                it.copy(
+                    isScanningDnsE2e = true,
+                    dnsE2eProgressText = "Scanning ${rangePreset.labelEn} (${protocol.labelEn})...",
+                )
             }
-            val clean = results.count { it.isReachable && !it.isPoisoned }
-            val poisoned = results.count { it.isPoisoned }
-            val diagnosis = DnsE2EScanner.diagnoseBlackout(
-                results = results,
-                hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
-            )
-            flags.value = flags.value.copy(
-                isScanningDnsE2e = false,
-                dnsE2eResults = results,
-                dnsBlackoutDiagnosis = diagnosis,
-                dnsE2eProgressText = "Done: $clean clean, $poisoned poisoned (${results.size} tested)",
-            )
+            try {
+                val results = controller.scanDnsE2EPro(
+                    rangePreset = rangePreset,
+                    scanGoal = effectiveGoal,
+                    protocol = protocol,
+                    extraCsv = extraCsv,
+                    customProbeDomain = customProbeDomain,
+                ) { done, total ->
+                    flags.update { it.copy(dnsE2eProgressText = "Scanned $done/$total (${protocol.labelEn})...") }
+                }
+                val clean = results.count { it.isReachable && !it.isPoisoned }
+                val poisoned = results.count { it.isPoisoned }
+                val diagnosis = DnsE2EScanner.diagnoseBlackout(
+                    results = results,
+                    hasCustomTunnel = dns.nameserver.isNotBlank() && dns.publicKeyHex.isNotBlank(),
+                )
+                flags.update {
+                    it.copy(
+                        dnsE2eResults = results,
+                        dnsBlackoutDiagnosis = diagnosis,
+                        dnsE2eProgressText = "Done: $clean clean, $poisoned poisoned (${results.size} tested)",
+                    )
+                }
+            } finally {
+                flags.update { it.copy(isScanningDnsE2e = false) }
+            }
         }
     }
 
@@ -659,16 +666,19 @@ class DesktopStateHolder {
         val list = store.stateFlow.value.dnsSettings.telegramProxies
         if (list.isEmpty() || flags.value.isProbingTelegramProxies) return
         scope.launch {
-            flags.value = flags.value.copy(isProbingTelegramProxies = true)
-            val probed = list.map { entry -> TelegramProxyToolkit.probeProxy(entry) }
-                .sortedWith(
-                    compareBy<TelegramProxyEntry>(
-                        { it.isReachable != true },
-                        { it.lastPingMs ?: Int.MAX_VALUE },
-                    ),
-                )
-            updateDns { dns -> dns.copy(telegramProxies = probed) }
-            flags.value = flags.value.copy(isProbingTelegramProxies = false)
+            flags.update { it.copy(isProbingTelegramProxies = true) }
+            try {
+                val probed = list.map { entry -> TelegramProxyToolkit.probeProxy(entry) }
+                    .sortedWith(
+                        compareBy<TelegramProxyEntry>(
+                            { it.isReachable != true },
+                            { it.lastPingMs ?: Int.MAX_VALUE },
+                        ),
+                    )
+                updateDns { dns -> dns.copy(telegramProxies = probed) }
+            } finally {
+                flags.update { it.copy(isProbingTelegramProxies = false) }
+            }
         }
     }
 
@@ -685,33 +695,40 @@ class DesktopStateHolder {
     fun testGamingPings() {
         if (flags.value.isTestingGamingPings) return
         scope.launch {
-            flags.value = flags.value.copy(isTestingGamingPings = true)
-            val targets = IranPresetsCatalog.gameDnsPresets.map { it.address }
-            val results = ir.pnifox.core.vpn.WhiteGameOptimizer.pingPresetResolvers(
-                addresses = targets,
-                probeDomain = "auth.riotgames.com",
-            )
-            flags.value = flags.value.copy(isTestingGamingPings = false, gamingPingResults = results)
+            flags.update { it.copy(isTestingGamingPings = true) }
+            try {
+                val targets = IranPresetsCatalog.gameDnsPresets.map { it.address }
+                val results = ir.pnifox.core.vpn.WhiteGameOptimizer.pingPresetResolvers(
+                    addresses = targets,
+                    probeDomain = "auth.riotgames.com",
+                )
+                flags.update { it.copy(gamingPingResults = results) }
+            } finally {
+                flags.update { it.copy(isTestingGamingPings = false) }
+            }
         }
     }
 
     fun fetchEchConfigNow(domain: String = "cloudflare-ech.com") {
         if (flags.value.isFetchingEch) return
         scope.launch {
-            flags.value = flags.value.copy(isFetchingEch = true)
-            val echDns = store.stateFlow.value.aetherSettings.echDns
-            val res = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                EchBootstrapResolver.resolveEchConfig(domain, echDns) { msg ->
-                    logs.append("ECH", LogLevel.INFO, msg)
+            flags.update { it.copy(isFetchingEch = true) }
+            try {
+                val echDns = store.stateFlow.value.aetherSettings.echDns
+                val res = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    EchBootstrapResolver.resolveEchConfig(domain, echDns) { msg ->
+                        logs.append("ECH", LogLevel.INFO, msg)
+                    }
                 }
+                if (res != null) {
+                    store.updateAetherSettings { it.copy(echEnabled = true, echBase64Override = res.echConfigBase64) }
+                    setBanner("Smart ECH Bootstrap succeeded via ${res.sourceLabel} (${res.resolvedDomain})")
+                } else {
+                    setBanner("ECH Bootstrap could not reach DoH/DoT/UDP 53; Aether will use --ech auto.")
+                }
+            } finally {
+                flags.update { it.copy(isFetchingEch = false) }
             }
-            if (res != null) {
-                store.updateAetherSettings { it.copy(echEnabled = true, echBase64Override = res.echConfigBase64) }
-                setBanner("Smart ECH Bootstrap succeeded via ${res.sourceLabel} (${res.resolvedDomain})")
-            } else {
-                setBanner("ECH Bootstrap could not reach DoH/DoT/UDP 53; Aether will use --ech auto.")
-            }
-            flags.value = flags.value.copy(isFetchingEch = false)
         }
     }
 
@@ -785,9 +802,12 @@ class DesktopStateHolder {
     fun testActiveRealPing() {
         if (flags.value.isTestingPing) return
         scope.launch {
-            flags.value = flags.value.copy(isTestingPing = true)
-            controller.refreshActiveRealDelay()
-            flags.value = flags.value.copy(isTestingPing = false)
+            flags.update { it.copy(isTestingPing = true) }
+            try {
+                controller.refreshActiveRealDelay()
+            } finally {
+                flags.update { it.copy(isTestingPing = false) }
+            }
         }
     }
 
@@ -867,7 +887,7 @@ class DesktopStateHolder {
     fun importServerConfigs(rawText: String) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) {
-            setBanner("Paste config URI, Base64, JSON, Clash YAML, or https:// subscription link.")
+            setBanner("Paste config URI, Base64, JSON, YAML, or https:// subscription link.")
             return
         }
         if (trimmed.startsWith("pnifox://backup/", ignoreCase = true) ||
@@ -904,7 +924,7 @@ class DesktopStateHolder {
             return
         }
 
-        setBanner("No valid URI, Base64, Clash YAML, pnifox://backup token, or Xray/Sing-box/MASQUE JSON found.")
+        setBanner("No valid URI, Base64, YAML, pnifox://backup token, or Xray/Sing-box/MASQUE JSON found.")
     }
 
     fun exportBackupBundle(): PnifoxBackupBundle {
@@ -1493,33 +1513,44 @@ class DesktopStateHolder {
         if (flags.value.isTestingAllSnis) return
         val mhr = store.stateFlow.value.mhrSettings
         scope.launch {
-            flags.value = flags.value.copy(isTestingAllSnis = true)
-            for (sni in mhr.sniHosts) {
-                flags.value = flags.value.copy(testingSniHost = sni)
-                val res = controller.probeSni(mhr.googleIp, sni)
-                flags.value = flags.value.copy(sniTestResults = flags.value.sniTestResults + (sni to res))
+            flags.update { it.copy(isTestingAllSnis = true) }
+            try {
+                for (sni in mhr.sniHosts) {
+                    flags.update { it.copy(testingSniHost = sni) }
+                    val res = controller.probeSni(mhr.googleIp, sni)
+                    flags.update { it.copy(sniTestResults = it.sniTestResults + (sni to res)) }
+                }
+            } finally {
+                flags.update { it.copy(isTestingAllSnis = false, testingSniHost = null) }
             }
-            flags.value = flags.value.copy(isTestingAllSnis = false, testingSniHost = null)
         }
     }
 
     fun installMhrCaCert() {
         if (flags.value.isCaActionRunning) return
         scope.launch {
-            flags.value = flags.value.copy(isCaActionRunning = true)
-            controller.installMhrCaCert()
-                .onSuccess { msg -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = msg) }
-                .onFailure { err -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = "CA install failed: ${err.message}") }
+            flags.update { it.copy(isCaActionRunning = true) }
+            try {
+                controller.installMhrCaCert()
+                    .onSuccess { msg -> flags.update { it.copy(statusBanner = msg) } }
+                    .onFailure { err -> flags.update { it.copy(statusBanner = "CA install failed: ${err.message}") } }
+            } finally {
+                flags.update { it.copy(isCaActionRunning = false) }
+            }
         }
     }
 
     fun removeMhrCaCert() {
         if (flags.value.isCaActionRunning) return
         scope.launch {
-            flags.value = flags.value.copy(isCaActionRunning = true)
-            controller.removeMhrCaCert()
-                .onSuccess { msg -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = msg) }
-                .onFailure { err -> flags.value = flags.value.copy(isCaActionRunning = false, statusBanner = "CA removal note: ${err.message}") }
+            flags.update { it.copy(isCaActionRunning = true) }
+            try {
+                controller.removeMhrCaCert()
+                    .onSuccess { msg -> flags.update { it.copy(statusBanner = msg) } }
+                    .onFailure { err -> flags.update { it.copy(statusBanner = "CA removal note: ${err.message}") } }
+            } finally {
+                flags.update { it.copy(isCaActionRunning = false) }
+            }
         }
     }
 
@@ -1542,10 +1573,14 @@ class DesktopStateHolder {
         if (flags.value.isProbingDns) return
         val dns = store.stateFlow.value.dnsSettings
         scope.launch {
-            flags.value = flags.value.copy(isProbingDns = true, dnsProbeStatus = "Probing UDP/53 & TXT...")
-            val msg = controller.testUdpPort53AndTxt(dns.resolverAddress, dns.nameserver)
-            logs.append("DnsProbe", LogLevel.INFO, msg)
-            flags.value = flags.value.copy(isProbingDns = false, dnsProbeStatus = msg)
+            flags.update { it.copy(isProbingDns = true, dnsProbeStatus = "Probing UDP/53 & TXT...") }
+            try {
+                val msg = controller.testUdpPort53AndTxt(dns.resolverAddress, dns.nameserver)
+                logs.append("DnsProbe", LogLevel.INFO, msg)
+                flags.update { it.copy(dnsProbeStatus = msg) }
+            } finally {
+                flags.update { it.copy(isProbingDns = false) }
+            }
         }
     }
 
@@ -1561,79 +1596,104 @@ class DesktopStateHolder {
     ) {
         if (flags.value.isScanning) return
         scanJob = scope.launch {
-            flags.value = flags.value.copy(isScanning = true, scanResults = emptyList(), scanProgressText = "Sampling diverse $provider subnets (${style.labelEn})...")
-            val results = controller.runCdnScan(
-                provider = provider,
-                cidrResource = cidrFile,
-                customTargets = customTargets,
-                sni = sni,
-                count = sampleCount,
-                style = style,
-                gentleMode = gentleMode,
-                onProgress = { p ->
-                    flags.value = flags.value.copy(scanProgressText = "Probed ${p.tested}/${p.total} • Healthy: ${p.healthy}")
-                },
-                onResult = { res ->
-                    val merged = (flags.value.scanResults + res).sortedByDescending { it.score }
-                    flags.value = flags.value.copy(scanResults = merged)
-                },
-            )
-            flags.value = flags.value.copy(
-                isScanning = false,
-                scanResults = results,
-                scanProgressText = "Finished: ${results.size} diverse healthy IPs found.",
-            )
+            flags.update {
+                it.copy(
+                    isScanning = true,
+                    scanResults = emptyList(),
+                    scanProgressText = "Sampling diverse $provider subnets (${style.labelEn})...",
+                )
+            }
+            try {
+                val results = controller.runCdnScan(
+                    provider = provider,
+                    cidrResource = cidrFile,
+                    customTargets = customTargets,
+                    sni = sni,
+                    count = sampleCount,
+                    style = style,
+                    gentleMode = gentleMode,
+                    onProgress = { p ->
+                        flags.update { it.copy(scanProgressText = "Probed ${p.tested}/${p.total} • Healthy: ${p.healthy}") }
+                    },
+                    onResult = { res ->
+                        flags.update { cur ->
+                            cur.copy(scanResults = (cur.scanResults + res).sortedByDescending { it.score })
+                        }
+                    },
+                )
+                flags.update {
+                    it.copy(
+                        scanResults = results,
+                        scanProgressText = "Finished: ${results.size} diverse healthy IPs found.",
+                    )
+                }
+            } finally {
+                flags.update { it.copy(isScanning = false) }
+            }
         }
     }
 
     fun runDnsSpyOptimizer() {
         if (flags.value.isRunningDnsSpy) return
         scope.launch {
-            flags.value = flags.value.copy(isRunningDnsSpy = true)
-            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
-                probeDomain = "auth.riotgames.com",
-                verifySanctionTls = true,
-            )
-            flags.value = flags.value.copy(isRunningDnsSpy = false, dnsSpyResults = res)
+            flags.update { it.copy(isRunningDnsSpy = true) }
+            try {
+                val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
+                    probeDomain = "auth.riotgames.com",
+                    verifySanctionTls = true,
+                )
+                flags.update { it.copy(dnsSpyResults = res) }
+            } finally {
+                flags.update { it.copy(isRunningDnsSpy = false) }
+            }
         }
     }
 
     fun autoPickBestGamingDns() {
         if (flags.value.isAutoOptimizingDns || flags.value.isRunningDnsSpy) return
         scope.launch {
-            flags.value = flags.value.copy(isAutoOptimizingDns = true, autoOptimizeNote = null)
-            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
-                probeDomain = "auth.riotgames.com",
-                verifySanctionTls = true,
-            )
-            val best = ir.pnifox.core.vpn.WhiteGameOptimizer.findBestGamingDns(res)
-            val note = if (best != null) {
-                store.updateGamingSettings { it.copy(selectedDnsIp = best.resolver.ip) }
-                logs.append("GamingDNS", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
-                "Applied best DNS: ${best.resolver.nameEn} (${best.resolver.ip}) • ${best.latencyMs}ms"
-            } else {
-                "No clean direct Gaming DNS unlocked TLS — enable DPI Desync or MASQUE UDP."
+            flags.update { it.copy(isAutoOptimizingDns = true, autoOptimizeNote = null) }
+            try {
+                val res = ir.pnifox.core.vpn.WhiteGameOptimizer.runDnsSpyScan(
+                    probeDomain = "auth.riotgames.com",
+                    verifySanctionTls = true,
+                )
+                val best = ir.pnifox.core.vpn.WhiteGameOptimizer.findBestGamingDns(res)
+                val note = if (best != null) {
+                    store.updateGamingSettings { it.copy(selectedDnsIp = best.resolver.ip) }
+                    logs.append("GamingDNS", LogLevel.INFO, "Auto-selected best Gaming DNS: ${best.resolver.nameEn} (${best.resolver.ip}) ${best.latencyMs}ms")
+                    "Applied best DNS: ${best.resolver.nameEn} (${best.resolver.ip}) • ${best.latencyMs}ms"
+                } else {
+                    "No clean direct Gaming DNS unlocked TLS — enable DPI Desync or MASQUE UDP."
+                }
+                flags.update {
+                    it.copy(
+                        dnsSpyResults = res,
+                        autoOptimizeNote = note,
+                        statusBanner = note,
+                    )
+                }
+            } finally {
+                flags.update { it.copy(isAutoOptimizingDns = false) }
             }
-            flags.value = flags.value.copy(
-                isAutoOptimizingDns = false,
-                dnsSpyResults = res,
-                autoOptimizeNote = note,
-                statusBanner = note,
-            )
         }
     }
 
     fun runGameCatalogPing() {
         if (flags.value.isProbingGames) return
         scope.launch {
-            flags.value = flags.value.copy(isProbingGames = true)
-            val (socksPort, dnsIp) = gamingRouteParams()
-            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeGameCatalog(
-                activeSocksPort = socksPort,
-                selectedDnsIp = dnsIp,
-                sampleCount = 3,
-            )
-            flags.value = flags.value.copy(isProbingGames = false, gameCatalogResults = res)
+            flags.update { it.copy(isProbingGames = true) }
+            try {
+                val (socksPort, dnsIp) = gamingRouteParams()
+                val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeGameCatalog(
+                    activeSocksPort = socksPort,
+                    selectedDnsIp = dnsIp,
+                    sampleCount = 3,
+                )
+                flags.update { it.copy(gameCatalogResults = res) }
+            } finally {
+                flags.update { it.copy(isProbingGames = false) }
+            }
         }
     }
 
@@ -1641,15 +1701,19 @@ class DesktopStateHolder {
         val cleaned = rawTarget.trim()
         if (cleaned.isEmpty() || flags.value.isProbingCustomGame) return
         scope.launch {
-            flags.value = flags.value.copy(isProbingCustomGame = true)
-            val (socksPort, dnsIp) = gamingRouteParams()
-            val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeCustomGameHost(
-                rawHostPort = cleaned,
-                activeSocksPort = socksPort,
-                selectedDnsIp = dnsIp,
-                sampleCount = 5,
-            )
-            flags.value = flags.value.copy(isProbingCustomGame = false, customGamePingResult = res)
+            flags.update { it.copy(isProbingCustomGame = true) }
+            try {
+                val (socksPort, dnsIp) = gamingRouteParams()
+                val res = ir.pnifox.core.vpn.WhiteGameOptimizer.probeCustomGameHost(
+                    rawHostPort = cleaned,
+                    activeSocksPort = socksPort,
+                    selectedDnsIp = dnsIp,
+                    sampleCount = 5,
+                )
+                flags.update { it.copy(customGamePingResult = res) }
+            } finally {
+                flags.update { it.copy(isProbingCustomGame = false) }
+            }
         }
     }
 
@@ -1708,16 +1772,19 @@ class DesktopStateHolder {
             return
         }
         scope.launch {
-            flags.value = flags.value.copy(isScanning = true, statusBanner = "Testing CDN edge IPs with real TLS + SNI...")
+            flags.update { it.copy(isScanning = true, statusBanner = "Testing CDN edge IPs with real TLS + SNI...") }
             val snis = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').map { it.trim() }.filter { it.isNotBlank() }
             val sniCandidates = ir.pnifox.core.vpn.CdnEdgeAutoResolver.buildSniCandidatesForSet(aether.psiphonCdnSets, snis)
             val expanded = ir.pnifox.core.vpn.JvmCdnScanner.expandCidrs(rawIps.split(',', ';', '\n', ' '), 60)
-            val results = ir.pnifox.core.vpn.CdnEdgeAutoResolver.verifyEdgeListWithTls(
-                ips = expanded,
-                sniCandidates = sniCandidates,
-                timeoutMs = 1900,
-            )
-            flags.value = flags.value.copy(isScanning = false)
+            val results = try {
+                ir.pnifox.core.vpn.CdnEdgeAutoResolver.verifyEdgeListWithTls(
+                    ips = expanded,
+                    sniCandidates = sniCandidates,
+                    timeoutMs = 1900,
+                )
+            } finally {
+                flags.update { it.copy(isScanning = false) }
+            }
             if (results.isEmpty()) {
                 setBanner("None of ${expanded.size} CDN edge IPs passed TLS+SNI (Modem DPI?). Try Deep Modem Scan.")
             } else {
@@ -1738,26 +1805,31 @@ class DesktopStateHolder {
         if (flags.value.isScanning) return
         val aether = store.stateFlow.value.aetherSettings
         scope.launch {
-            flags.value = flags.value.copy(
-                isScanning = true,
-                statusBanner = "Deep scanning 2,200+ Akamai CIDRs with real TLS+SNI (Modem mode)...",
-            )
-            val akamaiCidrs = withContext(Dispatchers.IO) {
-                runCatching {
-                    DesktopStateHolder::class.java.getResourceAsStream("/scanner/akamai_v4.txt")?.bufferedReader(Charsets.UTF_8)?.use { r ->
-                        r.lineSequence().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toList()
-                    } ?: emptyList()
-                }.getOrDefault(emptyList())
+            flags.update {
+                it.copy(
+                    isScanning = true,
+                    statusBanner = "Deep scanning 2,200+ Akamai CIDRs with real TLS+SNI (Modem mode)...",
+                )
             }
             val snis = aether.psiphonCdnSniHostnames.split(',', ';', '\n', ' ').map { it.trim() }.filter { it.isNotBlank() }
-            val plans = ir.pnifox.core.vpn.CdnEdgeAutoResolver.resolveCascadePlans(
-                cdnSets = aether.psiphonCdnSets,
-                akamaiCidrs = akamaiCidrs,
-                preferredSnis = snis,
-                maxIpsPerBatch = 10,
-                onLog = { msg -> logs.append("Akamai-Scan", LogLevel.INFO, msg) },
-            )
-            flags.value = flags.value.copy(isScanning = false)
+            val plans = try {
+                val akamaiCidrs = withContext(Dispatchers.IO) {
+                    runCatching {
+                        DesktopStateHolder::class.java.getResourceAsStream("/scanner/akamai_v4.txt")?.bufferedReader(Charsets.UTF_8)?.use { r ->
+                            r.lineSequence().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toList()
+                        } ?: emptyList()
+                    }.getOrDefault(emptyList())
+                }
+                ir.pnifox.core.vpn.CdnEdgeAutoResolver.resolveCascadePlans(
+                    cdnSets = aether.psiphonCdnSets,
+                    akamaiCidrs = akamaiCidrs,
+                    preferredSnis = snis,
+                    maxIpsPerBatch = 10,
+                    onLog = { msg -> logs.append("Akamai-Scan", LogLevel.INFO, msg) },
+                )
+            } finally {
+                flags.update { it.copy(isScanning = false) }
+            }
             val best = plans.firstOrNull { it.ips.isNotEmpty() }
             if (best == null) {
                 setBanner("No TLS-clean CDN edge found on this modem. Try All Sets (Auto) or DNS Tunnel.")

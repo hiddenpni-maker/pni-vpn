@@ -17,7 +17,7 @@ import kotlinx.serialization.json.putJsonObject
  * Generates Windows `sing-box` 1.14+ configurations for both:
  * 1. Full VPN / Wintun Layer-3 TUN (`buildTunBridgeConfig`)
  * 2. Local System Proxy Dual-Stack Gateway (`buildSystemGatewayConfig`)
- * Both expose authenticated Clash API (`/traffic`) on `127.0.0.1:clashApiPort` so download/upload
+ * Both expose authenticated local Controller API (`/traffic`) on `127.0.0.1:clashApiPort` so download/upload
  * speeds, totals, AdBlock, and Iran whitelist rulesets work identically across all engines & modes.
  */
 object WindowsTunConfigBuilder {

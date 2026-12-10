@@ -371,44 +371,46 @@ class ServersViewModel @Inject constructor(
     }
 
     private suspend fun refreshSingleSubscription(sub: SubscriptionGroup) {
-        runtimeFlags.value = runtimeFlags.value.copy(isRefreshingSubs = true)
-        subscriptionClient.fetchSubscriptionProfiles(sub.url, sub.id)
-            .onSuccess { list ->
-                if (list.isNotEmpty()) {
-                    dataRepo.deleteGroupProfiles(sub.id)
-                    dataRepo.saveProfiles(list)
-                    dataRepo.saveSubscription(
-                        sub.copy(profileCount = list.size, lastUpdatedEpochMs = System.currentTimeMillis()),
-                    )
-                    if (uiState.value.activeProfile == null) {
-                        preferencesRepo.updateAppSettings { it.copy(activeProfileId = list.first().id) }
+        runtimeFlags.update { it.copy(isRefreshingSubs = true) }
+        try {
+            subscriptionClient.fetchSubscriptionProfiles(sub.url, sub.id)
+                .onSuccess { list ->
+                    if (list.isNotEmpty()) {
+                        dataRepo.deleteGroupProfiles(sub.id)
+                        dataRepo.saveProfiles(list)
+                        dataRepo.saveSubscription(
+                            sub.copy(profileCount = list.size, lastUpdatedEpochMs = System.currentTimeMillis()),
+                        )
+                        if (uiState.value.activeProfile == null) {
+                            preferencesRepo.updateAppSettings { it.copy(activeProfileId = list.first().id) }
+                        }
+                        runtimeFlags.update { it.copy(statusMessage = "Synced '${sub.name}': ${list.size} servers.") }
+                    } else {
+                        runtimeFlags.update { it.copy(statusMessage = "'${sub.name}' returned 0 valid servers.") }
                     }
-                    runtimeFlags.value = runtimeFlags.value.copy(
-                        statusMessage = "Synced '${sub.name}': ${list.size} servers.",
-                    )
-                } else {
-                    runtimeFlags.value = runtimeFlags.value.copy(
-                        statusMessage = "'${sub.name}' returned 0 valid servers.",
-                    )
                 }
-            }
-            .onFailure { err ->
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    statusMessage = "Subscription sync failed (${sub.name}): ${err.message}",
-                )
-            }
-        runtimeFlags.value = runtimeFlags.value.copy(isRefreshingSubs = false)
+                .onFailure { err ->
+                    runtimeFlags.update { it.copy(statusMessage = "Subscription sync failed (${sub.name}): ${err.message}") }
+                }
+        } finally {
+            runtimeFlags.update { it.copy(isRefreshingSubs = false) }
+        }
     }
 
     fun testActiveRealPing() {
         if (runtimeFlags.value.isTestingActivePing) return
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingActivePing = true)
-            val ms = vpnController.refreshActiveRealDelay()
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isTestingActivePing = false,
-                statusMessage = if (ms != null) "Active tunnel Real Delay: ${ms}ms" else "Active tunnel Real Delay timed out.",
-            )
+            runtimeFlags.update { it.copy(isTestingActivePing = true) }
+            try {
+                val ms = vpnController.refreshActiveRealDelay()
+                runtimeFlags.update {
+                    it.copy(
+                        statusMessage = if (ms != null) "Active tunnel Real Delay: ${ms}ms" else "Active tunnel Real Delay timed out.",
+                    )
+                }
+            } finally {
+                runtimeFlags.update { it.copy(isTestingActivePing = false) }
+            }
         }
     }
 
@@ -529,18 +531,24 @@ class ServersViewModel @Inject constructor(
 
     private suspend fun runSingleTcpPing(profile: ProxyProfile): Int? {
         runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds + profile.id) }
-        val ms = withContext(Dispatchers.IO) {
-            ServerListMaintenance.probeTcpConnectMs(profile.address, profile.port)
+        val ms = try {
+            withContext(Dispatchers.IO) {
+                ServerListMaintenance.probeTcpConnectMs(profile.address, profile.port)
+            }
+        } finally {
+            runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
         }
-        runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
         dataRepo.saveProfile(profile.copy(lastPingMs = ms ?: -1))
         return ms
     }
 
     private suspend fun runSingleRealPing(profile: ProxyProfile): ProfilePingResult {
         runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds + profile.id) }
-        val res = realDelayProber.measureProfileRealDelayMs(profile, uiState.value.appSettings)
-        runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
+        val res = try {
+            realDelayProber.measureProfileRealDelayMs(profile, uiState.value.appSettings)
+        } finally {
+            runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
+        }
         when (res) {
             is ProfilePingResult.Success -> dataRepo.saveProfile(profile.copy(lastPingMs = res.latencyMs))
             is ProfilePingResult.Failed -> dataRepo.saveProfile(profile.copy(lastPingMs = -1))
@@ -621,7 +629,12 @@ class ServersViewModel @Inject constructor(
     }
 
     fun deleteProfile(id: String) {
-        viewModelScope.launch { dataRepo.deleteProfile(id) }
+        viewModelScope.launch {
+            dataRepo.deleteProfile(id)
+            preferencesRepo.updateAppSettings { cur ->
+                if (cur.activeProfileId == id) cur.copy(activeProfileId = null) else cur
+            }
+        }
     }
 
     fun deleteAllProfiles() {
@@ -638,62 +651,70 @@ class ServersViewModel @Inject constructor(
     fun importPublicFreeConfigs() {
         if (runtimeFlags.value.isRefreshingSubs) return
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isRefreshingSubs = true,
-                statusMessage = "Testing public servers & selecting top 4 working nodes...",
-            )
-            val activeSocksPort = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
-            val proxy = activeSocksPort?.takeIf { it > 0 }?.let {
-                java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", it))
-            }
-            val feeds = listOf(
-                "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
-                "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
-            )
-            val candidates = mutableListOf<ProxyProfile>()
-            for (url in feeds) {
-                subscriptionClient.fetchSubscriptionProfiles(
-                    url = url,
-                    groupId = "manual",
-                    proxy = proxy,
-                ).onSuccess { list ->
-                    candidates += list
-                }
-                if (candidates.size >= 30) break
-            }
-            val top4 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val unique = candidates
-                    .filter { it.address.isNotBlank() && it.port in 1..65535 }
-                    .distinctBy { "${it.address}:${it.port}" }
-                    .take(28)
-                val alive = kotlinx.coroutines.coroutineScope {
-                    unique.map { p ->
-                        async {
-                            val ms = runCatching {
-                                val t0 = System.nanoTime()
-                                java.net.Socket().use { s ->
-                                    s.connect(java.net.InetSocketAddress(p.address, p.port), 1800)
-                                }
-                                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-                            }.getOrNull()
-                            if (ms != null) p.copy(lastPingMs = ms) else null
-                        }
-                    }.awaitAll().filterNotNull()
-                }
-                alive.sortedBy { it.lastPingMs ?: Int.MAX_VALUE }.take(4)
-            }
-            if (top4.isEmpty()) {
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    isRefreshingSubs = false,
-                    statusMessage = "No responsive public servers found on this network right now. Try again or use Unblock (MASQUE + Psiphon).",
+            runtimeFlags.update {
+                it.copy(
+                    isRefreshingSubs = true,
+                    statusMessage = "Testing public servers & selecting top 4 working nodes...",
                 )
-            } else {
-                dataRepo.saveProfiles(top4)
-                preferencesRepo.updateAppSettings { it.copy(activeProfileId = top4.first().id) }
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    isRefreshingSubs = false,
-                    statusMessage = "Added ${top4.size} verified working servers (fastest: ${top4.first().lastPingMs}ms).",
+            }
+            try {
+                val activeSocksPort = (vpnController.tunnelState.value as? TunnelState.Connected)?.localSocksPort
+                val proxy = activeSocksPort?.takeIf { it > 0 }?.let {
+                    java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", it))
+                }
+                val feeds = listOf(
+                    "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt",
+                    "https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix",
                 )
+                val candidates = mutableListOf<ProxyProfile>()
+                for (url in feeds) {
+                    subscriptionClient.fetchSubscriptionProfiles(
+                        url = url,
+                        groupId = "manual",
+                        proxy = proxy,
+                    ).onSuccess { list ->
+                        candidates += list
+                    }
+                    if (candidates.size >= 30) break
+                }
+                val top4 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val unique = candidates
+                        .filter { it.address.isNotBlank() && it.port in 1..65535 }
+                        .distinctBy { "${it.address}:${it.port}" }
+                        .take(28)
+                    val alive = kotlinx.coroutines.coroutineScope {
+                        unique.map { p ->
+                            async {
+                                val ms = runCatching {
+                                    val t0 = System.nanoTime()
+                                    java.net.Socket().use { s ->
+                                        s.connect(java.net.InetSocketAddress(p.address, p.port), 1800)
+                                    }
+                                    ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                                }.getOrNull()
+                                if (ms != null) p.copy(lastPingMs = ms) else null
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+                    alive.sortedBy { it.lastPingMs ?: Int.MAX_VALUE }.take(4)
+                }
+                if (top4.isEmpty()) {
+                    runtimeFlags.update {
+                        it.copy(
+                            statusMessage = "No responsive public servers found on this network right now. Try again or use Unblock (MASQUE + Psiphon).",
+                        )
+                    }
+                } else {
+                    dataRepo.saveProfiles(top4)
+                    preferencesRepo.updateAppSettings { it.copy(activeProfileId = top4.first().id) }
+                    runtimeFlags.update {
+                        it.copy(
+                            statusMessage = "Added ${top4.size} verified working servers (fastest: ${top4.first().lastPingMs}ms).",
+                        )
+                    }
+                }
+            } finally {
+                runtimeFlags.update { it.copy(isRefreshingSubs = false) }
             }
         }
     }

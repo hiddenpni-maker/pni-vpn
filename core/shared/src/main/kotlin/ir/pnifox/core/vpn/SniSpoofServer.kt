@@ -19,7 +19,8 @@ class SniSpoofServer {
     @Volatile
     private var serverSocket: ServerSocket? = null
     private val running = AtomicBoolean(false)
-    private var pool = Executors.newCachedThreadPool()
+    @Volatile
+    private var pool: java.util.concurrent.ExecutorService? = null
 
     val isRunning: Boolean
         get() = running.get()
@@ -36,17 +37,20 @@ class SniSpoofServer {
         socketProtector: ((Socket) -> Unit)? = null,
     ) {
         stop()
-        pool = Executors.newCachedThreadPool()
+        val exec = Executors.newCachedThreadPool { r ->
+            Thread(r, "pnifox-sni-spoof").apply { isDaemon = true }
+        }
+        pool = exec
         val ss = ServerSocket()
         ss.reuseAddress = true
         ss.bind(InetSocketAddress(InetAddress.getByName(listenHost), listenPort))
         serverSocket = ss
         running.set(true)
 
-        pool.execute {
+        exec.execute {
             while (running.get() && !ss.isClosed) {
                 val client = runCatching { ss.accept() }.getOrNull() ?: break
-                pool.execute {
+                exec.execute {
                     handleConnection(client, targetHost, targetPort, fakeSni, method, fragLen, fragDelayMs, socketProtector)
                 }
             }
@@ -57,7 +61,8 @@ class SniSpoofServer {
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
-        runCatching { pool.shutdownNow() }
+        runCatching { pool?.shutdownNow() }
+        pool = null
     }
 
     private fun handleConnection(
@@ -95,9 +100,23 @@ class SniSpoofServer {
                     rOut.flush()
                 }
 
-                val t1 = Thread { pipe(c.getInputStream(), rOut) }.apply { isDaemon = true; start() }
+                val upDone = java.util.concurrent.CountDownLatch(1)
+                val exec = pool
+                if (exec != null && !exec.isShutdown) {
+                    exec.execute {
+                        try {
+                            pipe(c.getInputStream(), rOut)
+                            runCatching { remote.shutdownOutput() }
+                        } finally {
+                            upDone.countDown()
+                        }
+                    }
+                } else {
+                    upDone.countDown()
+                }
                 pipe(remote.getInputStream(), c.getOutputStream())
-                runCatching { t1.join(500) }
+                runCatching { c.shutdownOutput() }
+                runCatching { upDone.await(1_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
             }.also {
                 runCatching { remote.close() }
             }

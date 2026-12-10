@@ -150,6 +150,10 @@ func ProbeTLS(ctx context.Context, ip string, port int, sni string, timeout time
 }
 
 func sampleCandidateIPs(count int) []string {
+	maxUnique := len(DefaultMasquePrefixes) * 254
+	if count > maxUnique {
+		count = maxUnique
+	}
 	seen := make(map[string]struct{}, count)
 	out := make([]string, 0, count)
 	for len(out) < count {

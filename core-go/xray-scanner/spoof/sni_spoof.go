@@ -137,16 +137,23 @@ func handleConn(client net.Conn, cfg Config) {
 		}
 	}
 
-	errCh := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		_, e := io.Copy(remote, client)
-		errCh <- e
+		defer wg.Done()
+		_, _ = io.Copy(remote, client)
+		if tc, ok := remote.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		}
 	}()
 	go func() {
-		_, e := io.Copy(client, remote)
-		errCh <- e
+		defer wg.Done()
+		_, _ = io.Copy(client, remote)
+		if tc, ok := client.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		}
 	}()
-	<-errCh
+	wg.Wait()
 }
 
 func writeFragmented(dst net.Conn, data []byte, fragLen int, delay time.Duration) error {

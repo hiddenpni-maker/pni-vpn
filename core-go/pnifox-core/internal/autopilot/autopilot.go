@@ -65,7 +65,7 @@ func ProbeNetwork(ctx context.Context, targetHostPort, sni string) Diagnosis {
 	}()
 	go func() {
 		defer wg.Done()
-		udpOK = probeUDPReachable(probeCtx, "1.1.1.1:53")
+		udpOK = probeUDPReachable(probeCtx, targetHostPort)
 	}()
 	wg.Wait()
 
@@ -168,6 +168,8 @@ func probeTLSMode(ctx context.Context, addr, sni string, frag antidpi.FragmentCo
 }
 
 func probeUDPReachable(ctx context.Context, addr string) bool {
+	// Send a 1200-byte QUIC Version Negotiation trigger (unsupported version 0x0a0a0a0a)
+	// to UDP/443 instead of UDP/53 so ISP transparent DNS proxies cannot fake UDP openness.
 	d := &net.Dialer{Timeout: 2 * time.Second}
 	c, err := d.DialContext(ctx, "udp", addr)
 	if err != nil {
@@ -175,16 +177,17 @@ func probeUDPReachable(ctx context.Context, addr string) bool {
 	}
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(1800 * time.Millisecond))
-	// Minimal DNS A query for one.one.one.one
-	dnsQuery := []byte{
-		0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-		0x03, 'o', 'n', 'e', 0x03, 'o', 'n', 'e', 0x03, 'o', 'n', 'e', 0x03, 'o', 'n', 'e', 0x00,
-		0x00, 0x01, 0x00, 0x01,
-	}
-	if _, err := c.Write(dnsQuery); err != nil {
+	pkt := make([]byte, 1200)
+	pkt[0] = 0xC0 // QUIC Long Header (Initial)
+	pkt[1], pkt[2], pkt[3], pkt[4] = 0x0a, 0x0a, 0x0a, 0x0a // GREASE version -> triggers Version Negotiation
+	pkt[5] = 0x08 // DCID len = 8
+	pkt[6], pkt[7], pkt[8], pkt[9] = 0x50, 0x4e, 0x49, 0x46
+	pkt[10], pkt[11], pkt[12], pkt[13] = 0x4f, 0x58, 0x01, 0x02
+	pkt[14] = 0x00 // SCID len = 0
+	if _, err := c.Write(pkt); err != nil {
 		return false
 	}
-	buf := make([]byte, 128)
+	buf := make([]byte, 256)
 	n, err := c.Read(buf)
-	return err == nil && n >= 12
+	return err == nil && n >= 7 && (buf[0]&0x80) != 0
 }

@@ -15,8 +15,9 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
-import java.util.Base64
 import java.util.UUID
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 enum class SlipnetProtocolKind {
     DNSTT,
@@ -43,6 +44,7 @@ data class SlipnetImportedConfig(
  * Parses `slipnet://<BASE64_JSON>`, `dnstt://`, and `slipstream://` blackout links
  * into ready-to-apply `DnsTunnelSettings` fields with clear user compatibility notes.
  */
+@OptIn(ExperimentalEncodingApi::class)
 object SlipnetLinkParser {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -182,7 +184,7 @@ object SlipnetLinkParser {
     private fun decodeFlexibleBase64(input: String): String {
         val cleaned = input.trim().replace("\n", "").replace("\r", "").replace('-', '+').replace('_', '/')
         val padded = cleaned + "=".repeat((4 - cleaned.length % 4) % 4)
-        return String(Base64.getDecoder().decode(padded), StandardCharsets.UTF_8)
+        return String(Base64.Default.decode(padded), StandardCharsets.UTF_8)
     }
 }
 

@@ -195,69 +195,72 @@ class ScannerViewModel @Inject constructor(
         val snapshot = cfg.value
         scanJob = viewModelScope.launch {
             cfg.value = snapshot.copy(isScanning = true, progressLabel = "Sampling diverse subnets...", statusNote = null)
-            val candidates = loadCandidateIps(snapshot.provider, snapshot.candidateCount)
-            val effectivePort = if (snapshot.provider == ScanProvider.AKAMAI) 443 else (snapshot.portText.toIntOrNull()?.coerceIn(1, 65535) ?: 443)
-            val ports = when {
-                snapshot.provider == ScanProvider.AKAMAI -> listOf(443)
-                snapshot.provider == ScanProvider.WARP && snapshot.scanStyle == ScanStyle.DEEP_MULTIPORT ->
-                    listOf(443, 8443, 4443, 2408)
-                snapshot.scanStyle == ScanStyle.DEEP_MULTIPORT ->
-                    (listOf(effectivePort) + snapshot.scanStyle.ports).distinct()
-                else -> listOf(effectivePort)
-            }
-            val rawResults = JvmCdnScanner.scanCandidates(
-                ips = candidates,
-                ports = ports,
-                provider = snapshot.provider.name.lowercase(),
-                sni = snapshot.sniHost,
-                style = snapshot.scanStyle,
-                testTls = snapshot.enableTlsAndSpeedTest,
-                measureColoAndSpeed = snapshot.enableTlsAndSpeedTest,
-                gentleMode = snapshot.gentleMode,
-                onProgress = { p ->
-                    cfg.value = cfg.value.copy(progressLabel = "Probed ${p.tested}/${p.total} • Clean: ${p.healthy}")
-                },
-            )
-            val discovered = rawResults.map { r ->
-                val itemScore = (100 - (r.latencyMs / 6) - (r.lossPct.toInt() / 2) - (r.jitterMs / 4) +
-                    (if (r.tlsHandshakeMs != null) 10 else 0) +
-                    (if (r.downloadSpeedKbps >= 500) 12 else if (r.downloadSpeedKbps >= 150) 6 else 0)).coerceIn(5, 100)
-                val tier = when {
-                    r.lossPct == 0.0 && r.latencyMs < 130 && (r.tlsHandshakeMs != null || r.downloadSpeedKbps > 200) -> ScanSpeedTier.S_PLUS
-                    r.lossPct == 0.0 && r.latencyMs < 220 -> ScanSpeedTier.A
-                    r.lossPct <= 35.0 && r.latencyMs < 400 -> ScanSpeedTier.B
-                    else -> ScanSpeedTier.C
+            try {
+                val candidates = loadCandidateIps(snapshot.provider, snapshot.candidateCount)
+                val effectivePort = if (snapshot.provider == ScanProvider.AKAMAI) 443 else (snapshot.portText.toIntOrNull()?.coerceIn(1, 65535) ?: 443)
+                val ports = when {
+                    snapshot.provider == ScanProvider.AKAMAI -> listOf(443)
+                    snapshot.provider == ScanProvider.WARP && snapshot.scanStyle == ScanStyle.DEEP_MULTIPORT ->
+                        listOf(443, 8443, 4443, 2408)
+                    snapshot.scanStyle == ScanStyle.DEEP_MULTIPORT ->
+                        (listOf(effectivePort) + snapshot.scanStyle.ports).distinct()
+                    else -> listOf(effectivePort)
                 }
-                ScanResultItem(
-                    id = UUID.randomUUID().toString(),
-                    ip = r.ip,
-                    provider = snapshot.provider,
-                    port = r.port,
-                    latencyMs = r.latencyMs,
-                    minLatencyMs = r.minLatencyMs,
-                    jitterMs = r.jitterMs,
-                    packetLossPct = r.lossPct.toInt(),
-                    tlsHandshakeMs = r.tlsHandshakeMs,
-                    downloadSpeedKbps = r.downloadSpeedKbps,
-                    colo = r.colo,
-                    stabilityScore = itemScore,
-                    tier = tier,
-                    scannedAtEpochMs = System.currentTimeMillis(),
+                val rawResults = JvmCdnScanner.scanCandidates(
+                    ips = candidates,
+                    ports = ports,
+                    provider = snapshot.provider.name.lowercase(),
+                    sni = snapshot.sniHost,
+                    style = snapshot.scanStyle,
+                    testTls = snapshot.enableTlsAndSpeedTest,
+                    measureColoAndSpeed = snapshot.enableTlsAndSpeedTest,
+                    gentleMode = snapshot.gentleMode,
+                    onProgress = { p ->
+                        cfg.value = cfg.value.copy(progressLabel = "Probed ${p.tested}/${p.total} • Clean: ${p.healthy}")
+                    },
                 )
-            }
+                val discovered = rawResults.map { r ->
+                    val itemScore = (100 - (r.latencyMs / 6) - (r.lossPct.toInt() / 2) - (r.jitterMs / 4) +
+                        (if (r.tlsHandshakeMs != null) 10 else 0) +
+                        (if (r.downloadSpeedKbps >= 500) 12 else if (r.downloadSpeedKbps >= 150) 6 else 0)).coerceIn(5, 100)
+                    val tier = when {
+                        r.lossPct == 0.0 && r.latencyMs < 130 && (r.tlsHandshakeMs != null || r.downloadSpeedKbps > 200) -> ScanSpeedTier.S_PLUS
+                        r.lossPct == 0.0 && r.latencyMs < 220 -> ScanSpeedTier.A
+                        r.lossPct <= 35.0 && r.latencyMs < 400 -> ScanSpeedTier.B
+                        else -> ScanSpeedTier.C
+                    }
+                    ScanResultItem(
+                        id = UUID.randomUUID().toString(),
+                        ip = r.ip,
+                        provider = snapshot.provider,
+                        port = r.port,
+                        latencyMs = r.latencyMs,
+                        minLatencyMs = r.minLatencyMs,
+                        jitterMs = r.jitterMs,
+                        packetLossPct = r.lossPct.toInt(),
+                        tlsHandshakeMs = r.tlsHandshakeMs,
+                        downloadSpeedKbps = r.downloadSpeedKbps,
+                        colo = r.colo,
+                        stabilityScore = itemScore,
+                        tier = tier,
+                        scannedAtEpochMs = System.currentTimeMillis(),
+                    )
+                }
 
-            if (discovered.isNotEmpty()) {
-                dataRepo.replaceScanResults(snapshot.provider, discovered.sortedByDescending { it.stabilityScore })
+                if (discovered.isNotEmpty()) {
+                    dataRepo.replaceScanResults(snapshot.provider, discovered.sortedByDescending { it.stabilityScore })
+                }
+                cfg.value = cfg.value.copy(
+                    progressLabel = "Finished: ${discovered.size}/${candidates.size} diverse reachable IPs",
+                    statusNote = if (discovered.isEmpty()) {
+                        "No clean TCP/TLS responses on port ${snapshot.port}. Try Deep Multi-Port or different CDN provider."
+                    } else {
+                        "Found ${discovered.size} IPs across diverse subnets ranked by ping, loss, jitter, and download speed."
+                    },
+                )
+            } finally {
+                cfg.value = cfg.value.copy(isScanning = false)
             }
-            cfg.value = cfg.value.copy(
-                isScanning = false,
-                progressLabel = "Finished: ${discovered.size}/${candidates.size} diverse reachable IPs",
-                statusNote = if (discovered.isEmpty()) {
-                    "No clean TCP/TLS responses on port ${snapshot.port}. Try Deep Multi-Port or different CDN provider."
-                } else {
-                    "Found ${discovered.size} IPs across diverse subnets ranked by ping, loss, jitter, and download speed."
-                },
-            )
         }
     }
 

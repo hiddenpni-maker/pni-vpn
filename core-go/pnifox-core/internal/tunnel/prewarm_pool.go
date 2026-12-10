@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,9 +20,11 @@ type PreWarmPool struct {
 	maxTTL time.Duration
 	size   int
 
-	mu      sync.Mutex
-	entries []warmEntry
-	closed  bool
+	mu           sync.Mutex
+	entries      []warmEntry
+	closed       bool
+	poolCtx      context.Context
+	replenishing atomic.Bool
 }
 
 // NewPreWarmPool creates a proactive rotation pool with the given capacity and max age (e.g. 9s).
@@ -41,6 +44,9 @@ func NewPreWarmPool(size int, maxTTL time.Duration, dialFn func(ctx context.Cont
 
 // Start launches the background warmer & pre-freeze evictor until ctx is cancelled.
 func (p *PreWarmPool) Start(ctx context.Context) {
+	p.mu.Lock()
+	p.poolCtx = ctx
+	p.mu.Unlock()
 	go func() {
 		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
@@ -66,8 +72,12 @@ func (p *PreWarmPool) Acquire(ctx context.Context) (net.Conn, bool, error) {
 		e := p.entries[0]
 		p.entries = p.entries[1:]
 		if now.Sub(e.createdAt) < p.maxTTL {
+			bgCtx := p.poolCtx
+			if bgCtx == nil {
+				bgCtx = context.Background()
+			}
 			p.mu.Unlock()
-			go p.replenish(context.Background())
+			go p.replenish(bgCtx)
 			return e.conn, true, nil
 		}
 		_ = e.conn.Close()
@@ -94,6 +104,10 @@ func (p *PreWarmPool) evictExpired() {
 }
 
 func (p *PreWarmPool) replenish(ctx context.Context) {
+	if !p.replenishing.CompareAndSwap(false, true) {
+		return
+	}
+	defer p.replenishing.Store(false)
 	p.mu.Lock()
 	if p.closed || len(p.entries) >= p.size {
 		p.mu.Unlock()

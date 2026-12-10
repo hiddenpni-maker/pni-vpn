@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 class WindowsStore(
     val dataDir: File = defaultDataDir(),
@@ -54,22 +56,39 @@ class WindowsStore(
                     echBase64Override = "",
                 ),
             )
-            runCatching {
-                stateFile.writeText(json.encodeToString(migrated), Charsets.UTF_8)
-            }
+            writeStateAtomically(migrated)
             return migrated
         }
         return loaded
+    }
+
+    private fun writeStateAtomically(state: DesktopPersistedState) {
+        runCatching {
+            dataDir.mkdirs()
+            val tmpFile = File(dataDir, "pnifox-state.json.tmp")
+            tmpFile.writeText(json.encodeToString(state), Charsets.UTF_8)
+            try {
+                Files.move(
+                    tmpFile.toPath(),
+                    stateFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: Throwable) {
+                Files.move(
+                    tmpFile.toPath(),
+                    stateFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        }
     }
 
     fun update(transform: (DesktopPersistedState) -> DesktopPersistedState): DesktopPersistedState {
         synchronized(lock) {
             val updated = transform(_stateFlow.value)
             _stateFlow.value = updated
-            runCatching {
-                dataDir.mkdirs()
-                stateFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
-            }
+            writeStateAtomically(updated)
             return updated
         }
     }
@@ -138,9 +157,13 @@ class WindowsStore(
     }
 
     fun deleteSubscription(id: String) = update { cur ->
+        val remaining = cur.profiles.filterNot { it.groupId == id }
+        val activeStillExists = cur.appSettings.activeProfileId == null ||
+            remaining.any { it.id == cur.appSettings.activeProfileId }
         cur.copy(
             subscriptions = cur.subscriptions.filterNot { it.id == id },
-            profiles = cur.profiles.filterNot { it.groupId == id },
+            profiles = remaining,
+            appSettings = if (activeStillExists) cur.appSettings else cur.appSettings.copy(activeProfileId = null),
         )
     }
 
@@ -163,10 +186,7 @@ class WindowsStore(
             pendingTrafficBytes += (rxDelta.coerceAtLeast(0L) + txDelta.coerceAtLeast(0L))
             if (flushNow || pendingTrafficBytes >= 65_536L) {
                 pendingTrafficBytes = 0L
-                runCatching {
-                    dataDir.mkdirs()
-                    stateFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
-                }
+                writeStateAtomically(updated)
             }
         }
     }
@@ -174,10 +194,7 @@ class WindowsStore(
     fun flushState() {
         synchronized(lock) {
             pendingTrafficBytes = 0L
-            runCatching {
-                dataDir.mkdirs()
-                stateFile.writeText(json.encodeToString(_stateFlow.value), Charsets.UTF_8)
-            }
+            writeStateAtomically(_stateFlow.value)
         }
     }
 

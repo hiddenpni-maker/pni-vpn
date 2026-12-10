@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -210,19 +211,17 @@ class MhrViewModel @Inject constructor(
         if (runtimeFlags.value.isDetectingIp) return
         val domain = uiState.value.settings.frontDomain.trim().ifBlank { "www.google.com" }
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isDetectingIp = true, statusMessage = "Resolving $domain edge IP...")
-            val resolved = mhrEngineManager.autoDetectGoogleIp(domain)
-            if (resolved != null) {
-                preferencesRepo.updateMhrSettings { it.copy(googleIp = resolved) }
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    isDetectingIp = false,
-                    statusMessage = "Detected google_ip = $resolved",
-                )
-            } else {
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    isDetectingIp = false,
-                    statusMessage = "Failed to auto-detect IPv4 for $domain",
-                )
+            runtimeFlags.update { it.copy(isDetectingIp = true, statusMessage = "Resolving $domain edge IP...") }
+            try {
+                val resolved = mhrEngineManager.autoDetectGoogleIp(domain)
+                if (resolved != null) {
+                    preferencesRepo.updateMhrSettings { it.copy(googleIp = resolved) }
+                    runtimeFlags.update { it.copy(statusMessage = "Detected google_ip = $resolved") }
+                } else {
+                    runtimeFlags.update { it.copy(statusMessage = "Failed to auto-detect IPv4 for $domain") }
+                }
+            } finally {
+                runtimeFlags.update { it.copy(isDetectingIp = false) }
             }
         }
     }
@@ -245,13 +244,18 @@ class MhrViewModel @Inject constructor(
         if (runtimeFlags.value.testingSniHost != null) return
         val ip = uiState.value.settings.googleIp.trim().ifBlank { "216.239.38.120" }
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(testingSniHost = host)
-            val res = mhrEngineManager.testSni(ip, host)
-            runtimeFlags.value = runtimeFlags.value.copy(
-                testingSniHost = null,
-                sniResults = runtimeFlags.value.sniResults + (host to res),
-                statusMessage = if (res.ok) "$host -> ${res.latencyMs}ms OK" else "$host failed: ${res.error}",
-            )
+            runtimeFlags.update { it.copy(testingSniHost = host) }
+            try {
+                val res = mhrEngineManager.testSni(ip, host)
+                runtimeFlags.update {
+                    it.copy(
+                        sniResults = it.sniResults + (host to res),
+                        statusMessage = if (res.ok) "$host -> ${res.latencyMs}ms OK" else "$host failed: ${res.error}",
+                    )
+                }
+            } finally {
+                runtimeFlags.update { it.copy(testingSniHost = null) }
+            }
         }
     }
 
@@ -261,21 +265,23 @@ class MhrViewModel @Inject constructor(
         val pool = uiState.value.settings.sniHosts
         if (pool.isEmpty()) return
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingSnis = true, statusMessage = "Testing ${pool.size} SNIs via $ip...")
-            var okCount = 0
-            for (sni in pool) {
-                runtimeFlags.value = runtimeFlags.value.copy(testingSniHost = sni)
-                val res = mhrEngineManager.testSni(ip, sni)
-                if (res.ok) okCount++
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    sniResults = runtimeFlags.value.sniResults + (sni to res),
-                )
+            runtimeFlags.update { it.copy(isTestingSnis = true, statusMessage = "Testing ${pool.size} SNIs via $ip...") }
+            try {
+                var okCount = 0
+                for (sni in pool) {
+                    runtimeFlags.update { it.copy(testingSniHost = sni) }
+                    val res = mhrEngineManager.testSni(ip, sni)
+                    if (res.ok) okCount++
+                    runtimeFlags.update {
+                        it.copy(sniResults = it.sniResults + (sni to res))
+                    }
+                }
+                runtimeFlags.update {
+                    it.copy(statusMessage = "SNI Probe finished: $okCount/${pool.size} reachable on $ip")
+                }
+            } finally {
+                runtimeFlags.update { it.copy(isTestingSnis = false, testingSniHost = null) }
             }
-            runtimeFlags.value = runtimeFlags.value.copy(
-                isTestingSnis = false,
-                testingSniHost = null,
-                statusMessage = "SNI Probe finished: $okCount/${pool.size} reachable on $ip",
-            )
         }
     }
 
@@ -327,9 +333,12 @@ class MhrViewModel @Inject constructor(
     fun testActiveRealPing() {
         if (runtimeFlags.value.isTestingPing) return
         viewModelScope.launch {
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingPing = true)
-            vpnController.refreshActiveRealDelay()
-            runtimeFlags.value = runtimeFlags.value.copy(isTestingPing = false)
+            runtimeFlags.update { it.copy(isTestingPing = true) }
+            try {
+                vpnController.refreshActiveRealDelay()
+            } finally {
+                runtimeFlags.update { it.copy(isTestingPing = false) }
+            }
         }
     }
 

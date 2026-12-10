@@ -60,7 +60,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -460,7 +459,7 @@ class WindowsVpnController(
                         startFirefoxVpnCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.PNIFOX_CORE -> {
-                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.0 (Turbo 3-Lane)" else "PNIFOX Core v0.4.0 (Auto-Pilot)"
+                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.3 (Turbo 3-Lane)" else "PNIFOX Core v0.4.3 (Auto-Pilot)"
                         startPnifoxCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {

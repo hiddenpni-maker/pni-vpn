@@ -97,6 +97,7 @@ class PniVpnService : VpnService() {
     private var connectJob: Job? = null
     private var statsJob: Job? = null
     private var reconnectJob: Job? = null
+    private var postConnectProbeJob: Job? = null
     @Volatile private var isScreenInteractive = true
     @Volatile private var userRequestedStop = false
     @Volatile private var autoReconnectEnabled = true
@@ -187,7 +188,9 @@ class PniVpnService : VpnService() {
             userRequestedStop = true
             reconnectJob?.cancel()
             reconnectJob = null
-            logs.append("VpnService", LogLevel.INFO, "Disconnect requested from notification.")
+            if (::logs.isInitialized) {
+                logs.append("VpnService", LogLevel.INFO, "Disconnect requested from notification.")
+            }
             teardownAndStop()
             return START_NOT_STICKY
         }
@@ -212,6 +215,8 @@ class PniVpnService : VpnService() {
         requestedSection: ActiveSectionEngine?,
         isAutoRetry: Boolean,
     ) {
+        postConnectProbeJob?.cancel()
+        postConnectProbeJob = null
         val previousJob = connectJob
         previousJob?.cancel()
         connectJob = serviceScope.launch {
@@ -508,7 +513,7 @@ class PniVpnService : VpnService() {
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                 ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
-                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.0 (Turbo 3-Lane)" else "PNIFOX Core v0.4.0 (Auto-Pilot)"
+                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.3 (Turbo 3-Lane)" else "PNIFOX Core v0.4.3 (Auto-Pilot)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn
@@ -558,7 +563,8 @@ class PniVpnService : VpnService() {
             startStatsLoop(proxy, pauseOnScreenOff = appSettings.pauseTelemetryOnScreenOff)
 
             // Probe real end-to-end delay shortly after tunnel becomes active
-            serviceScope.launch {
+            postConnectProbeJob?.cancel()
+            postConnectProbeJob = serviceScope.launch {
                 delay(1100L)
                 val probeDnsSettings = when {
                     section == ActiveSectionEngine.DNS -> dnsSettings
@@ -670,8 +676,14 @@ class PniVpnService : VpnService() {
 
         // CRITICAL: Always disallow our own app so native engines never loop back into TUN.
         if (perAppEnabled && packages.isNotEmpty() && perAppWhitelist) {
+            var addedAny = false
             packages.filter { it != packageName }.forEach { pkg ->
-                runCatching { builder.addAllowedApplication(pkg) }
+                if (runCatching { builder.addAllowedApplication(pkg) }.isSuccess) {
+                    addedAny = true
+                }
+            }
+            if (!addedAny) {
+                runCatching { builder.addDisallowedApplication(packageName) }
             }
         } else {
             runCatching { builder.addDisallowedApplication(packageName) }
@@ -700,9 +712,20 @@ class PniVpnService : VpnService() {
             try {
                 while (isActive && !userRequestedStop) {
                     delay(1500L)
-                    if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop && autoReconnectEnabled) {
-                        logs.append("Watchdog", LogLevel.WARN, "Native core process exited unexpectedly — scheduling auto-reconnect...")
-                        scheduleAutoReconnect("Native core exited", delayMs = 2500L)
+                    if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
+                        if (autoReconnectEnabled) {
+                            logs.append("Watchdog", LogLevel.WARN, "Native core process exited unexpectedly — scheduling auto-reconnect...")
+                            scheduleAutoReconnect("Native core exited", delayMs = 2500L)
+                        } else {
+                            logs.append("Watchdog", LogLevel.ERROR, "Native core process exited unexpectedly (auto-reconnect disabled) — tearing down TUN.")
+                            vpnStateHolder.updateState(
+                                TunnelState.Error(
+                                    activeSectionState,
+                                    ConnectionError.ProcessExited(-1, "Native core process exited unexpectedly."),
+                                ),
+                            )
+                            teardownAndStop(keepErrorState = true)
+                        }
                         break
                     }
                     if (pauseOnScreenOff && !isScreenInteractive) continue
@@ -898,6 +921,8 @@ class PniVpnService : VpnService() {
 
     private fun teardownAndStop(keepErrorState: Boolean = false) {
         isRunning = false
+        postConnectProbeJob?.cancel()
+        postConnectProbeJob = null
         connectJob?.cancel()
         statsJob?.cancel()
         flushPendingStatsAsync()
@@ -940,13 +965,16 @@ class PniVpnService : VpnService() {
             val cm = getSystemService(ConnectivityManager::class.java)
             cm?.unregisterNetworkCallback(underlyingNetworkCallback)
         }
+        postConnectProbeJob?.cancel()
         reconnectJob?.cancel()
         statsJob?.cancel()
         flushPendingStatsAsync()
-        tProxyService?.stop()
+        runCatching { tProxyService?.stop() }
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
-        processManager.stopAll()
+        if (::processManager.isInitialized) {
+            runCatching { processManager.stopAll() }
+        }
         runCatching { tunInterface?.close() }
         serviceScope.cancel()
         super.onDestroy()

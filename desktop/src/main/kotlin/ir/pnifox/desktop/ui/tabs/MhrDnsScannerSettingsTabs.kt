@@ -128,7 +128,6 @@ import ir.pnifox.core.vpn.DnsRangePresetId
 import ir.pnifox.core.vpn.DnsScanGoal
 import ir.pnifox.core.vpn.DnsScanProtocol
 import ir.pnifox.core.vpn.TelegramProxyToolkit
-import ir.pnifox.desktop.ui.DesktopSwitchRow
 import ir.pnifox.desktop.ui.DesktopUiState
 import ir.pnifox.desktop.ui.LocalDesktopLanguage
 import ir.pnifox.desktop.ui.dtr
@@ -2002,10 +2001,10 @@ fun SettingsDesktopTab(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (WindowsPrivilegeHelper.isWindows()) dtr(
-                        "• User-only NTFS ACLs on %APPDATA%\\pnifox\n• Zero-byte wipe of temporary configs on disconnect\n• Strict 127.0.0.1 bind unless Allow LAN is explicitly enabled\n• Random per-session Bearer secret on internal Clash API\n• Secret redaction in Live Core Logs & strict TLS verification",
+                        "• User-only NTFS ACLs on %APPDATA%\\pnifox\n• Zero-byte wipe of temporary configs on disconnect\n• Strict 127.0.0.1 bind unless Allow LAN is explicitly enabled\n• Random per-session Bearer secret on internal Controller API\n• Secret redaction in Live Core Logs & strict TLS verification",
                         "• محدودسازی دسترسی پوشه %APPDATA%\\pnifox فقط به کاربر فعلی ویندوز\n• پاکسازی امن فایل‌های موقت تنظیمات هنگام قطع اتصال\n• باز نشدن پورت روی شبکه مگر با روشن کردن صریح Allow LAN\n• توکن تصادفی هر نشست برای کنترلر داخلی\n• سانسور خودکار کلیدها و پسوردها در کنسول لاگ",
                     ) else dtr(
-                        "• User-only POSIX permissions (chmod 700) on ~/pnifox\n• Zero-byte wipe of temporary configs on disconnect\n• Strict 127.0.0.1 bind unless Allow LAN is explicitly enabled\n• Random per-session Bearer secret on internal Clash API\n• Secret redaction in Live Core Logs & strict TLS verification",
+                        "• User-only POSIX permissions (chmod 700) on ~/pnifox\n• Zero-byte wipe of temporary configs on disconnect\n• Strict 127.0.0.1 bind unless Allow LAN is explicitly enabled\n• Random per-session Bearer secret on internal Controller API\n• Secret redaction in Live Core Logs & strict TLS verification",
                         "• محدودسازی دسترسی پوشه ~/pnifox (chmod 700) فقط به کاربر فعلی لینوکس\n• پاکسازی امن فایل‌های موقت تنظیمات هنگام قطع اتصال\n• باز نشدن پورت روی شبکه مگر با روشن کردن صریح Allow LAN\n• توکن تصادفی هر نشست برای کنترلر داخلی\n• سانسور خودکار کلیدها و پسوردها در کنسول لاگ",
                     ),
                     style = MaterialTheme.typography.labelSmall,

@@ -94,9 +94,13 @@ class WindowsSystemProxy(
     private fun runReg(vararg args: String) {
         val cmd = listOf("reg.exe") + args
         val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val ok = proc.waitFor(4, TimeUnit.SECONDS) && proc.exitValue() == 0
-        if (!ok) {
-            val out = proc.inputStream.bufferedReader().readText()
+        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        val finished = proc.waitFor(4, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            error("reg ${args.firstOrNull()} timed out")
+        }
+        if (proc.exitValue() != 0) {
             error("reg ${args.firstOrNull()} failed: $out")
         }
     }
@@ -119,7 +123,11 @@ class WindowsSystemProxy(
             .redirectErrorStream(true)
             .start()
         val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        proc.waitFor(3, TimeUnit.SECONDS)
+        val finished = proc.waitFor(3, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            return null
+        }
         return if (proc.exitValue() == 0) out else null
     }
 

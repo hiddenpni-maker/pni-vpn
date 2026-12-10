@@ -83,7 +83,11 @@ object WindowsSecurityHelper {
         dataDir.mkdirs()
         val lockFile = File(dataDir, "pnifox.lock")
         val channel = RandomAccessFile(lockFile, "rw").channel
-        channel.tryLock()
+        val lock = channel.tryLock()
+        if (lock == null) {
+            runCatching { channel.close() }
+        }
+        lock
     }.getOrNull()
 
     private val secretPatterns = listOf(

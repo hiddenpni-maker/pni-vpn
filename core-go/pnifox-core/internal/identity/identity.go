@@ -94,7 +94,15 @@ func Save(path string, id *Identity) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		// On Windows, renaming over an existing file can fail; remove target and retry once.
+		_ = os.Remove(path)
+		if retryErr := os.Rename(tmp, path); retryErr != nil {
+			_ = os.Remove(tmp)
+			return retryErr
+		}
+	}
+	return nil
 }
 
 // Reset removes the stored identity file so the next connect registers a fresh key.

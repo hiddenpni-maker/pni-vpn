@@ -114,10 +114,15 @@ object RealDelaySocketProber {
         checkHttpStatus: Boolean = true,
     ): TlsSniCheckResult = runCatching {
         val rawSocket = Socket()
-        rawSocket.soTimeout = timeoutMs
-        rawSocket.connect(InetSocketAddress(resolvedIp, port), minOf(2200, timeoutMs))
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val ssl = factory.createSocket(rawSocket, sniHost, port, true) as SSLSocket
+        val ssl = try {
+            rawSocket.soTimeout = timeoutMs
+            rawSocket.connect(InetSocketAddress(resolvedIp, port), minOf(2200, timeoutMs))
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            factory.createSocket(rawSocket, sniHost, port, true) as SSLSocket
+        } catch (t: Throwable) {
+            runCatching { rawSocket.close() }
+            throw t
+        }
         ssl.use { tls ->
             tls.soTimeout = timeoutMs
             val params = tls.sslParameters
@@ -191,10 +196,15 @@ object RealDelaySocketProber {
         for ((h, p, reqPath) in targets) {
             val ms = runCatching {
                 val rawSocket = Socket()
-                rawSocket.soTimeout = timeoutMs
-                rawSocket.connect(InetSocketAddress(h, p), minOf(2500, timeoutMs))
-                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                val ssl = factory.createSocket(rawSocket, h, p, true) as SSLSocket
+                val ssl = try {
+                    rawSocket.soTimeout = timeoutMs
+                    rawSocket.connect(InetSocketAddress(h, p), minOf(2500, timeoutMs))
+                    val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                    factory.createSocket(rawSocket, h, p, true) as SSLSocket
+                } catch (t: Throwable) {
+                    runCatching { rawSocket.close() }
+                    throw t
+                }
                 ssl.use { tlsSock ->
                     tlsSock.soTimeout = timeoutMs
                     val params = tlsSock.sslParameters
@@ -222,10 +232,15 @@ object RealDelaySocketProber {
      */
     fun fetchExitIpDirect(timeoutMs: Int = 4500): Pair<String, String>? = runCatching {
         val rawSocket = Socket()
-        rawSocket.soTimeout = timeoutMs
-        rawSocket.connect(InetSocketAddress("1.1.1.1", 443), minOf(2500, timeoutMs))
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val ssl = factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+        val ssl = try {
+            rawSocket.soTimeout = timeoutMs
+            rawSocket.connect(InetSocketAddress("1.1.1.1", 443), minOf(2500, timeoutMs))
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+        } catch (t: Throwable) {
+            runCatching { rawSocket.close() }
+            throw t
+        }
         var ip = ""
         var loc = ""
         var colo = ""
@@ -255,8 +270,13 @@ object RealDelaySocketProber {
         timeoutMs: Int = 4500,
     ): Pair<String, String>? = runCatching {
         val rawSocket = openSocks5TcpTunnel(socksHost, socksPort, "1.1.1.1", 443, timeoutMs)
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val ssl = factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+        val ssl = try {
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+        } catch (t: Throwable) {
+            runCatching { rawSocket.close() }
+            throw t
+        }
         var ip = ""
         var loc = ""
         var colo = ""
@@ -314,8 +334,13 @@ object RealDelaySocketProber {
                 return@use SocksHttpsProbeOutcome(rttMs = rttMs, httpStatus = status)
             }
         }
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val ssl = factory.createSocket(rawSocket, targetHost, targetPort, true) as SSLSocket
+        val ssl = try {
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            factory.createSocket(rawSocket, targetHost, targetPort, true) as SSLSocket
+        } catch (t: Throwable) {
+            runCatching { rawSocket.close() }
+            throw t
+        }
         ssl.use { tlsSock ->
             tlsSock.soTimeout = timeoutMs
             val params = tlsSock.sslParameters
@@ -323,7 +348,7 @@ object RealDelaySocketProber {
             tlsSock.sslParameters = params
             tlsSock.startHandshake()
 
-            // Measure true single HTTP round-trip (1x RTT) after TCP/TLS setup, matching v2rayNG/Clash/Hiddify
+            // Measure true single HTTP round-trip (1x RTT) after TCP/TLS setup
             val tStart = System.nanoTime()
             val httpReq = "$method $path HTTP/1.1\r\nHost: $targetHost\r\nUser-Agent: pnifox/2.8\r\nConnection: close\r\n\r\n"
             tlsSock.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
@@ -377,10 +402,15 @@ object RealDelaySocketProber {
         if (isTls || isQuic) {
             val query = DnsWireCodec.buildDnsQuery("google.com", DnsWireCodec.QTYPE_A)
             val sock = Socket()
-            sock.soTimeout = timeoutMs
-            sock.connect(InetSocketAddress(host, port), timeoutMs)
-            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(sock, host, port, true) as SSLSocket
+            val ssl = try {
+                sock.soTimeout = timeoutMs
+                sock.connect(InetSocketAddress(host, port), timeoutMs)
+                (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(sock, host, port, true) as SSLSocket
+            } catch (t: Throwable) {
+                runCatching { sock.close() }
+                throw t
+            }
             return@runCatching ssl.use { tlsSock ->
                 tlsSock.soTimeout = timeoutMs
                 tlsSock.startHandshake()

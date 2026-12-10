@@ -1078,6 +1078,8 @@ object RealSpeedTestEngine {
                 probeClient.dispatcher.cancelAll()
                 dataClient.connectionPool.evictAll()
                 probeClient.connectionPool.evictAll()
+                dataClient.dispatcher.executorService.shutdown()
+                probeClient.dispatcher.executorService.shutdown()
             }
         }
     }

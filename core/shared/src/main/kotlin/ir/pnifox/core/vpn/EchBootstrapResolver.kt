@@ -14,8 +14,9 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import javax.net.ssl.SSLSocketFactory
 
 data class EchBootstrapResult(
@@ -37,6 +38,7 @@ data class EchBootstrapResult(
  * unblocked Cloudflare domain (`cloudflare-ech.com` / `crypto.cloudflare.com`) can be
  * supplied directly to Aether via `--ech <base64>`.
  */
+@OptIn(ExperimentalEncodingApi::class)
 object EchBootstrapResolver {
 
     private val client = OkHttpClient.Builder()
@@ -178,7 +180,7 @@ object EchBootstrapResolver {
             if (data.startsWith("\\#")) {
                 val hexPart = data.substringAfter("\\#").trim().substringAfter(' ').replace(Regex("\\s+"), "")
                 val rawBytes = hexToBytes(hexPart) ?: continue
-                extractEchConfigFromHttpsRdata(rawBytes)?.let { return Base64.getEncoder().encodeToString(it) }
+                extractEchConfigFromHttpsRdata(rawBytes)?.let { return Base64.Default.encode(it) }
             }
         }
         return null
@@ -207,7 +209,7 @@ object EchBootstrapResolver {
             if (rType == 65) {
                 val rdata = pkt.copyOfRange(pos, pos + rLen)
                 extractEchConfigFromHttpsRdata(rdata)?.let { echBytes ->
-                    return Base64.getEncoder().encodeToString(echBytes)
+                    return Base64.Default.encode(echBytes)
                 }
             }
             pos += rLen

@@ -2120,8 +2120,8 @@ class WindowsVpnController(
                     pumpProcessOutput("PNIFOX-OperaVPN", operaProc) {}
                     cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
                     logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion over WARP) starting on http://127.0.0.1:$operaLanePort")
-                    if (app.pnifoxCoreGlobalForeignIp) {
-                        val deadline = System.currentTimeMillis() + 18_000L
+                    run {
+                        val deadline = System.currentTimeMillis() + if (app.pnifoxCoreGlobalForeignIp) 18_000L else 6_000L
                         var operaReady = false
                         while (System.currentTimeMillis() < deadline && operaProc.isAlive) {
                             val ok = runCatching {

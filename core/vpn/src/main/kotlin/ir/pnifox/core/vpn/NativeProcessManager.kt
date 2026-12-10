@@ -1727,12 +1727,12 @@ class NativeProcessManager @Inject constructor(
                     pumpProcessOutput("PNIFOX-OperaVPN", operaProc, AtomicReference(""))
                     cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
                     logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion over WARP) starting on http://127.0.0.1:$operaLanePort")
-                    if (appSettings.pnifoxCoreGlobalForeignIp) {
+                    run {
                         onStageUpdate(
                             "Connecting Opera VPN Clean Exit ($operaRegion)...",
                             "در حال دریافت آی‌پی خارجی Opera VPN ($operaRegion)...",
                         )
-                        val operaDeadline = System.currentTimeMillis() + 18_000L
+                        val operaDeadline = System.currentTimeMillis() + if (appSettings.pnifoxCoreGlobalForeignIp) 18_000L else 6_000L
                         var operaReady = false
                         while (System.currentTimeMillis() < operaDeadline && isProcessAlive(operaProc)) {
                             val ok = runCatching {

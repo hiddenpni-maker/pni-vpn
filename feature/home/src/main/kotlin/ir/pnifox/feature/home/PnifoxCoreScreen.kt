@@ -268,8 +268,8 @@ fun PnifoxCoreRoute(
                                 )
                                 Text(
                                     text = tr(
-                                        "v0.4.0 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
-                                        "نسخه ۰.۴.۰ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
+                                        "v0.4.3 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
+                                        "نسخه ۰.۴.۳ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,7 +344,7 @@ fun PnifoxCoreRoute(
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.4.0 Turbo" else "pnifox-core v0.4.0",
+                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.4.3 Turbo" else "pnifox-core v0.4.3",
                     isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
@@ -429,7 +429,7 @@ fun PnifoxCoreRoute(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(tr("Turbo 3-Lane (Max Speed + Clean IP)", "حالت توربو ۳-مسیره (پرسرعت + بازگشایی سایت‌های تحریمی)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                tr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam via Clean Foreign IP", "سایت ایرانی مستقیم (۱ms) • یوتیوب و دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam با آی‌پی خارجی تمیز"),
+                                tr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam via Opera VPN (EU/AM/AS) + Psiphon fallback", "سایت ایرانی مستقیم (۱ms) • یوتیوب و دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam با Opera VPN (EU/AM/AS) + فالبک Psiphon"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -464,13 +464,22 @@ fun PnifoxCoreRoute(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    Text(
+                        text = tr(
+                            "Opera VPN uses 3 official regions (EU / AM / AS) auto-matched to your selection; Psiphon fallback uses the exact country.",
+                            "اپرا وی‌پی‌ان ۳ منطقه رسمی دارد (EU اروپا • AM آمریکا • AS آسیا) که خودکار با کشور انتخابی مچ می‌شود؛ در صورت سوییچ به Psiphon دقیقاً همان کشور اعمال می‌شود.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            "AUTO" to tr("Auto", "خودکار"),
+                            "AUTO" to tr("Auto (EU)", "خودکار (EU)"),
                             "DE" to "🇩🇪 DE",
                             "NL" to "🇳🇱 NL",
                             "US" to "🇺🇸 US",
+                            "CA" to "🇨🇦 CA",
                             "GB" to "🇬🇧 UK",
                             "FR" to "🇫🇷 FR",
                             "FI" to "🇫🇮 FI",

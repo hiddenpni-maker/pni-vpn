@@ -79,7 +79,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DesktopBadgePill(dtr("pnifox-core v0.4.0 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v0.4.0 • توربو ۳-مسیره"))
+                            DesktopBadgePill(dtr("pnifox-core v0.4.3 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v0.4.3 • توربو ۳-مسیره"))
                             DesktopBadgePill(
                                 text = if (coreReady) dtr("Binary Ready", "هسته آماده است") else dtr("Binary Missing", "فایل هسته موجود نیست"),
                                 containerColor = if (coreReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,
@@ -173,7 +173,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(dtr("Turbo 3-Lane (Max Speed + Clean Foreign IP)", "حالت توربو ۳-مسیره (پرسرعت‌ترین + بازگشایی سایت‌های حساس به IP)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            dtr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance via Clean Foreign IP", "سایت ایرانی مستقیم (۱ms) • یوتیوب/دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance با آی‌پی خارجی تمیز"),
+                            dtr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance via Opera VPN (EU/AM/AS) + Psiphon fallback", "سایت ایرانی مستقیم (۱ms) • یوتیوب/دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance با Opera VPN (EU/AM/AS) + فالبک Psiphon"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -208,13 +208,22 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
+                Text(
+                    text = dtr(
+                        "Opera VPN uses 3 official regions (EU / AM / AS) auto-matched to your selection; Psiphon fallback uses the exact country.",
+                        "اپرا وی‌پی‌ان ۳ منطقه رسمی دارد (EU اروپا • AM آمریکا • AS آسیا) که خودکار با کشور انتخابی مچ می‌شود؛ در صورت سوییچ به Psiphon دقیقاً همان کشور اعمال می‌شود.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "AUTO" to dtr("Auto", "خودکار"),
+                        "AUTO" to dtr("Auto (EU)", "خودکار (EU)"),
                         "DE" to "DE (آلمان)",
                         "NL" to "NL (هلند)",
                         "US" to "US (آمریکا)",
+                        "CA" to "CA (کانادا)",
                         "GB" to "UK (انگلیس)",
                         "FR" to "FR (فرانسه)",
                         "FI" to "FI (فنلاند)",

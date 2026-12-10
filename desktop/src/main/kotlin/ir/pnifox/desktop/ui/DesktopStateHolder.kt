@@ -161,7 +161,7 @@ data class DesktopUiState(
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
     val pnifoxCoreDiagOutput: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.15",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.16",
 )
 
 private data class RuntimeUiFlags(

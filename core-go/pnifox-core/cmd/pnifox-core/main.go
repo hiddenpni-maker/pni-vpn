@@ -22,7 +22,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.4.0"
+const CoreVersion = "pnifox-core v0.4.1"
 
 func parseList(csv string) []string {
 	var out []string
@@ -55,6 +55,7 @@ func main() {
 	bypassIran := flag.Bool("bypass-iran", true, "Bypass .ir & private LAN traffic directly at full speed")
 	upstreamSocks := flag.String("upstream-socks", "", "Comma-separated high-speed upstream SOCKS5 proxies (Fast Lane)")
 	cleanExitSocks := flag.String("clean-exit-socks", "", "Comma-separated clean foreign-IP SOCKS5 proxies for IP-sensitive & sanctioned sites")
+	globalCleanExit := flag.Bool("global-clean-exit", false, "Route ALL non-Iran traffic through clean foreign-IP exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -145,8 +146,9 @@ func main() {
 		}
 
 		smartRouter := &router.SmartRouter{
-			BypassIran:   *bypassIran,
-			HasCleanExit: cleanPool != nil,
+			BypassIran:      *bypassIran,
+			HasCleanExit:    cleanPool != nil,
+			GlobalCleanExit: *globalCleanExit,
 		}
 
 		var directCount, fastCount, cleanCount atomic.Int64

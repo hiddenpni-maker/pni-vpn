@@ -2098,8 +2098,9 @@ class WindowsVpnController(
                 add("--masque")
                 add("--masque-h2")
                 add("--psiphon")
-                if (aether.psiphonExitCountry.isNotBlank() && !aether.psiphonExitCountry.equals("AUTO", ignoreCase = true)) {
-                    add("--country"); add(aether.psiphonExitCountry.uppercase())
+                val targetCountry = app.pnifoxCoreExitCountry.ifBlank { aether.psiphonExitCountry }
+                if (targetCountry.isNotBlank() && !targetCountry.equals("AUTO", ignoreCase = true)) {
+                    add("--country"); add(targetCountry.uppercase())
                 }
             }
             val cleanProc = runCatching {
@@ -2112,7 +2113,16 @@ class WindowsVpnController(
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc) {}
                 cleanUpstreamArg = "127.0.0.1:$cleanLanePort"
-                logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+                if (app.pnifoxCoreGlobalForeignIp) {
+                    val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = 28_000L)
+                    logs.append(
+                        "PNIFOX-Core",
+                        if (readyErr == null) LogLevel.INFO else LogLevel.WARN,
+                        if (readyErr == null) "Clean Foreign-IP Exit READY on $cleanUpstreamArg" else "Clean Foreign-IP Exit warming up; Fast Lane active until ready.",
+                    )
+                } else {
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+                }
             }
         }
 
@@ -2129,6 +2139,7 @@ class WindowsVpnController(
             }
             if (cleanUpstreamArg.isNotBlank()) {
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
+                add("--global-clean-exit=${app.pnifoxCoreGlobalForeignIp}")
             }
         }
         logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${cmd.joinToString(" ")}")

@@ -23,6 +23,7 @@ const (
 type SmartRouter struct {
 	BypassIran      bool
 	HasCleanExit    bool
+	GlobalCleanExit bool
 	ExtraCleanHosts []string
 }
 
@@ -149,6 +150,17 @@ var cleanExitSuffixes = []string{
 	"fiverr.com",
 	"freelancer.com",
 	"linkedin.com",
+	// IP & Leak Checkers
+	"browserleaks.com",
+	"ipleak.net",
+	"ipinfo.io",
+	"ipwho.is",
+	"ipify.org",
+	"ifconfig.me",
+	"icanhazip.com",
+	"whoer.net",
+	"ip-api.com",
+	"whatismyipaddress.com",
 }
 
 // Classify returns the optimal lane for a `host:port` or bare host target.
@@ -161,6 +173,9 @@ func (r *SmartRouter) Classify(addr string) Lane {
 	if ip := net.ParseIP(host); ip != nil {
 		if r.BypassIran && isPrivateOrLocalIP(ip) {
 			return LaneDirectIR
+		}
+		if r.HasCleanExit && r.GlobalCleanExit {
+			return LaneCleanExit
 		}
 		return LaneFastTunnel
 	}
@@ -176,6 +191,9 @@ func (r *SmartRouter) Classify(addr string) Lane {
 	}
 
 	if r.HasCleanExit {
+		if r.GlobalCleanExit {
+			return LaneCleanExit
+		}
 		for _, s := range r.ExtraCleanHosts {
 			s = strings.ToLower(strings.TrimSpace(s))
 			if s != "" && matchDomain(lower, s) {

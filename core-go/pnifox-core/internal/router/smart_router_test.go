@@ -45,3 +45,20 @@ func TestSmartRouterFallbackWhenNoCleanExit(t *testing.T) {
 		t.Fatalf("expected LaneFastTunnel when HasCleanExit=false, got %s", got)
 	}
 }
+
+func TestSmartRouterGlobalCleanExit(t *testing.T) {
+	r := &SmartRouter{
+		BypassIran:      true,
+		HasCleanExit:    true,
+		GlobalCleanExit: true,
+	}
+	if got := r.Classify("www.youtube.com:443"); got != LaneCleanExit {
+		t.Fatalf("expected LaneCleanExit in GlobalCleanExit mode, got %s", got)
+	}
+	if got := r.Classify("browserleaks.com:443"); got != LaneCleanExit {
+		t.Fatalf("expected LaneCleanExit for browserleaks.com, got %s", got)
+	}
+	if got := r.Classify("digikala.com:443"); got != LaneDirectIR {
+		t.Fatalf("expected LaneDirectIR for digikala.com even in GlobalCleanExit mode, got %s", got)
+	}
+}

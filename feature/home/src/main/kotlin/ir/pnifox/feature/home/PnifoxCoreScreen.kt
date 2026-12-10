@@ -446,6 +446,51 @@ fun PnifoxCoreRoute(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text(tr("Global Foreign IP (All Sites)", "آی‌پی خارجی برای همه سایت‌ها (غیر-ایران)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                tr("Forces a non-Iran foreign IP on EVERY site (browserleaks, ChatGPT, Gemini, Spotify, Steam, etc.)", "روی تمام سایت‌ها (حتی browserleaks، ChatGPT، Gemini، Spotify و...) آی‌پی کشور خارجی می‌اندازد و آی‌پی 104.28 ایران کلودفلر را حذف می‌کند"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.appSettings.pnifoxCoreGlobalForeignIp,
+                            onCheckedChange = { checked -> viewModel.updateApp { it.copy(pnifoxCoreGlobalForeignIp = checked) } },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text(
+                        text = tr("Foreign Exit Country", "کشور آی‌پی خارجی"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "AUTO" to tr("Auto", "خودکار"),
+                            "DE" to "🇩🇪 DE",
+                            "NL" to "🇳🇱 NL",
+                            "US" to "🇺🇸 US",
+                            "GB" to "🇬🇧 UK",
+                            "FR" to "🇫🇷 FR",
+                            "FI" to "🇫🇮 FI",
+                            "JP" to "🇯🇵 JP",
+                            "SG" to "🇸🇬 SG",
+                        ).forEach { (code, label) ->
+                            FilterChip(
+                                selected = state.appSettings.pnifoxCoreExitCountry.equals(code, ignoreCase = true),
+                                onClick = { viewModel.updateApp { it.copy(pnifoxCoreExitCountry = code) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(tr("Auto-Pilot on Connect", "تشخیص خودکار DPI هنگام اتصال"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(
                                 tr("Fingerprints ISP in 3s and picks optimal anti-DPI strategy", "رفتار DPI اپراتور را در ۳ ثانیه می‌سنجد و بهترین استراتژی را فعال می‌کند"),

@@ -1504,6 +1504,7 @@ class NativeProcessManager @Inject constructor(
                 masqueTransport = MasqueTransport.HTTP2,
                 psiphonEnabled = true,
                 psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
+                psiphonExitCountry = appSettings.pnifoxCoreExitCountry.ifBlank { "AUTO" },
                 torEnabled = false,
             )
             val serversDat = ensurePsiphonServersAsset()
@@ -1707,7 +1708,37 @@ class NativeProcessManager @Inject constructor(
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference(""))
                 cleanUpstreamArg = "127.0.0.1:$cleanLanePort"
-                logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+                if (appSettings.pnifoxCoreGlobalForeignIp) {
+                    onStageUpdate(
+                        "Waiting for Clean Foreign IP (${appSettings.pnifoxCoreExitCountry})...",
+                        "در حال دریافت آی‌پی خارجی تمیز (${appSettings.pnifoxCoreExitCountry})...",
+                    )
+                    val cleanDeadline = System.currentTimeMillis() + 28_000L
+                    var cleanReady = false
+                    while (System.currentTimeMillis() < cleanDeadline && isProcessAlive(cleanProc)) {
+                        val ok = runCatching {
+                            Socket().use { s ->
+                                s.connect(InetSocketAddress("127.0.0.1", cleanLanePort), 350)
+                                s.soTimeout = 600
+                                s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                                s.getOutputStream().flush()
+                                s.getInputStream().read() == 0x05 && s.getInputStream().read() == 0x00
+                            }
+                        }.getOrDefault(false)
+                        if (ok) {
+                            cleanReady = true
+                            break
+                        }
+                        delay(350L)
+                    }
+                    logs.append(
+                        "PNIFOX-Core",
+                        if (cleanReady) LogLevel.INFO else LogLevel.WARN,
+                        if (cleanReady) "Clean Foreign-IP Exit READY on $cleanUpstreamArg (${appSettings.pnifoxCoreExitCountry})" else "Clean Foreign-IP Exit still warming up; Fast Lane will handle traffic until ready.",
+                    )
+                } else {
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Clean Foreign-IP Anti-Sanction Exit warming up on $cleanUpstreamArg")
+                }
             }
         }
 
@@ -1728,6 +1759,7 @@ class NativeProcessManager @Inject constructor(
             }
             if (cleanUpstreamArg.isNotBlank()) {
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
+                add("--global-clean-exit=${appSettings.pnifoxCoreGlobalForeignIp}")
             }
         }
         launchAndAwaitCoreReady(

@@ -103,7 +103,8 @@ $mhrExt = Join-Path $TmpDir "mhrv_ext"
 Expand-Archive -Path $mhrZip -DestinationPath $mhrExt -Force
 Copy-Item (Join-Path $mhrExt "mhrv-rs.exe") (Join-Path $OutDir "mhrv-rs.exe") -Force
 
-Write-Host "[6/6] Building dnstt-client.exe from Mygod/dnstt..."
+Remove-Item (Join-Path $OutDir "dnstt-client.exe") -Force -ErrorAction SilentlyContinue
+Write-Host "[6/6] Locating Go toolchain for Windows Go cores..."
 $goBin = (Get-Command go -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
 if (-not $goBin) {
     $goRoot = Join-Path $TmpDir "go"
@@ -117,16 +118,6 @@ if (-not $goBin) {
     }
     $goBin = $goExe
 }
-$dnsttDir = Join-Path $TmpDir "dnstt"
-if (-not (Test-Path $dnsttDir)) {
-    & git clone --depth=1 -b plugin https://github.com/Mygod/dnstt.git $dnsttDir
-}
-Push-Location (Join-Path $dnsttDir "dnstt-client")
-$env:CGO_ENABLED = "0"
-$env:GOOS = "windows"
-$env:GOARCH = "amd64"
-& $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "dnstt-client.exe") .
-Pop-Location
 
 
 Write-Host "Building firefox-vpn-core.exe (Mozilla Fastly VPN core)..."

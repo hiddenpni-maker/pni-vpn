@@ -563,7 +563,7 @@ fun DnsDesktopTab(
                         )
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DnsEngineType.entries.forEach { et ->
+                            DnsEngineType.entries.filter { it != DnsEngineType.CUSTOM_DNSTT }.forEach { et ->
                                 FilterChip(
                                     selected = dns.engineType == et,
                                     onClick = { holder.updateDns { it.copy(engineType = et) } },

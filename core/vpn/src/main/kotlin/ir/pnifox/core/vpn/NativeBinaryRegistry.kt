@@ -45,7 +45,7 @@ class NativeBinaryRegistry @Inject constructor(
 
     fun inspectAll(): List<NativeBinaryStatus> {
         val dir = nativeDir
-        return NativeBinaryId.entries.map { bin ->
+        return NativeBinaryId.entries.filter { it != NativeBinaryId.DNSTT }.map { bin ->
             if (bin == NativeBinaryId.XRAY && isXrayAarAvailable()) {
                 NativeBinaryStatus(
                     binary = bin,

@@ -95,19 +95,15 @@ if [ -n "$MHR_URL" ]; then
   find "$TMP_DIR/mhr_ext" -type f -name "mhrv-rs*" -exec cp -f {} "$OUT_DIR/mhrv-rs" \;
 fi
 
+rm -f "$OUT_DIR/dnstt-client"
 if command -v go >/dev/null 2>&1; then
-  echo "[6/7] Building dnstt-client & firefox-vpn-core for Linux amd64..."
-  if [ ! -d "$TMP_DIR/dnstt" ]; then
-    git clone --depth=1 -b plugin https://github.com/Mygod/dnstt.git "$TMP_DIR/dnstt"
-  fi
-  (cd "$TMP_DIR/dnstt/dnstt-client" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/dnstt-client" .)
-
+  echo "[6/7] Building firefox-vpn-core for Linux amd64..."
   if [ ! -d "$TMP_DIR/firefox-vpn" ]; then
     git clone --depth=1 https://github.com/armanlife/arman-vpn-client.git "$TMP_DIR/firefox-vpn"
   fi
   (cd "$TMP_DIR/firefox-vpn/core" && GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/firefox-vpn-core" ./cmd/arman-vpn-core)
 else
-  echo "WARN: Go not installed; skipping dnstt-client and firefox-vpn-core build."
+  echo "WARN: Go not installed; skipping firefox-vpn-core build."
 fi
 
 if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/pnifox-core" ]; then

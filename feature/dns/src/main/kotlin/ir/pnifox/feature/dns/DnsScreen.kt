@@ -309,7 +309,7 @@ fun DnsRoute(
                     )
                     Spacer(Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DnsEngineType.entries.forEach { type ->
+                        DnsEngineType.entries.filter { it != DnsEngineType.CUSTOM_DNSTT }.forEach { type ->
                             val selected = state.settings.engineType == type
                             Surface(
                                 shape = RoundedCornerShape(12.dp),

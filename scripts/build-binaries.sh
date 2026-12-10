@@ -86,19 +86,9 @@ for arch in arm64 armv7 x86_64; do
   fi
 done
 
-echo "[4/5] Building libdnstt.so (DNSTT / SlowDNS tunnel client like AM Tunnel)..."
-git clone --depth=1 -b plugin https://github.com/Mygod/dnstt.git "$TMP/dnstt"
-(
-  cd "$TMP/dnstt/dnstt-client"
-  CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$BIN/aarch64-linux-android24-clang$EXT" \
-    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/arm64-v8a/libdnstt.so" .
-  CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 CC="$BIN/armv7a-linux-androideabi24-clang$EXT" \
-    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/armeabi-v7a/libdnstt.so" .
-  CGO_ENABLED=1 GOOS=android GOARCH=amd64 CC="$BIN/x86_64-linux-android24-clang$EXT" \
-    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/x86_64/libdnstt.so" .
-)
+rm -f "$JNI_OUT"/*/libdnstt.so
 
-echo "[5/5] Fetching libmhrv_rs.so (therealaleph/MasterHttpRelayVPN-RUST)..."
+echo "[4/4] Fetching libmhrv_rs.so (therealaleph/MasterHttpRelayVPN-RUST)..."
 MHR_TAG=$(gh_api https://api.github.com/repos/therealaleph/MasterHttpRelayVPN-RUST/releases/latest 2>/dev/null | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4 || true)
 MHR_TAG="${MHR_TAG:-v1.9.38}"
 MHR_BASE="https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases/download/$MHR_TAG"

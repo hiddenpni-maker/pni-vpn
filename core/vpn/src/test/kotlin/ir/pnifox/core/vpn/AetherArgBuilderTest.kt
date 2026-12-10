@@ -205,6 +205,8 @@ class AetherArgBuilderTest {
             workDir = File("/data/local/aether"),
         )
         assertTrue(aetherArgs.contains("0.0.0.0:10820"))
+        assertTrue(aetherArgs.contains("--http-proxy"))
+        assertTrue(aetherArgs.contains("0.0.0.0:10821"))
 
         val mhrJson = MhrConfigBuilder.buildConfigJson(
             appSettings = lanSettings,

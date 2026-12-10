@@ -1743,13 +1743,17 @@ class NativeProcessManager @Inject constructor(
         }
 
         onStageUpdate(
-            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.0...",
-            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.0...",
+            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.2...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.2...",
         )
+        val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
             add(bin.absolutePath)
             add("--mode"); add("proxy")
-            add("--bind"); add("127.0.0.1:$localSocksPort")
+            add("--bind"); add("$publicBindHost:$localSocksPort")
+            if (appSettings.allowLan) {
+                add("--http-bind"); add("0.0.0.0:${appSettings.httpProxyPort}")
+            }
             add("--autopilot=${appSettings.pnifoxCoreAutoPilot}")
             add("--tls-record-split=${appSettings.pnifoxCoreTlsRecordSplit}")
             add("--bypass-iran=${appSettings.bypassIranEnabled}")

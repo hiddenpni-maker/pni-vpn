@@ -22,7 +22,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.4.1"
+const CoreVersion = "pnifox-core v0.4.2"
 
 func parseList(csv string) []string {
 	var out []string
@@ -40,6 +40,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "Print pnifox-core version and exit")
 	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy")
 	bindAddr := flag.String("bind", "127.0.0.1:10820", "Local SOCKS5 bind address")
+	httpBindAddr := flag.String("http-bind", "", "Optional local HTTP/HTTPS CONNECT proxy bind address (e.g. 0.0.0.0:10821 for Allow LAN)")
 	identityPath := flag.String("identity", "pnifox-identity.json", "Path to WARP/MASQUE/ZeroTrust identity JSON")
 	zeroTrustJWT := flag.String("zerotrust-jwt", "", "Optional Cloudflare Zero Trust (Teams) JWT for registration")
 	resetIdentity := flag.Bool("reset-identity", false, "Delete existing identity before registering")
@@ -174,36 +175,52 @@ func main() {
 			return dialDirectAntiDPI(dctx, addr)
 		}
 
+		smartDial := func(dctx context.Context, network, addr string) (net.Conn, error) {
+			lane := smartRouter.Classify(addr)
+			switch lane {
+			case router.LaneDirectIR:
+				directCount.Add(1)
+				return dialer.DialContext(dctx, "tcp", addr)
+
+			case router.LaneCleanExit:
+				if cleanPool != nil {
+					// Quick dial attempt on Clean Foreign-IP Exit; seamlessly falls back to Fast Lane while Clean Exit warms up.
+					cleanCtx, cancel := context.WithTimeout(dctx, 5*time.Second)
+					conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
+						return socks.DialViaSocks5(rctx, proxyAddr, addr)
+					})
+					cancel()
+					if err == nil {
+						cleanCount.Add(1)
+						return conn, nil
+					}
+				}
+				fastCount.Add(1)
+				return dialFast(dctx, addr)
+
+			default:
+				fastCount.Add(1)
+				return dialFast(dctx, addr)
+			}
+		}
+
+		if hb := strings.TrimSpace(*httpBindAddr); hb != "" {
+			httpSrv := &socks.HTTPProxyServer{
+				BindAddr: hb,
+				Dial:     smartDial,
+			}
+			go func() {
+				if err := httpSrv.ListenAndServe(ctx, func(addr string) {
+					log.Printf("[+] http/connect 3-lane proxy listening on %s", addr)
+				}); err != nil {
+					log.Printf("[!] http/connect proxy error on %s: %v", hb, err)
+				}
+			}()
+		}
+
 		srv := &socks.Server{
 			BindAddr: *bindAddr,
-			Dial: func(dctx context.Context, network, addr string) (net.Conn, error) {
-				lane := smartRouter.Classify(addr)
-				switch lane {
-				case router.LaneDirectIR:
-					directCount.Add(1)
-					return dialer.DialContext(dctx, "tcp", addr)
-
-				case router.LaneCleanExit:
-					if cleanPool != nil {
-						// Quick dial attempt on Clean Foreign-IP Exit; seamlessly falls back to Fast Lane while Clean Exit warms up.
-						cleanCtx, cancel := context.WithTimeout(dctx, 5*time.Second)
-						conn, _, err := cleanPool.RaceDial(cleanCtx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
-							return socks.DialViaSocks5(rctx, proxyAddr, addr)
-						})
-						cancel()
-						if err == nil {
-							cleanCount.Add(1)
-							return conn, nil
-						}
-					}
-					fastCount.Add(1)
-					return dialFast(dctx, addr)
-
-				default:
-					fastCount.Add(1)
-					return dialFast(dctx, addr)
-				}
-			},
+			Dial:     smartDial,
 		}
 
 		go func() {

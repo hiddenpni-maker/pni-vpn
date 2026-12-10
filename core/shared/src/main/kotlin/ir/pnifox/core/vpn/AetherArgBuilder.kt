@@ -153,6 +153,7 @@ class AetherArgBuilder @Inject constructor() {
         // When psiphonMode.isStandalone, Psiphon exposes localSocksPort directly without WARP outer hop.
         // When psiphonMode.isReverse, Psiphon listens on innerAetherBindPort and WARP dials through it to serve localSocksPort.
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
+        val enableHttpProxy = exposeLocalHttpProxy || appSettings.allowLan
         val effectivePsiphonMode = effectivePsiphonMode(appSettings, aether)
         val psiphonStandalone = usePsiphon && effectivePsiphonMode.isStandalone
         val psiphonReverse = usePsiphon && effectivePsiphonMode.isReverse
@@ -162,7 +163,7 @@ class AetherArgBuilder @Inject constructor() {
                     add("--bind")
                     add("$publicBindHost:${aether.localSocksPort}")
                     add("--psiphon-only")
-                    if (exposeLocalHttpProxy) {
+                    if (enableHttpProxy) {
                         add("--psiphon-http")
                         add("$publicBindHost:${appSettings.httpProxyPort}")
                     }
@@ -170,7 +171,7 @@ class AetherArgBuilder @Inject constructor() {
                 psiphonReverse -> {
                     add("--bind")
                     add("$publicBindHost:${aether.localSocksPort}")
-                    if (exposeLocalHttpProxy) {
+                    if (enableHttpProxy) {
                         add("--http-proxy")
                         add("$publicBindHost:${appSettings.httpProxyPort}")
                     }
@@ -184,7 +185,7 @@ class AetherArgBuilder @Inject constructor() {
                     add("--psiphon")
                     add("--psiphon-bind")
                     add("$publicBindHost:${aether.localSocksPort}")
-                    if (exposeLocalHttpProxy) {
+                    if (enableHttpProxy) {
                         add("--psiphon-http")
                         add("$publicBindHost:${appSettings.httpProxyPort}")
                     }
@@ -234,7 +235,7 @@ class AetherArgBuilder @Inject constructor() {
             add("--tor")
             add("--tor-bind")
             add("$publicBindHost:${aether.localSocksPort}")
-            if (exposeLocalHttpProxy) {
+            if (enableHttpProxy) {
                 add("--tor-http")
                 add("$publicBindHost:${appSettings.httpProxyPort}")
             }
@@ -260,7 +261,7 @@ class AetherArgBuilder @Inject constructor() {
         } else {
             add("--bind")
             add("$publicBindHost:${aether.localSocksPort}")
-            if (exposeLocalHttpProxy) {
+            if (enableHttpProxy) {
                 add("--http-proxy")
                 add("$publicBindHost:${appSettings.httpProxyPort}")
             }

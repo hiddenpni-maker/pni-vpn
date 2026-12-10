@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -433,6 +435,7 @@ class PniVpnService : VpnService() {
                 perAppWhitelist = appSettings.perAppWhitelistMode,
                 packages = appSettings.perAppPackages,
                 dnsOnlyMode = isDnsChangerOnly,
+                allowLan = appSettings.allowLan,
             )
             if (pfd == null) {
                 vpnStateHolder.updateState(TunnelState.Error(section, ConnectionError.PermissionDenied()))
@@ -629,6 +632,7 @@ class PniVpnService : VpnService() {
         perAppWhitelist: Boolean,
         packages: Set<String>,
         dnsOnlyMode: Boolean = false,
+        allowLan: Boolean = false,
     ): ParcelFileDescriptor? = runCatching {
         val builder = Builder()
             .setSession("pnifox")
@@ -641,6 +645,23 @@ class PniVpnService : VpnService() {
             builder.addRoute("10.233.233.2", 32)
         } else {
             builder.addRoute("0.0.0.0", 0)
+            if (allowLan) {
+                runCatching { builder.allowBypass() }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    // Exclude RFC1918 LAN subnets so Wi-Fi proxy clients (phones/tablets) reach this device directly,
+                    // while keeping our virtual TUN subnet 10.233.233.0/30 routed into TUN for MapDNS.
+                    listOf(
+                        "192.168.0.0" to 16,
+                        "10.0.0.0" to 8,
+                        "172.16.0.0" to 12,
+                    ).forEach { (addr, prefix) ->
+                        runCatching {
+                            builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
+                        }
+                    }
+                    runCatching { builder.addRoute("10.233.233.0", 30) }
+                }
+            }
             if (ipv6Enabled) {
                 builder.addAddress("fd00:233::1", 126)
                 builder.addRoute("::", 0)

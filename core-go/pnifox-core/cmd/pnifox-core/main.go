@@ -209,23 +209,17 @@ func main() {
 		if ob := strings.TrimSpace(*operaBridgeBind); ob != "" {
 			apiUpstream := strings.TrimSpace(*operaApiSocks)
 			operaBridgeDial := func(dctx context.Context, network, addr string) (net.Conn, error) {
-				host := addr
-				if h, _, err := net.SplitHostPort(addr); err == nil {
-					host = h
-				}
-				hostLower := strings.ToLower(strings.TrimSuffix(host, "."))
-				isOperaApi := hostLower == "api2.sec-tunnel.com" ||
-					hostLower == "api.sec-tunnel.com" ||
-					(strings.HasPrefix(hostLower, "api") && strings.HasSuffix(hostLower, ".sec-tunnel.com"))
-				if isOperaApi && apiUpstream != "" {
-					return socks.DialViaUpstream(dctx, apiUpstream, addr)
+				// opera-proxy chains -api-proxy (127.0.0.1:10826) through -proxy (this bridge) ONLY for SurfEasy API calls.
+				// Forward that exact loopback target directly to Psiphon (clean IP), and route ALL Opera data tunnels via WARP Fast Lane.
+				if apiUpstream != "" && strings.EqualFold(strings.TrimSpace(addr), apiUpstream) {
+					return dialer.DialContext(dctx, "tcp", apiUpstream)
 				}
 				return dialFast(dctx, addr)
 			}
 			bridgeSrv := &socks.Server{
 				BindAddr:   ob,
 				Dial:       operaBridgeDial,
-				SniffRawIP: true,
+				SniffRawIP: false,
 			}
 			go func() {
 				if err := bridgeSrv.ListenAndServe(ctx, func(addr string) {

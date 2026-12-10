@@ -2191,9 +2191,10 @@ class WindowsVpnController(
                 add(operaBin.absolutePath)
                 add("-bind-address"); add("127.0.0.1:$operaLanePort")
                 add("-country"); add(operaRegion)
-                add("-server-selection"); add("fastest")
+                add("-server-selection"); add("random")
                 add("-init-retries"); add("0")
-                add("-proxy"); add("socks5h://127.0.0.1:$operaBridgePort")
+                add("-proxy"); add("socks5://127.0.0.1:$operaBridgePort")
+                add("-api-proxy"); add("socks5://127.0.0.1:$cleanLanePort")
             }
             val operaProc = runCatching {
                 ProcessBuilder(operaCmd)

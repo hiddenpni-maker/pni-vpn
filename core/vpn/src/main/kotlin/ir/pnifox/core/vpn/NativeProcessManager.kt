@@ -1831,7 +1831,7 @@ class NativeProcessManager @Inject constructor(
                 ProcessBuilder(operaCmd)
                     .directory(context.filesDir)
                     .redirectErrorStream(true)
-                    .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
+                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
                     .start()
             }.getOrNull()
             if (operaProc != null) {

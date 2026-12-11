@@ -281,6 +281,7 @@ data class AppSettings(
     val pnifoxCoreTlsRecordSplit: Boolean = true,
     val pnifoxCorePrewarmTtlSec: Int = 9,
     val pnifoxCoreTurboDualExit: Boolean = true,
-    val pnifoxCoreGlobalForeignIp: Boolean = true,
+    val pnifoxCoreGlobalForeignIp: Boolean = false,
+    val pnifoxCoreCleanExitEngine: String = "AUTO",
     val pnifoxCoreExitCountry: String = "AUTO",
 )

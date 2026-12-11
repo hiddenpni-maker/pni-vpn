@@ -2093,8 +2093,12 @@ class WindowsVpnController(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
             }
 
-            // Reserve Opera VPN as primary Clean Exit (launched right after pnifox-core bridge binds on 127.0.0.1:$operaBridgePort)
-            if (operaBin.exists()) {
+            val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
+            val useOperaCleanExit = operaBin.exists() && cleanExitEngine != "PSIPHON"
+            val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaBin.exists()
+
+            // Reserve Opera VPN as primary Clean Exit when engine is AUTO or OPERA
+            if (useOperaCleanExit) {
                 cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
             }
 
@@ -2138,7 +2142,9 @@ class WindowsVpnController(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc) {}
-                cleanUpstreams.add("127.0.0.1:$cleanLanePort")
+                if (includePsiphonCleanExit) {
+                    cleanUpstreams.add("127.0.0.1:$cleanLanePort")
+                }
                 if (app.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
                     val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = 28_000L)
                     logs.append(
@@ -2172,7 +2178,8 @@ class WindowsVpnController(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${app.pnifoxCoreGlobalForeignIp}")
             }
-            if (app.pnifoxCoreTurboDualExit && operaBin.exists()) {
+            val enableOperaBridge = app.pnifoxCoreTurboDualExit && operaBin.exists() && !app.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)
+            if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
             }
@@ -2185,7 +2192,7 @@ class WindowsVpnController(
         coreProcess = proc
         pumpProcessOutput("PNIFOX-Core", proc) {}
         val coreReadyErr = awaitSocksReady("PNIFOX-Core", proc, socksPort, timeoutMs = 20_000L)
-        if (coreReadyErr == null && app.pnifoxCoreTurboDualExit && operaBin.exists()) {
+        if (coreReadyErr == null && app.pnifoxCoreTurboDualExit && operaBin.exists() && !app.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)) {
             val operaRegion = when (app.pnifoxCoreExitCountry.trim().uppercase()) {
                 "US", "CA", "AM" -> "AM"
                 "JP", "SG", "AS" -> "AS"

@@ -460,6 +460,34 @@ fun PnifoxCoreRoute(
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text(
+                        text = tr("Clean Foreign-IP Engine", "موتور آی‌پی خارجی"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = tr(
+                            "Auto uses Opera VPN for domains + Psiphon for raw IPs & backup; or lock strictly to Psiphon or Opera VPN.",
+                            "حالت خودکار از اپرا برای دامنه‌ها و سایفون برای آی‌پی خام/بکاپ استفاده می‌کند؛ یا می‌توانید فقط سایفون یا فقط اپرا را انتخاب کنید.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "AUTO" to tr("Auto (Opera + Psiphon)", "خودکار (اپرا + سایفون)"),
+                            "PSIPHON" to tr("Psiphon Only", "فقط سایفون"),
+                            "OPERA" to tr("Opera VPN Only", "فقط اپرا"),
+                        ).forEach { (engineCode, label) ->
+                            FilterChip(
+                                selected = state.appSettings.pnifoxCoreCleanExitEngine.equals(engineCode, ignoreCase = true),
+                                onClick = { viewModel.updateApp { it.copy(pnifoxCoreCleanExitEngine = engineCode) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text(
                         text = tr("Foreign Exit Country", "کشور آی‌پی خارجی"),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,

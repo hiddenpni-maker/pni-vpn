@@ -230,3 +230,59 @@ func TestPriorityDialHungPrimaryFallsBackWithinTimeout(t *testing.T) {
 		t.Fatalf("failover took too long: %v (expected ~250ms)", elapsed)
 	}
 }
+
+func TestPriorityDialSkipsPrimaryForRawIPTargets(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+
+	primary := "http://127.0.0.1:10828"
+	backup := ln.Addr().String()
+	pool := NewEndpointPool([]string{primary, backup}, 30*time.Second)
+
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+
+	primaryCalled := false
+	dialFn := func(dctx context.Context, addr string) (net.Conn, error) {
+		if addr == primary {
+			primaryCalled = true
+		}
+		var d net.Dialer
+		return d.DialContext(dctx, "tcp", backup)
+	}
+
+	// Raw IP target (Telegram DC) must bypass Opera HTTP CONNECT primary and go directly to backup.
+	c1, w1, err := pool.PriorityDialForHost(
+		context.Background(), bgCtx, "149.154.167.91:443", time.Second, 20*time.Millisecond, nil,
+		dialFn, nil, nil,
+	)
+	if err != nil || w1 != backup {
+		t.Fatalf("expected backup for raw IP target, got winner=%s err=%v", w1, err)
+	}
+	_ = c1.Close()
+	if primaryCalled {
+		t.Fatalf("expected primary NOT to be dialed for raw IP target")
+	}
+
+	// Domain target must still use primary.
+	c2, w2, err := pool.PriorityDialForHost(
+		context.Background(), bgCtx, "speed.cloudflare.com:443", time.Second, 20*time.Millisecond, nil,
+		dialFn, nil, nil,
+	)
+	if err != nil || w2 != primary {
+		t.Fatalf("expected primary for domain target, got winner=%s err=%v", w2, err)
+	}
+	_ = c2.Close()
+}

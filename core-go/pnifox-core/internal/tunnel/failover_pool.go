@@ -308,7 +308,10 @@ func (p *EndpointPool) PriorityDialForHost(
 	hostKey := normalizeTargetHost(targetAddr)
 	now := time.Now()
 
-	skipPrimary := p.primaryStalled
+	isRawIP := hostKey != "" && net.ParseIP(hostKey) != nil
+	rawIPOnHTTPPrimary := isRawIP && strings.HasPrefix(primary, "http://")
+
+	skipPrimary := p.primaryStalled || rawIPOnHTTPPrimary
 	if !skipPrimary && hostKey != "" {
 		if until, ok := p.hostFallbacks[hostKey]; ok {
 			if now.Before(until) {
@@ -319,6 +322,12 @@ func (p *EndpointPool) PriorityDialForHost(
 		}
 	}
 	p.mu.Unlock()
+
+	// Opera HTTP CONNECT rejects raw IP targets (e.g. Telegram DCs) with 500; in Opera-only mode
+	// return immediately so smartDial falls back to WARP Fast Lane without stalling Opera.
+	if rawIPOnHTTPPrimary && len(endpoints) == 1 {
+		return nil, "", errors.New("raw ip target bypassed on http connect primary")
+	}
 
 	tryList := endpoints
 	if skipPrimary && len(endpoints) > 1 {

@@ -1699,8 +1699,12 @@ class NativeProcessManager @Inject constructor(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
             }
 
-            // Reserve Opera VPN as primary Clean Exit (launched right after pnifox-core bridge binds on 127.0.0.1:$operaBridgePort)
-            if (operaExe.exists()) {
+            val cleanExitEngine = appSettings.pnifoxCoreCleanExitEngine.trim().uppercase()
+            val useOperaCleanExit = operaExe.exists() && cleanExitEngine != "PSIPHON"
+            val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaExe.exists()
+
+            // Reserve Opera VPN as primary Clean Exit when engine is AUTO or OPERA
+            if (useOperaCleanExit) {
                 cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
             }
 
@@ -1741,7 +1745,9 @@ class NativeProcessManager @Inject constructor(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference(""))
-                cleanUpstreams.add("127.0.0.1:$cleanLanePort")
+                if (includePsiphonCleanExit) {
+                    cleanUpstreams.add("127.0.0.1:$cleanLanePort")
+                }
                 if (appSettings.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
                     onStageUpdate(
                         "Waiting for Clean Foreign IP (${appSettings.pnifoxCoreExitCountry})...",
@@ -1804,7 +1810,8 @@ class NativeProcessManager @Inject constructor(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${appSettings.pnifoxCoreGlobalForeignIp}")
             }
-            if (appSettings.pnifoxCoreTurboDualExit && operaExe.exists()) {
+            val enableOperaBridge = appSettings.pnifoxCoreTurboDualExit && operaExe.exists() && !appSettings.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)
+            if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
             }
@@ -1817,7 +1824,7 @@ class NativeProcessManager @Inject constructor(
             verifySocksReply = true,
             onStageUpdate = onStageUpdate,
         )
-        if (coreReadyErr == null && appSettings.pnifoxCoreTurboDualExit && operaExe.exists()) {
+        if (coreReadyErr == null && appSettings.pnifoxCoreTurboDualExit && operaExe.exists() && !appSettings.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)) {
             val operaRegion = when (appSettings.pnifoxCoreExitCountry.trim().uppercase()) {
                 "US", "CA", "AM" -> "AM"
                 "JP", "SG", "AS" -> "AS"

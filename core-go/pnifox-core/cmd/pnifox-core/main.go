@@ -59,6 +59,8 @@ func main() {
 	globalCleanExit := flag.Bool("global-clean-exit", false, "Route ALL non-Iran traffic through clean foreign-IP exit")
 	operaBridgeBind := flag.String("opera-bridge-bind", "", "Optional local SOCKS5 bridge for opera-proxy (routes only SurfEasy discover API via clean IP, all data via Fast Lane)")
 	operaApiSocks := flag.String("opera-api-socks", "", "Clean foreign-IP SOCKS5 proxy used ONLY for Opera SurfEasy discover API (bypasses IR code=801 geo-block)")
+	strictCleanSocks := flag.String("strict-clean-socks", "", "Dedicated non-Opera clean foreign-IP SOCKS5 proxy (Psiphon) for geo-strict services like Gemini and raw IPs")
+	strictCleanDomains := flag.String("strict-clean-domains", "", "Optional comma-separated extra domains routed to strict-clean-socks (remote-updatable)")
 	flag.Parse()
 
 	if *showVersion {
@@ -148,10 +150,19 @@ func main() {
 			log.Printf("[+] Clean Foreign-IP Anti-Sanction upstreams (strict priority): %v", cleanList)
 		}
 
+		strictCleanAddr := strings.TrimSpace(*strictCleanSocks)
+		extraStrictDomains := parseList(*strictCleanDomains)
+		if strictCleanAddr != "" {
+			log.Printf("[+] Strict Geo-Clean Exit (Gemini/AI & raw IPs): %s", strictCleanAddr)
+		}
+		operaIsPrimary := len(cleanList) > 0 && strings.HasPrefix(strings.TrimSpace(cleanList[0]), "http://")
+
 		smartRouter := &router.SmartRouter{
-			BypassIran:      *bypassIran,
-			HasCleanExit:    cleanPool != nil,
-			GlobalCleanExit: *globalCleanExit,
+			BypassIran:            *bypassIran,
+			HasCleanExit:          cleanPool != nil || strictCleanAddr != "",
+			GlobalCleanExit:       *globalCleanExit,
+			ExtraCleanHosts:       extraStrictDomains,
+			ExtraStrictCleanHosts: extraStrictDomains,
 		}
 
 		var directCount, fastCount, cleanCount atomic.Int64
@@ -193,39 +204,88 @@ func main() {
 				return dialer.DialContext(dctx, "tcp", addr)
 
 			case router.LaneCleanExit:
-				if cleanPool != nil {
-					// Strict priority with per-host 10m sticky fallback, 3-host circuit breaker,
-					// and out-of-band background CONNECT recovery probe (30s->60s->120s->300s backoff).
-					cleanCtx, cancel := context.WithTimeout(dctx, 7*time.Second)
-					conn, winner, err := cleanPool.PriorityDialForHost(
-						cleanCtx,
-						ctx,
-						addr,
-						3500*time.Millisecond,
-						3*time.Second,
-						isConnRefused,
-						func(rctx context.Context, proxyAddr string) (net.Conn, error) {
-							return socks.DialViaUpstream(rctx, proxyAddr, addr)
-						},
-						func(pctx context.Context, primaryAddr string) error {
-							pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "1.1.1.1:443")
-							if perr == nil && pc != nil {
-								_ = pc.Close()
-							}
-							return perr
-						},
-						func(primaryAddr string) {
-							log.Printf("[+] clean-exit primary recovered (background probe): %s", primaryAddr)
-						},
-					)
-					cancel()
-					if err == nil {
-						if prev, _ := lastCleanWinner.Swap(winner).(string); prev != winner {
-							log.Printf("[+] clean-exit active: %s", winner)
+				targetHost := addr
+				if h, _, err := net.SplitHostPort(addr); err == nil {
+					targetHost = h
+				}
+				isRawIPTarget := net.ParseIP(strings.Trim(targetHost, "[]")) != nil
+
+				// 1. Geo-strict services (Gemini / Google AI) and raw IPs when Opera is primary
+				//    always route through dedicated non-Opera Clean Exit (Psiphon) — NEVER leak to WARP IR IP.
+				if strictCleanAddr != "" && (smartRouter.IsStrictCleanExit(addr) || (operaIsPrimary && isRawIPTarget)) {
+					deadline := time.Now().Add(6 * time.Second)
+					var lastErr error
+					for {
+						attemptCtx, cancel := context.WithTimeout(dctx, 4*time.Second)
+						conn, err := socks.DialViaUpstream(attemptCtx, strictCleanAddr, addr)
+						cancel()
+						if err == nil && conn != nil {
+							cleanCount.Add(1)
+							return conn, nil
 						}
-						cleanCount.Add(1)
-						return conn, nil
+						lastErr = err
+						if !isConnRefused(err) || time.Now().After(deadline) || dctx.Err() != nil {
+							break
+						}
+						select {
+						case <-dctx.Done():
+							return nil, dctx.Err()
+						case <-time.After(350 * time.Millisecond):
+						}
 					}
+					return nil, fmt.Errorf("strict clean exit failed (fail-closed, no WARP IR leak): %w", lastErr)
+				}
+
+				if cleanPool != nil {
+					// 2. General Clean Exit (Opera primary in AUTO/OPERA, Psiphon in PSIPHON).
+					//    In single-upstream mode (OPERA-only or PSIPHON-only), wait cleanly during
+					//    the 3-5s startup warmup rather than leaking to WARP IR IP (104.28).
+					warmupDeadline := time.Now().Add(6 * time.Second)
+					var lastErr error
+					for {
+						cleanCtx, cancel := context.WithTimeout(dctx, 7*time.Second)
+						conn, winner, err := cleanPool.PriorityDialForHost(
+							cleanCtx,
+							ctx,
+							addr,
+							3500*time.Millisecond,
+							3*time.Second,
+							isConnRefused,
+							func(rctx context.Context, proxyAddr string) (net.Conn, error) {
+								return socks.DialViaUpstream(rctx, proxyAddr, addr)
+							},
+							func(pctx context.Context, primaryAddr string) error {
+								pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "1.1.1.1:443")
+								if perr == nil && pc != nil {
+									_ = pc.Close()
+								}
+								return perr
+							},
+							func(primaryAddr string) {
+								log.Printf("[+] clean-exit primary recovered (background probe): %s", primaryAddr)
+							},
+						)
+						cancel()
+						if err == nil {
+							if prev, _ := lastCleanWinner.Swap(winner).(string); prev != winner {
+								log.Printf("[+] clean-exit active: %s", winner)
+							}
+							cleanCount.Add(1)
+							return conn, nil
+						}
+						lastErr = err
+						if len(cleanList) == 1 && isConnRefused(err) && time.Now().Before(warmupDeadline) && dctx.Err() == nil {
+							select {
+							case <-dctx.Done():
+								return nil, dctx.Err()
+							case <-time.After(350 * time.Millisecond):
+								continue
+							}
+						}
+						break
+					}
+					// Fail closed on Clean Exit rather than leaking WARP IR (104.28) IP to sanctioned services.
+					return nil, fmt.Errorf("clean exit unavailable (fail-closed, no WARP IR leak): %w", lastErr)
 				}
 				fastCount.Add(1)
 				return dialFast(dctx, addr)

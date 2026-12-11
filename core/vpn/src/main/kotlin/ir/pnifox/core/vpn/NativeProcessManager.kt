@@ -1810,6 +1810,9 @@ class NativeProcessManager @Inject constructor(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${appSettings.pnifoxCoreGlobalForeignIp}")
             }
+            if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) {
+                add("--strict-clean-socks"); add("127.0.0.1:$cleanLanePort")
+            }
             val enableOperaBridge = appSettings.pnifoxCoreTurboDualExit && operaExe.exists() && !appSettings.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)
             if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")

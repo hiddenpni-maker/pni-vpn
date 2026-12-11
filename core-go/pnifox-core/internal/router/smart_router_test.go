@@ -62,3 +62,45 @@ func TestSmartRouterGlobalCleanExit(t *testing.T) {
 		t.Fatalf("expected LaneDirectIR for digikala.com even in GlobalCleanExit mode, got %s", got)
 	}
 }
+
+func TestSmartRouterStrictCleanExitGroup(t *testing.T) {
+	r := &SmartRouter{
+		BypassIran:            true,
+		HasCleanExit:          true,
+		GlobalCleanExit:       false,
+		ExtraStrictCleanHosts: []string{"custom-ai.example.com"},
+	}
+
+	strictTargets := []string{
+		"gemini.google.com:443",
+		"geminiweb-pa.clients6.google.com:443",
+		"robinfrontend-pa.googleapis.com:443",
+		"proactivebackend-pa.googleapis.com:443",
+		"signaler-pa.googleapis.com:443",
+		"aistudio.google.com:443",
+		"generativelanguage.googleapis.com:443",
+		"custom-ai.example.com:443",
+	}
+	for _, target := range strictTargets {
+		if !r.IsStrictCleanExit(target) {
+			t.Fatalf("expected %s to match IsStrictCleanExit", target)
+		}
+		if target != "custom-ai.example.com:443" {
+			if got := r.Classify(target); got != LaneCleanExit {
+				t.Fatalf("expected %s to classify as LaneCleanExit, got %s", target, got)
+			}
+		}
+	}
+
+	nonStrictTargets := []string{
+		"play.googleapis.com:443",
+		"speed.cloudflare.com:443",
+		"i.instagram.com:443",
+		"149.154.167.91:443",
+	}
+	for _, target := range nonStrictTargets {
+		if r.IsStrictCleanExit(target) {
+			t.Fatalf("expected %s NOT to match IsStrictCleanExit", target)
+		}
+	}
+}

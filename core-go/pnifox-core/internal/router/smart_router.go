@@ -21,10 +21,11 @@ const (
 
 // SmartRouter classifies target addresses into Direct-IR, Clean-Exit, or Fast-Tunnel lanes.
 type SmartRouter struct {
-	BypassIran      bool
-	HasCleanExit    bool
-	GlobalCleanExit bool
-	ExtraCleanHosts []string
+	BypassIran            bool
+	HasCleanExit          bool
+	GlobalCleanExit       bool
+	ExtraCleanHosts       []string
+	ExtraStrictCleanHosts []string
 }
 
 var irDirectSuffixes = []string{
@@ -60,6 +61,9 @@ var cleanExitSuffixes = []string{
 	"anthropic.com",
 	"claude.ai",
 	"gemini.google.com",
+	"geminiweb-pa.clients6.google.com",
+	"robinfrontend-pa.googleapis.com",
+	"signaler-pa.googleapis.com",
 	"bard.google.com",
 	"aistudio.google.com",
 	"ai.google.dev",
@@ -232,4 +236,45 @@ func matchDomain(host, suffix string) bool {
 
 func isPrivateOrLocalIP(ip net.IP) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
+// strictCleanExitSuffixes lists geo-strict AI/Gemini service domains that Google rejects
+// on shared free Opera VPN IP ranges and must always route through a non-Opera clean exit (Psiphon),
+// without affecting general googleapis.com services like Play Store.
+var strictCleanExitSuffixes = []string{
+	"gemini.google.com",
+	"geminiweb-pa.clients6.google.com",
+	"robinfrontend-pa.googleapis.com",
+	"proactivebackend-pa.googleapis.com",
+	"signaler-pa.googleapis.com",
+	"aistudio.google.com",
+	"ai.google.dev",
+	"deepmind.google",
+	"generativelanguage.googleapis.com",
+	"alkalimakersuite-pa.clients6.google.com",
+	"notebooklm.google.com",
+	"labs.google",
+	"bard.google.com",
+}
+
+// IsStrictCleanExit reports whether addr belongs to the geo-strict service group (e.g. Gemini)
+// that must bypass Opera's shared IP pool and use the dedicated non-Opera clean exit.
+func (r *SmartRouter) IsStrictCleanExit(addr string) bool {
+	host := extractHost(addr)
+	if host == "" || net.ParseIP(host) != nil {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, s := range r.ExtraStrictCleanHosts {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s != "" && matchDomain(lower, s) {
+			return true
+		}
+	}
+	for _, s := range strictCleanExitSuffixes {
+		if matchDomain(lower, s) {
+			return true
+		}
+	}
+	return false
 }

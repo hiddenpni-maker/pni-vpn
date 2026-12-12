@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -176,22 +177,37 @@ func main() {
 				sp.Name, h.State, h.ExitIP, h.ExitSlash24, h.ExitLoc, h.RTT.Milliseconds(), h.LastError)
 		}
 		fmt.Println("\n=== SERVICE x EXIT CAPABILITY MATRIX ===")
+		svcOrder := make(map[string]int, len(cat.Services))
+		for i, s := range cat.Services {
+			svcOrder[s.ID] = i
+		}
+		exitOrder := make(map[string]int, len(specs))
+		for i, sp := range specs {
+			exitOrder[sp.Name] = i
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			if svcOrder[rows[i].ServiceID] != svcOrder[rows[j].ServiceID] {
+				return svcOrder[rows[i].ServiceID] < svcOrder[rows[j].ServiceID]
+			}
+			return exitOrder[rows[i].ExitName] < exitOrder[rows[j].ExitName]
+		})
 		negCtrl := strings.TrimSpace(*controlNegative)
-		negPassed := make(map[string]bool)
-		if negCtrl != "" {
-			for _, r := range rows {
-				if r.ExitName == negCtrl && r.Result.Verdict == serviceprobe.VerdictPass {
-					negPassed[r.ServiceID] = true
+		lastSvc := ""
+		for _, r := range rows {
+			if lastSvc != "" && lastSvc != r.ServiceID {
+				fmt.Println()
+			}
+			lastSvc = r.ServiceID
+			note := ""
+			if negCtrl != "" && r.ExitName == negCtrl && r.Result.Verdict == serviceprobe.VerdictPass {
+				if svc := cat.ServiceByID(r.ServiceID); svc != nil && svc.OnAllFail == "fallback_fast" {
+					note = "  (expected: non-sanctioned)"
+				} else {
+					note = "  [! BROKEN PROBE: passed on negative control]"
 				}
 			}
-		}
-		for _, r := range rows {
-			warn := ""
-			if negPassed[r.ServiceID] && r.ExitName == negCtrl {
-				warn = "  [! BROKEN PROBE: passed on negative control]"
-			}
 			fmt.Printf("  %-16s %-10s %-12s code=%-3d rtt=%4dms  %s%s\n",
-				r.ServiceID, r.ExitName, r.Result.Verdict, r.Result.StatusCode, r.Result.RTT.Milliseconds(), r.Result.Reason, warn)
+				r.ServiceID, r.ExitName, r.Result.Verdict, r.Result.StatusCode, r.Result.RTT.Milliseconds(), r.Result.Reason, note)
 		}
 
 	case "why":

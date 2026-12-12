@@ -27,13 +27,34 @@
         "url": "https://generativelanguage.googleapis.com/v1beta/models?key=pnifox_probe_invalid_key",
         "timeout_ms": 6000,
         "max_body_bytes": 8192,
-        "expect_status": [400, 401, 200],
-        "reject_status": [403, 451],
-        "inconclusive_location_contains": ["/sorry", "sorry/index"],
-        "reject_location_contains": ["unsupported", "unavailable", "faq#availability"],
-        "reject_body_contains": ["User location is not supported", "not available in your country", "unsupported region"]
+        "expect_status": [
+          400,
+          401,
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ],
+        "inconclusive_location_contains": [
+          "/sorry",
+          "sorry/index"
+        ],
+        "reject_location_contains": [
+          "unsupported",
+          "unavailable",
+          "faq#availability"
+        ],
+        "reject_body_contains": [
+          "User location is not supported",
+          "not available in your country",
+          "unsupported region"
+        ]
       },
-      "prefer_exits": ["psiphon", "opera"],
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
       "bootstrap_exit": "psiphon",
       "on_all_fail": "fail_closed"
     },
@@ -53,11 +74,22 @@
         "url": "https://api.openai.com/compliance/cookie_requirements",
         "timeout_ms": 5000,
         "max_body_bytes": 8192,
-        "expect_status": [200],
-        "reject_status": [403, 451],
-        "reject_body_contains": ["unsupported_country", "not available in your country"]
+        "expect_status": [
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ],
+        "reject_body_contains": [
+          "unsupported_country",
+          "not available in your country"
+        ]
       },
-      "prefer_exits": ["psiphon", "opera"],
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
       "bootstrap_exit": "psiphon",
       "on_all_fail": "fail_closed"
     },
@@ -74,11 +106,24 @@
         "url": "https://api.anthropic.com/v1/models",
         "timeout_ms": 5000,
         "max_body_bytes": 8192,
-        "expect_status": [401, 200],
-        "reject_status": [403, 451],
-        "reject_body_contains": ["unsupported_country", "not available in your region", "permission_error"]
+        "expect_status": [
+          401,
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ],
+        "reject_body_contains": [
+          "unsupported_country",
+          "not available in your region",
+          "permission_error"
+        ]
       },
-      "prefer_exits": ["psiphon", "opera"],
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
       "bootstrap_exit": "psiphon",
       "on_all_fail": "fail_closed"
     },
@@ -99,10 +144,20 @@
         "url": "https://api.x.ai/v1/models",
         "timeout_ms": 5000,
         "max_body_bytes": 4096,
-        "expect_status": [401, 400, 200],
-        "reject_status": [403, 451]
+        "expect_status": [
+          401,
+          400,
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ]
       },
-      "prefer_exits": ["opera", "psiphon"],
+      "prefer_exits": [
+        "opera",
+        "psiphon"
+      ],
       "bootstrap_exit": "psiphon",
       "on_all_fail": "fail_closed"
     },
@@ -129,10 +184,20 @@
         "method": "HEAD",
         "url": "https://developer.android.com/",
         "timeout_ms": 5000,
-        "expect_status": [200, 301, 302],
-        "reject_status": [403, 451]
+        "expect_status": [
+          200,
+          301,
+          302
+        ],
+        "reject_status": [
+          403,
+          451
+        ]
       },
-      "prefer_exits": ["opera", "psiphon"],
+      "prefer_exits": [
+        "opera",
+        "psiphon"
+      ],
       "bootstrap_exit": "opera",
       "on_all_fail": "fail_closed"
     },
@@ -159,10 +224,19 @@
         "method": "HEAD",
         "url": "https://open.spotify.com/",
         "timeout_ms": 5000,
-        "expect_status": [200, 301, 302],
-        "reject_status": [403, 451]
+        "expect_status": [
+          200
+        ],
+        "reject_status": [
+          302,
+          403,
+          451
+        ]
       },
-      "prefer_exits": ["opera", "psiphon"],
+      "prefer_exits": [
+        "opera",
+        "psiphon"
+      ],
       "bootstrap_exit": "opera",
       "on_all_fail": "fail_closed"
     },
@@ -181,7 +255,9 @@
       "probe": {
         "type": "none"
       },
-      "prefer_exits": ["psiphon"],
+      "prefer_exits": [
+        "psiphon"
+      ],
       "bootstrap_exit": "psiphon",
       "on_all_fail": "fail_closed",
       "disable_auto_switch": true
@@ -205,7 +281,10 @@
         "target": "149.154.167.91:443",
         "timeout_ms": 4000
       },
-      "prefer_exits": ["psiphon", "opera"],
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
       "bootstrap_exit": "psiphon",
       "on_all_fail": "fallback_fast"
     }

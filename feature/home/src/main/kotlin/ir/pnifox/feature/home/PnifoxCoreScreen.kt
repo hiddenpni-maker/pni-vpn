@@ -284,6 +284,8 @@ fun PnifoxCoreRoute(
     LaunchedEffect(isConnected) {
         if (isConnected) {
             viewModel.refreshServiceStatus()
+            kotlinx.coroutines.delay(7_000L)
+            viewModel.refreshServiceStatus()
         }
     }
 
@@ -331,7 +333,7 @@ fun PnifoxCoreRoute(
                                 )
                                 Text(
                                     text = tr(
-                                        "v0.6.2 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
+                                        "v0.6.3 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
                                         "نسخه ۰.۶.۲ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
@@ -407,7 +409,7 @@ fun PnifoxCoreRoute(
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.6.2 Turbo" else "pnifox-core v0.6.2",
+                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.6.3 Turbo" else "pnifox-core v0.6.3",
                     isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
@@ -425,7 +427,11 @@ fun PnifoxCoreRoute(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 Column {
                                     Text(

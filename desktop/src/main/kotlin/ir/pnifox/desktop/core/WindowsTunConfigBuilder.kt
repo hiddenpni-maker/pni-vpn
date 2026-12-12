@@ -337,10 +337,9 @@ object WindowsTunConfigBuilder {
         rejectQuic: Boolean = false,
     ): List<JsonObject> {
         val rules = mutableListOf<JsonObject>()
-        rules += buildJsonObject { put("action", "sniff") }
 
-        // CRITICAL: Bypass local core daemons & JVM process BEFORE hijack-dns so their own
-        // upstream DNS/TLS/UDP sockets never loop back into WinTUN -> hijack-dns -> socks-out!
+        // CRITICAL: Bypass local core daemons & JVM process BEFORE sniff and hijack-dns so their own
+        // upstream sockets never loop back into WinTUN AND never pay the 300ms sniff timeout!
         val processBypass = listOf(
             "aether.exe",
             "xray.exe",
@@ -374,6 +373,7 @@ object WindowsTunConfigBuilder {
             putJsonArray("process_name") { processBypass.forEach { add(JsonPrimitive(it)) } }
             put("outbound", "direct")
         }
+        rules += buildJsonObject { put("action", "sniff") }
 
         if (isTunMode) {
             rules += buildJsonObject { put("protocol", "dns"); put("action", "hijack-dns") }

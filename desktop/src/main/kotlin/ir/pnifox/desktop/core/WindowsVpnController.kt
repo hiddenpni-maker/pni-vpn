@@ -282,6 +282,9 @@ class WindowsVpnController(
                     return@withLock
                 }
 
+                if (section != ActiveSectionEngine.FIREFOX_VPN) {
+                    stopFirefoxPanelDaemon()
+                }
                 val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr)
                 val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr)
                 val internalSocksPort = when (section) {
@@ -2067,7 +2070,13 @@ class WindowsVpnController(
 
         val aetherBin = coreLocator.binaryFile("aether.exe")
         val operaBin = coreLocator.binaryFile("opera-proxy.exe")
-        if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) {
+        val turboEnabled = app.pnifoxCoreTurboDualExit && aetherBin.exists()
+        val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
+        val useOperaCleanExit = operaBin.exists() && cleanExitEngine != "PSIPHON"
+        if (useOperaCleanExit) {
+            cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
+        }
+        if (turboEnabled) {
             // Lane 1: Fast WARP MASQUE H2 (full line speed, connects in ~2-4s)
             logs.append("PNIFOX-FastLane", LogLevel.INFO, "Starting Turbo Fast Lane (WARP MASQUE H2) on 127.0.0.1:$fastLanePort")
             val fastErr = startAether(
@@ -2096,14 +2105,7 @@ class WindowsVpnController(
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
             }
 
-            val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
-            val useOperaCleanExit = operaBin.exists() && cleanExitEngine != "PSIPHON"
             val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaBin.exists()
-
-            // Reserve Opera VPN as primary Clean Exit when engine is AUTO or OPERA
-            if (useOperaCleanExit) {
-                cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
-            }
 
             // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon using verified Aether CLI args
             val cleanDir = File(store.dataDir, "pnifox-clean-lane").apply { mkdirs() }
@@ -2201,20 +2203,24 @@ class WindowsVpnController(
         coreProcess = proc
         pumpProcessOutput("PNIFOX-Core", proc) {}
         val coreReadyErr = awaitSocksReady("PNIFOX-Core", proc, socksPort, timeoutMs = 20_000L)
-        if (coreReadyErr == null && app.pnifoxCoreTurboDualExit && operaBin.exists() && !app.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)) {
+        if (coreReadyErr == null && useOperaCleanExit) {
             val operaRegion = when (app.pnifoxCoreExitCountry.trim().uppercase()) {
                 "US", "CA", "AM" -> "AM"
                 "JP", "SG", "AS" -> "AS"
                 else -> "EU"
             }
-            val resolvedOperaApiIp = DnsWireCodec.resolveCleanIpv4ViaTunnels(
-                domain = DnsWireCodec.OPERA_API_DOMAIN,
-                socksPorts = listOf(fastLanePort, cleanLanePort),
-                timeoutMs = 2500,
-            )
+            val resolvedOperaApiIp = if (turboEnabled) {
+                DnsWireCodec.resolveCleanIpv4ViaTunnels(
+                    domain = DnsWireCodec.OPERA_API_DOMAIN,
+                    socksPorts = listOf(fastLanePort, cleanLanePort),
+                    timeoutMs = 2500,
+                )
+            } else {
+                null
+            }
             if (!resolvedOperaApiIp.isNullOrBlank()) {
                 logs.append("PNIFOX-Core", LogLevel.INFO, "Pre-resolved ${DnsWireCodec.OPERA_API_DOMAIN} -> $resolvedOperaApiIp via tunnel (bypassing local bootstrap DNS)")
-            } else {
+            } else if (turboEnabled) {
                 logs.append("PNIFOX-Core", LogLevel.WARN, "Tunnel pre-resolve for ${DnsWireCodec.OPERA_API_DOMAIN} unavailable; falling back to IP-only bootstrap DNS")
             }
             val operaCmd = buildList {
@@ -2228,8 +2234,10 @@ class WindowsVpnController(
                 if (!resolvedOperaApiIp.isNullOrBlank()) {
                     add("-api-address"); add(resolvedOperaApiIp)
                 }
-                add("-proxy"); add("socks5://127.0.0.1:$operaBridgePort")
-                add("-api-proxy"); add("socks5://127.0.0.1:$cleanLanePort")
+                if (turboEnabled) {
+                    add("-proxy"); add("socks5://127.0.0.1:$operaBridgePort")
+                    add("-api-proxy"); add("socks5://127.0.0.1:$cleanLanePort")
+                }
             }
             val operaProc = runCatching {
                 ProcessBuilder(operaCmd)
@@ -2240,7 +2248,8 @@ class WindowsVpnController(
             if (operaProc != null) {
                 extraDnsttProcesses.add(operaProc)
                 pumpProcessOutput("PNIFOX-OperaVPN", operaProc) {}
-                logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion: API via CleanIP, Data via WARP) starting on http://127.0.0.1:$operaLanePort")
+                val modeDesc = if (turboEnabled) "API via CleanIP, Data via WARP" else "Direct Standalone"
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion: $modeDesc) starting on http://127.0.0.1:$operaLanePort")
             }
         }
         return coreReadyErr

@@ -1,6 +1,6 @@
 (() => {
   const REPO = "hiddenpni-maker/pni-vpn";
-  const FALLBACK_TAG = "v2.9.23";
+  const FALLBACK_TAG = "v2.9.24";
 
   // 1. Living animated cyber-network constellation canvas
   function initNetworkCanvas() {

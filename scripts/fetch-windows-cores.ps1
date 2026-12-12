@@ -24,7 +24,7 @@ function Download-IfMissing([string]$Url, [string]$Dest) {
 }
 
 Write-Host "[1/6] Fetching patterniha/Aether Windows x86_64 (aether.exe, psiphon-tunnel-core.exe, lyrebird.exe)..."
-$aetherTag = "v2.4.0"
+$aetherTag = "v2.5.0"
 try {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/patterniha/Aether/releases/latest' -Headers $ghHeaders
     if ($rel.tag_name) { $aetherTag = $rel.tag_name }

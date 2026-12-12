@@ -146,6 +146,8 @@ data class AetherSettings(
     val masqueAccountRegistered: Boolean = false,
     val wgAccountRegistered: Boolean = false,
     val goolAccountRegistered: Boolean = false,
+    val h3HandshakeVia: String = "",
+    val goolNat64Country: String = "",
     val localSocksPort: Int = 10820,
     val innerAetherBindPort: Int = 10822,
 )

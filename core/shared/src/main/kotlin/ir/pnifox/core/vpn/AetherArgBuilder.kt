@@ -302,15 +302,17 @@ class AetherArgBuilder @Inject constructor() {
         }
 
         val effectiveMasqueTransport = if (psiphonReverse) MasqueTransport.HTTP2 else aether.masqueTransport
-        val cachedIp = aether.endpointIp.trim().ifBlank { aether.lastScannedEndpointIp.trim() }
+        // Only force --peer when the user explicitly entered a manual endpointIp;
+        // otherwise let Aether verify its own cached gateway and rescan automatically if it stalls.
+        val manualIp = aether.endpointIp.trim()
         add("--ip")
         val resolvedIpVersion = when {
-            !forceFreshScan && cachedIp.contains(':') -> "v6"
+            !forceFreshScan && manualIp.contains(':') -> "v6"
             appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4 -> "both"
             else -> aether.ipVersion.cliValue
         }
         add(resolvedIpVersion)
-        val rawCachedPort = if (aether.endpointIp.isNotBlank()) aether.endpointPort else aether.lastScannedEndpointPort
+        val rawCachedPort = aether.endpointPort
         // Prevent 2-minute hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE HTTP/2 (TCP/443)
         val cachedPort = when {
             usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2 &&
@@ -318,6 +320,7 @@ class AetherArgBuilder @Inject constructor() {
             (effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP) && (rawCachedPort == 443 || rawCachedPort <= 0) -> 2408
             else -> rawCachedPort.coerceIn(1, 65535)
         }
+        val cachedIp = manualIp
         val shouldScanFresh = forceFreshScan || cachedIp.isBlank()
         if (shouldScanFresh) {
             add("--scan")
@@ -379,6 +382,18 @@ class AetherArgBuilder @Inject constructor() {
         if (usesMasque && aether.sni.isNotBlank()) {
             add("--masque-sni")
             add(aether.sni.trim())
+        }
+
+        // Aether v2.5.0: HTTP/3 QUIC Connection Migration foreign IP (--h3 --handshake-via <CC|proxy>)
+        if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP3 && aether.h3HandshakeVia.isNotBlank()) {
+            add("--handshake-via")
+            add(aether.h3HandshakeVia.trim())
+        }
+
+        // Aether v2.5.0: Gool NAT64 exit country selector (--gool --nat64 NL|GB|FI|US)
+        if (effectiveProto == AetherProtocol.WIREGUARD_OVER_MASQUE && aether.goolNat64Country.isNotBlank()) {
+            add("--nat64")
+            add(aether.goolNat64Country.trim().uppercase())
         }
 
         val effectiveNoize = if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2) {

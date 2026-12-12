@@ -64,7 +64,7 @@ gh_api() {
   fi
 }
 AETHER_TAG=$(gh_api https://api.github.com/repos/patterniha/Aether/releases/latest 2>/dev/null | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4 || true)
-AETHER_TAG="${AETHER_TAG:-v2.4.0}"
+AETHER_TAG="${AETHER_TAG:-v2.5.0}"
 AETHER_BASE="https://github.com/patterniha/Aether/releases/download/$AETHER_TAG"
 echo "Using Aether release: $AETHER_TAG"
 curl -fsSL -o "$TMP/aether_sha256sums.txt" "$AETHER_BASE/SHA256SUMS.txt" || true

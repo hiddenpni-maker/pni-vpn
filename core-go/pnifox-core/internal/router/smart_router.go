@@ -179,9 +179,14 @@ func (r *SmartRouter) Classify(addr string) Lane {
 		return LaneFastTunnel
 	}
 
+	_, port, _ := net.SplitHostPort(addr)
 	if ip := net.ParseIP(host); ip != nil {
 		if r.BypassIran && isPrivateOrLocalIP(ip) {
 			return LaneDirectIR
+		}
+		// Never trap raw-IP DNS (:53) behind fail-closed GlobalCleanExit warmup.
+		if port == "53" {
+			return LaneFastTunnel
 		}
 		if r.HasCleanExit && r.GlobalCleanExit {
 			return LaneCleanExit

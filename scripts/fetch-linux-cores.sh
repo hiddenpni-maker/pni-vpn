@@ -32,7 +32,7 @@ extract_json_urls() {
 
 echo "[1/7] Fetching patterniha/Aether Linux x86_64..."
 AETHER_TAG="$(github_api https://api.github.com/repos/patterniha/Aether/releases/latest 2>/dev/null | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4 || true)"
-AETHER_TAG="${AETHER_TAG:-v2.4.0}"
+AETHER_TAG="${AETHER_TAG:-v2.5.0}"
 AETHER_ASSET_URL="$(github_api "https://api.github.com/repos/patterniha/Aether/releases/tags/${AETHER_TAG}" 2>/dev/null | extract_json_urls | grep -iE 'linux.*(x86_64|amd64).*\.(tar\.gz|tgz|zip)$' | head -1 || true)"
 if [ -z "$AETHER_ASSET_URL" ]; then
   AETHER_ASSET_URL="https://github.com/patterniha/Aether/releases/download/${AETHER_TAG}/aether-linux-x86_64.tar.gz"
@@ -40,7 +40,7 @@ fi
 AETHER_FILE="$TMP_DIR/$(basename "$AETHER_ASSET_URL")"
 if ! download_if_missing "$AETHER_ASSET_URL" "$AETHER_FILE"; then
   AETHER_FILE="$TMP_DIR/aether-linux-x86_64.tar.gz"
-  download_if_missing "https://github.com/patterniha/Aether/releases/download/v2.4.0/aether-linux-x86_64.tar.gz" "$AETHER_FILE"
+  download_if_missing "https://github.com/patterniha/Aether/releases/download/v2.5.0/aether-linux-x86_64.tar.gz" "$AETHER_FILE"
 fi
 rm -rf "$TMP_DIR/aether_ext" && mkdir -p "$TMP_DIR/aether_ext"
 if [[ "$AETHER_FILE" == *.tar.gz ]] || [[ "$AETHER_FILE" == *.tgz ]]; then

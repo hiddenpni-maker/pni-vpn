@@ -199,6 +199,7 @@ class PniVpnService : VpnService() {
             ?.let { runCatching { ActiveSectionEngine.valueOf(it) }.getOrNull() }
         isRunning = true
         userRequestedStop = false
+        reconnectAttemptCount = 0
         reconnectJob?.cancel()
         reconnectJob = null
 
@@ -384,15 +385,30 @@ class PniVpnService : VpnService() {
                 )
             }
             if (coreErr != null) {
-                vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
-                if (!userRequestedStop && autoReconnectEnabled && coreErr !is ConnectionError.MissingBinary && coreErr !is ConnectionError.PermissionDenied) {
-                    if (hasPhysicalInternet) {
-                        scheduleAutoReconnect("Core failed: ${coreErr.titleEn}", delayMs = 6_000L)
-                    } else {
-                        logs.append("VpnService", LogLevel.WARN, "No active internet during connect — waiting for network recovery to retry automatically.")
-                    }
+                val canAutoRetry = !userRequestedStop &&
+                    autoReconnectEnabled &&
+                    coreErr !is ConnectionError.MissingBinary &&
+                    coreErr !is ConnectionError.PermissionDenied &&
+                    reconnectAttemptCount < MAX_AUTO_RECONNECT_ATTEMPTS
+                if (canAutoRetry && hasPhysicalInternet) {
+                    val nextAttempt = reconnectAttemptCount + 1
+                    logs.append("VpnService", LogLevel.WARN, "Attempt failed (${coreErr.titleEn}) — auto-retrying ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS) with fresh scan...")
+                    vpnStateHolder.updateState(
+                        TunnelState.Connecting(
+                            section = section,
+                            stageLabelEn = "Route timed out — retrying with fresh IP ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS)...",
+                            stageLabelFa = "مسیر اول جواب نداد — تلاش خودکار با آی‌پی تازه ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS)...",
+                            targetLabel = "127.0.0.1:${effectiveAether.localSocksPort}",
+                        ),
+                    )
+                    scheduleAutoReconnect("Core failed: ${coreErr.titleEn}", delayMs = 3_500L)
                 } else {
-                    teardownAndStop(keepErrorState = true)
+                    vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
+                    if (canAutoRetry && !hasPhysicalInternet) {
+                        logs.append("VpnService", LogLevel.WARN, "No active internet during connect — waiting for network recovery to retry automatically.")
+                    } else {
+                        teardownAndStop(keepErrorState = true)
+                    }
                 }
                 return@launch
             }

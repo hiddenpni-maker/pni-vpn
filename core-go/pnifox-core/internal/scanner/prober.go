@@ -27,12 +27,27 @@ var DefaultMasquePrefixes = []string{
 	"188.114.99",
 }
 
+// DefaultScanSNIs lists clean Cloudflare CDN SNIs rotated during edge scanning
+// so ISPs blocking a single hardcoded SNI (e.g. cloudflareaccess.com) do not
+// cause false zero-result scans on Wi-Fi or fixed broadband.
+var DefaultScanSNIs = []string{
+	"cloudflareaccess.com",
+	"cdnjs.cloudflare.com",
+	"speed.cloudflare.com",
+	"developers.cloudflare.com",
+	"blog.cloudflare.com",
+	"imagedelivery.net",
+	"static.cloudflareinsights.com",
+	"dash.cloudflare.com",
+}
+
 // Candidate represents a verified Cloudflare edge endpoint with real TLS ALPN h2 RTT.
 type Candidate struct {
-	IP     string
-	Port   int
-	RTT    time.Duration
-	ALPN   string
+	IP   string
+	Port int
+	RTT  time.Duration
+	ALPN string
+	SNI  string
 }
 
 func (c Candidate) Address() string {
@@ -51,11 +66,9 @@ type ScanOptions struct {
 }
 
 // ScanEndpoints probes random IPs across Cloudflare WARP/MASQUE ranges using real
-// fragmented TLS ALPN h2 handshakes so local WinTUN TCP SYN cannot fake 1ms results.
+// TLS ALPN h2 handshakes (rotating clean Cloudflare SNIs and testing both fragmented
+// and unfragmented TLS when needed) so both mobile data and Wi-Fi ISPs succeed.
 func ScanEndpoints(ctx context.Context, opts ScanOptions) []Candidate {
-	if opts.SNI == "" {
-		opts.SNI = "cloudflareaccess.com"
-	}
 	if opts.Port <= 0 {
 		opts.Port = 443
 	}
@@ -72,13 +85,22 @@ func ScanEndpoints(ctx context.Context, opts ScanOptions) []Candidate {
 		opts.Timeout = 3500 * time.Millisecond
 	}
 
+	sniPool := DefaultScanSNIs
+	if opts.SNI != "" && opts.SNI != "cloudflareaccess.com" {
+		sniPool = []string{opts.SNI}
+	}
+
 	ips := sampleCandidateIPs(opts.MaxProbes)
 	scanCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	jobs := make(chan string, len(ips))
-	for _, ip := range ips {
-		jobs <- ip
+	type probeJob struct {
+		ip  string
+		idx int
+	}
+	jobs := make(chan probeJob, len(ips))
+	for i, ip := range ips {
+		jobs <- probeJob{ip: ip, idx: i}
 	}
 	close(jobs)
 
@@ -90,13 +112,22 @@ func ScanEndpoints(ctx context.Context, opts ScanOptions) []Candidate {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for ip := range jobs {
+			for job := range jobs {
 				select {
 				case <-scanCtx.Done():
 					return
 				default:
 				}
-				if cand, ok := ProbeTLS(scanCtx, ip, opts.Port, opts.SNI, opts.Timeout, opts.FragConfig); ok {
+				primarySNI := sniPool[job.idx%len(sniPool)]
+				cand, ok := ProbeTLS(scanCtx, job.ip, opts.Port, primarySNI, opts.Timeout, opts.FragConfig)
+				if !ok && opts.FragConfig.Enabled && scanCtx.Err() == nil {
+					// Some Wi-Fi/fixed ISPs drop fragmented ClientHellos while allowing
+					// clean unfragmented TLS with rotated Cloudflare CDN SNIs.
+					fallbackSNI := sniPool[(job.idx+1)%len(sniPool)]
+					plainFrag := antidpi.FragmentConfig{Enabled: false}
+					cand, ok = ProbeTLS(scanCtx, job.ip, opts.Port, fallbackSNI, opts.Timeout, plainFrag)
+				}
+				if ok {
 					mu.Lock()
 					results = append(results, cand)
 					done := len(results) >= opts.TargetCount
@@ -117,7 +148,7 @@ func ScanEndpoints(ctx context.Context, opts ScanOptions) []Candidate {
 	return results
 }
 
-// ProbeTLS executes a real TCP + Fragmented TLS ALPN h2 handshake to verify edge reachability.
+// ProbeTLS executes a real TCP + TLS ALPN h2 handshake to verify edge reachability.
 func ProbeTLS(ctx context.Context, ip string, port int, sni string, timeout time.Duration, fragCfg antidpi.FragmentConfig) (Candidate, bool) {
 	addr := net.JoinHostPort(ip, fmt.Sprintf("%d", port))
 	dialer := &net.Dialer{Timeout: timeout}
@@ -129,8 +160,11 @@ func ProbeTLS(ctx context.Context, ip string, port int, sni string, timeout time
 	defer rawConn.Close()
 	_ = rawConn.SetDeadline(time.Now().Add(timeout))
 
-	wrapped := antidpi.WrapFragmentConn(rawConn, fragCfg)
-	tlsConn := tls.Client(wrapped, &tls.Config{
+	var transport net.Conn = rawConn
+	if fragCfg.Enabled {
+		transport = antidpi.WrapFragmentConn(rawConn, fragCfg)
+	}
+	tlsConn := tls.Client(transport, &tls.Config{
 		ServerName:         sni,
 		InsecureSkipVerify: true,
 		NextProtos:         []string{"h2", "http/1.1"},
@@ -146,6 +180,7 @@ func ProbeTLS(ctx context.Context, ip string, port int, sni string, timeout time
 		Port: port,
 		RTT:  rtt,
 		ALPN: state.NegotiatedProtocol,
+		SNI:  sni,
 	}, true
 }
 

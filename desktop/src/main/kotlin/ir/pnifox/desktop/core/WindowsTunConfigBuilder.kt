@@ -40,9 +40,13 @@ object WindowsTunConfigBuilder {
                 "172.16.0.0/12",
                 "192.168.0.0/16",
                 "169.254.0.0/16",
-                "fe80::/10",
-                "fc00::/7",
             )
+            if (appSettings.ipv6Enabled) {
+                excludeCidrs += listOf(
+                    "fe80::/10",
+                    "fc00::/7",
+                )
+            }
         }
         // Always exclude Cloudflare WARP/MASQUE tunnel endpoint prefixes from WinTUN's /1 split routes
         // so pnifox-core / aether QUIC UDP sockets stay pinned directly to the physical NIC and never
@@ -67,19 +71,26 @@ object WindowsTunConfigBuilder {
                     put("interface_name", "pnifox-tun")
                     putJsonArray("address") {
                         add(JsonPrimitive("172.19.0.1/30"))
-                        add(JsonPrimitive("fdfe:dcba:9876::1/126"))
+                        if (appSettings.ipv6Enabled) {
+                            add(JsonPrimitive("fdfe:dcba:9876::1/126"))
+                        }
                     }
                     put("mtu", appSettings.mtu.coerceIn(1280, 1500))
                     put("auto_route", true)
-                    put("strict_route", false)
+                    // strict_route=true makes unsupported IPv6 immediately Network Unreachable on Windows
+                    // (zero IPv6 leak AND avoids sing-box#4507 TCP RST hang when IPv6 is not tunneled)
+                    // and blocks port-53 DNS leaks outside pnifox-tun.
+                    put("strict_route", true)
                     put("stack", "mixed")
-                    // Split default IPv4 & IPv6 routes (/1 > /0) so Windows Ethernet/Wi-Fi default route
-                    // can never hijack public IPv4 or leak IPv6 traffic outside pnifox-tun.
+                    // Split default routes (/1 > /0) so Windows Ethernet/Wi-Fi default route can never
+                    // hijack public traffic outside pnifox-tun. Only attach IPv6 prefixes when ipv6Enabled.
                     putJsonArray("route_address") {
                         add(JsonPrimitive("0.0.0.0/1"))
                         add(JsonPrimitive("128.0.0.0/1"))
-                        add(JsonPrimitive("::/1"))
-                        add(JsonPrimitive("8000::/1"))
+                        if (appSettings.ipv6Enabled) {
+                            add(JsonPrimitive("::/1"))
+                            add(JsonPrimitive("8000::/1"))
+                        }
                     }
                     if (excludeCidrs.isNotEmpty()) {
                         putJsonArray("route_exclude_address") {
@@ -216,6 +227,9 @@ object WindowsTunConfigBuilder {
                 if (dnsRules.isNotEmpty()) {
                     put("rules", JsonArray(dnsRules))
                 }
+                if (!dnsChangerOnly && !appSettings.ipv6Enabled) {
+                    put("strategy", "ipv4_only")
+                }
                 put("final", if (perAppWhitelistActive) "dns-direct" else "dns-remote")
             }
             put("inbounds", inbounds)
@@ -268,6 +282,13 @@ object WindowsTunConfigBuilder {
     ): List<JsonObject> {
         if (dnsChangerOnly) return emptyList()
         val rules = mutableListOf<JsonObject>()
+        if (!appSettings.ipv6Enabled) {
+            rules += buildJsonObject {
+                putJsonArray("query_type") { add(JsonPrimitive("AAAA")) }
+                put("action", "predefined")
+                put("rcode", "NOERROR")
+            }
+        }
         if (appSettings.bypassIranEnabled || appSettings.customDirectRules.isNotBlank()) {
             val suffixes = mutableListOf<String>()
             val exact = mutableListOf<String>()

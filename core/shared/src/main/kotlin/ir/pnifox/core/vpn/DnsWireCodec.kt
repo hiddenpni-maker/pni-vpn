@@ -458,12 +458,9 @@ object DnsWireCodec {
                     return true
                 }
 
-                // SOCKS5 greeting: VER=5, NMETHODS=1, NO_AUTH=0
-                out.write(byteArrayOf(0x05, 0x01, 0x00))
-                out.flush()
-                val greet = ByteArray(2)
-                if (!readExact(greet, 0, 2) || greet[0] != 0x05.toByte() || greet[1] != 0x00.toByte()) {
-                    return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 greeting rejected")
+                // SOCKS5 greeting (supports both NO-AUTH and RFC 1929 per-session auth)
+                if (!LocalSocksSessionAuth.performClientGreetingAndAuth(inp, out)) {
+                    return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 auth/greeting rejected")
                 }
 
                 // SOCKS5 CONNECT IPv4

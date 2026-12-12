@@ -339,13 +339,9 @@ object RealSpeedTestEngine {
 
             val out = super.getOutputStream()
             val ins = super.getInputStream()
-            // SOCKS5 No-Auth Greeting
-            out.write(byteArrayOf(0x05, 0x01, 0x00))
-            out.flush()
-            val greet = ByteArray(2)
-            readExactBytes(ins, greet)
-            if (greet[0] != 0x05.toByte() || greet[1] != 0x00.toByte()) {
-                throw IOException("SOCKS5 greeting rejected")
+            // SOCKS5 Greeting (auto-negotiates RFC 1929 per-session auth when enabled)
+            if (!LocalSocksSessionAuth.performClientGreetingAndAuth(ins, out)) {
+                throw IOException("SOCKS5 auth/greeting rejected")
             }
 
             // SOCKS5 CONNECT with ATYP=0x03 (remote DNS resolution on VPN exit)

@@ -20,8 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -29,12 +32,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,7 +74,9 @@ import ir.pnifox.core.ui.responsiveListPadding
 import ir.pnifox.core.ui.tr
 import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.vpn.NativeBinaryRegistry
+import ir.pnifox.core.vpn.ControlStatusSnapshot
 import ir.pnifox.core.vpn.NativeProcessManager
+import ir.pnifox.core.vpn.PnifoxCoreControlClient
 import ir.pnifox.core.vpn.VpnController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -91,6 +98,9 @@ data class PnifoxCoreUiState(
     val sessionTxBytes: Long = 0L,
     val diagBusy: Boolean = false,
     val diagOutput: String = "",
+    val serviceStatus: ControlStatusSnapshot? = null,
+    val serviceStatusBusy: Boolean = false,
+    val serviceOverrideFeedback: String = "",
     val logs: List<LogEntry> = emptyList(),
 )
 
@@ -98,6 +108,9 @@ private data class PnifoxCoreDiagTuple(
     val busy: Boolean = false,
     val output: String = "",
     val isTestingPing: Boolean = false,
+    val serviceStatus: ControlStatusSnapshot? = null,
+    val serviceStatusBusy: Boolean = false,
+    val serviceOverrideFeedback: String = "",
 )
 
 @HiltViewModel
@@ -139,6 +152,9 @@ class PnifoxCoreViewModel @Inject constructor(
             sessionTxBytes = traffic[3],
             diagBusy = diag.busy,
             diagOutput = diag.output,
+            serviceStatus = diag.serviceStatus,
+            serviceStatusBusy = diag.serviceStatusBusy,
+            serviceOverrideFeedback = diag.serviceOverrideFeedback,
             logs = logList,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PnifoxCoreUiState())
@@ -201,6 +217,47 @@ class PnifoxCoreViewModel @Inject constructor(
             }
         }
     }
+
+    fun refreshServiceStatus() {
+        if (diagFlow.value.serviceStatusBusy) return
+        viewModelScope.launch {
+            diagFlow.update { it.copy(serviceStatusBusy = true) }
+            val res = PnifoxCoreControlClient.fetchStatus()
+            diagFlow.update { cur ->
+                res.fold(
+                    onSuccess = { snap -> cur.copy(serviceStatusBusy = false, serviceStatus = snap) },
+                    onFailure = { cur.copy(serviceStatusBusy = false) },
+                )
+            }
+        }
+    }
+
+    fun switchServiceNextExit(serviceId: String, ttlMin: Int = 120) {
+        if (diagFlow.value.serviceStatusBusy) return
+        viewModelScope.launch {
+            diagFlow.update { it.copy(serviceStatusBusy = true, serviceOverrideFeedback = "") }
+            val res = PnifoxCoreControlClient.cycleNextExit(serviceId = serviceId, ttlMin = ttlMin)
+            val refreshed = PnifoxCoreControlClient.fetchStatus().getOrNull()
+            diagFlow.update { cur ->
+                res.fold(
+                    onSuccess = { ov ->
+                        cur.copy(
+                            serviceStatusBusy = false,
+                            serviceStatus = refreshed ?: cur.serviceStatus,
+                            serviceOverrideFeedback = "${PnifoxCoreControlClient.serviceDisplayName(ov.service, persian = false)} → ${PnifoxCoreControlClient.exitDisplayName(ov.pinnedExit)} (${ov.ttlMin}m)",
+                        )
+                    },
+                    onFailure = { err ->
+                        cur.copy(
+                            serviceStatusBusy = false,
+                            serviceStatus = refreshed ?: cur.serviceStatus,
+                            serviceOverrideFeedback = err.message ?: "Override failed",
+                        )
+                    },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -223,6 +280,12 @@ fun PnifoxCoreRoute(
         (state.tunnelState as TunnelState.Connected).section == ActiveSectionEngine.PNIFOX_CORE
     val isConnecting = state.tunnelState is TunnelState.Connecting &&
         (state.tunnelState as TunnelState.Connecting).section == ActiveSectionEngine.PNIFOX_CORE
+
+    LaunchedEffect(isConnected) {
+        if (isConnected) {
+            viewModel.refreshServiceStatus()
+        }
+    }
 
     val onConnect: () -> Unit = {
         if (isConnected || isConnecting) {
@@ -268,8 +331,8 @@ fun PnifoxCoreRoute(
                                 )
                                 Text(
                                     text = tr(
-                                        "v0.4.3 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
-                                        "نسخه ۰.۴.۳ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
+                                        "v0.6.2 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
+                                        "نسخه ۰.۶.۲ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,13 +407,161 @@ fun PnifoxCoreRoute(
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.4.3 Turbo" else "pnifox-core v0.4.3",
+                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.6.2 Turbo" else "pnifox-core v0.6.2",
                     isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
                     exitIp = connected?.exitIp.orEmpty(),
                     exitLocation = connected?.exitLocation.orEmpty(),
                 )
+            }
+
+            // 3B. One-Tap Service Exit Switcher (Authenticated Local Control API)
+            if (isConnected) {
+                item {
+                    PnifoxCard(contentPadding = metrics.cardPadding) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Column {
+                                    Text(
+                                        text = tr("Service Exit Switcher", "سوییچ سریع خروجی سرویس‌ها"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = tr(
+                                            "Not working? Tap Next Exit to pin another exit for 2 hours",
+                                            "سرویسی باز نشد؟ با یک لمس به خروجی بعدی سوییچ کن (۲ ساعت)",
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = viewModel::refreshServiceStatus,
+                                enabled = !state.serviceStatusBusy,
+                            ) {
+                                if (state.serviceStatusBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = tr("Refresh", "بروزرسانی"))
+                                }
+                            }
+                        }
+
+                        val snap = state.serviceStatus
+                        if (snap != null) {
+                            if (snap.exits.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    snap.exits.forEach { ex ->
+                                        val isReady = ex.state.equals("READY", ignoreCase = true)
+                                        val locPart = if (ex.loc.isNotBlank()) " • ${ex.loc}" else ""
+                                        PnifoxBadgePill(
+                                            text = "${PnifoxCoreControlClient.exitDisplayName(ex.name)}: ${ex.state}$locPart",
+                                            containerColor = if (isReady) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            },
+                                            contentColor = if (isReady) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            if (state.serviceOverrideFeedback.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = state.serviceOverrideFeedback,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            snap.services.forEachIndexed { idx, svc ->
+                                if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                                val isPinned = !svc.pinnedExit.isNullOrBlank() && svc.pinRemainingSec > 0L
+                                val remMin = ((svc.pinRemainingSec + 59L) / 60L).coerceAtLeast(1L)
+                                val canSwitch = svc.preferExits.size > 1 && svc.probeType != "none"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = tr(
+                                                PnifoxCoreControlClient.serviceDisplayName(svc.id, persian = false),
+                                                PnifoxCoreControlClient.serviceDisplayName(svc.id, persian = true),
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(tr("Exit: ", "خروجی: "))
+                                                append(PnifoxCoreControlClient.exitDisplayName(svc.currentExit))
+                                                if (isPinned) {
+                                                    append(tr(" • Pinned (${remMin}m)", " • قفل موقت ($remMin دقیقه)"))
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    if (canSwitch) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.switchServiceNextExit(svc.id) },
+                                            enabled = !state.serviceStatusBusy,
+                                            shape = RoundedCornerShape(10.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(tr("Next Exit", "خروجی بعدی"), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    } else {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = tr("Locked", "قفل امن"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = tr(
+                                    "Tap Refresh to inspect active service exits.",
+                                    "برای مشاهده وضعیت خروجی سرویس‌ها دکمه بروزرسانی را بزنید.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
 
             // 4. Live Diagnostics (Auto-Pilot & ALPN h2 Scanner)

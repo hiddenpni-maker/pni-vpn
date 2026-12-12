@@ -1787,7 +1787,7 @@ class NativeProcessManager @Inject constructor(
         val cleanUpstreamArg = cleanUpstreams.joinToString(",")
         onStageUpdate(
             if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.4.3...",
-            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.4.3...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.6.2...",
         )
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
@@ -1823,16 +1823,18 @@ class NativeProcessManager @Inject constructor(
         }
         val sessionEnv = if (!appSettings.allowLan) {
             val (sUser, sPass) = LocalSocksSessionAuth.generateNewSession()
-            mapOf("PNIFOX_SOCKS_USER" to sUser, "PNIFOX_SOCKS_PASS" to sPass)
+            val cToken = LocalSocksSessionAuth.activeControlToken ?: sPass
+            mapOf(
+                "PNIFOX_SOCKS_USER" to sUser,
+                "PNIFOX_SOCKS_PASS" to sPass,
+                "PNIFOX_CONTROL_TOKEN" to cToken,
+            )
         } else {
             LocalSocksSessionAuth.clear()
-            emptyMap()
+            val cToken = LocalSocksSessionAuth.generateControlToken()
+            mapOf("PNIFOX_CONTROL_TOKEN" to cToken)
         }
-        val finalCmd = if (!appSettings.allowLan) {
-            cmd + listOf("--control-bind", "127.0.0.1:10830")
-        } else {
-            cmd
-        }
+        val finalCmd = cmd + listOf("--control-bind", "127.0.0.1:${PnifoxCoreControlClient.DEFAULT_PORT}")
         val coreReadyErr = launchAndAwaitCoreReady(
             tag = "PNIFOX-Core",
             command = finalCmd,

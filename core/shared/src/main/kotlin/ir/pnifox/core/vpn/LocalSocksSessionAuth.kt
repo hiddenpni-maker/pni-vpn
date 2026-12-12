@@ -9,11 +9,11 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Process-private per-session 128-bit RFC 1929 SOCKS5 credential holder.
+ * Process-private per-session 128-bit RFC 1929 SOCKS5 & localhost Control API credential holder.
  *
  * Credentials are generated fresh per VPN session using [SecureRandom], passed to `pnifox-core`
- * exclusively via process environment variables (`PNIFOX_SOCKS_USER` / `PNIFOX_SOCKS_PASS`, never
- * CLI argv), and wiped on disconnect so other local apps on Android cannot hijack `127.0.0.1:10820`.
+ * exclusively via process environment variables (`PNIFOX_SOCKS_USER`, `PNIFOX_SOCKS_PASS`,
+ * `PNIFOX_CONTROL_TOKEN` — never CLI argv), and wiped on disconnect.
  */
 object LocalSocksSessionAuth {
 
@@ -27,8 +27,20 @@ object LocalSocksSessionAuth {
     var activePass: String? = null
         private set
 
+    @Volatile
+    var activeControlToken: String? = null
+        private set
+
     val isActive: Boolean
         get() = !activeUser.isNullOrEmpty() && !activePass.isNullOrEmpty()
+
+    @Synchronized
+    fun generateControlToken(): String {
+        val bytes = ByteArray(16).also { rng.nextBytes(it) }
+        val token = bytes.joinToString("") { "%02x".format(it) }
+        activeControlToken = token
+        return token
+    }
 
     @Synchronized
     fun generateNewSession(): Pair<String, String> {
@@ -38,6 +50,7 @@ object LocalSocksSessionAuth {
         val pass = pBytes.joinToString("") { "%02x".format(it) }
         activeUser = user
         activePass = pass
+        generateControlToken()
         installJvmAuthenticator(user, pass)
         return user to pass
     }
@@ -46,6 +59,7 @@ object LocalSocksSessionAuth {
     fun clear() {
         activeUser = null
         activePass = null
+        activeControlToken = null
         runCatching { Authenticator.setDefault(null) }
     }
 

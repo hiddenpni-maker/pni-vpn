@@ -1,11 +1,7 @@
-## 🚀 نسخه 2.9.22 (۲.۹.۲۲) — قفل امنیتی Localhost با رمز تصادفی هر نشست + هسته pnifox-core v0.6.1
+# PNIFOX v2.9.23 (pnifox-core v0.6.2)
 
-### 🔒 امنیت و معماری
-- **احراز هویت تصادفی ۱۲۸ بیتی در هر نشست (RFC 1929):** هنگام اتصال روی اندروید، یک نام کاربری و رمز تصادفی جدید با `SecureRandom` تولید شده و **فقط از طریق متغیر محیطی (`env`)** (هرگز از طریق `argv`) به `pnifox-core` داده می‌شود؛ زنجیره `hev-socks5-tunnel` ← `TcpOnlySocks5Sanitizer` ← `pnifox-core` (`10820`) با مقایسه زمان‌ثابت (`crypto/subtle` / `MessageDigest.isEqual`) محافظت شده و در قطع اتصال پاک می‌شود.
-- **هسته `pnifox-core v0.6.1` (Go 1.24 صفر-وابستگی):** شامل ماشین‌حالت Readiness (`STARTING/READY/DEGRADED`)، رأی سه‌حالته (`PASS`/`BLOCKED`/`INCONCLUSIVE`)، کلید کش `/24`، پروب Lazy بدون پروب خودکار برای `finance_strict`، اندپوینت کنترل محلی احرازهویت‌شده (`/status` و `/override` با TTL)، و دستورهای مستقل `check` و `why`.
-
----
-
-### English Summary (v2.9.22)
-- **Per-Session 128-bit Localhost SOCKS5 Auth (RFC 1929):** Generates fresh `SecureRandom` credentials per VPN session on Android, passes them exclusively via process environment (`PNIFOX_SOCKS_USER` / `PNIFOX_SOCKS_PASS`, never `argv`), and secures the full `hev-socks5-tunnel -> TcpOnlySocks5Sanitizer -> pnifox-core` chain with constant-time verification.
-- **Bundles `pnifox-core v0.6.1` (zero-dep Go 1.24):** Adds exit readiness state machine, 3-state verdicts, `/24` cache keying, Lazy probing (zero probing for `finance_strict`), Bearer-authenticated `/status` & `/override` control API, and calibrated `check`/`why` CLI commands.
+### One-Tap Service Exit Switcher (Android & Desktop)
+- **Service Exit Switcher UI Card**: Added an interactive live card in both Android (`PnifoxCoreScreen`) and Desktop (`PnifoxCoreDesktopTab`) showing real-time exit readiness (`Psiphon`, `Opera VPN`, `WARP Fast` with country codes) and each service group's active exit.
+- **One-Tap "Next Exit" Override (2h TTL)**: When a service (Gemini, ChatGPT, Claude, Spotify, Steam, Dev Tools, etc.) is blocked or slow on its current exit, tap **Next Exit / خروجی بعدی** to immediately pin it to the next clean exit for 2 hours (capped at 24h) via the authenticated localhost control API (`POST http://127.0.0.1:10830/override`). `finance_strict` remains safely locked (`no_probe_policy`).
+- **Dedicated `PNIFOX_CONTROL_TOKEN` (env-only)**: `pnifox-core v0.6.2` now reads `PNIFOX_CONTROL_TOKEN` (falling back to `PNIFOX_SOCKS_PASS`), enabling constant-time Bearer-authenticated localhost control across Android (including LAN share mode) and Windows/Linux Desktop without exposing credentials in `argv`.
+- **Direct Loopback Client (`Proxy.NO_PROXY`)**: New shared `PnifoxCoreControlClient` bypasses system/VPN proxies so control calls always reach `127.0.0.1:10830` directly.

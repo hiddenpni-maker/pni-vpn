@@ -24,7 +24,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.6.1"
+const CoreVersion = "pnifox-core v0.6.2"
 
 type exitFlagList []string
 
@@ -541,9 +541,13 @@ func main() {
 		if socksUser != "" || socksPass != "" {
 			log.Printf("[+] localhost SOCKS5 RFC 1929 auth enabled (env credentials)")
 		}
+		controlToken := os.Getenv("PNIFOX_CONTROL_TOKEN")
+		if controlToken == "" {
+			controlToken = socksPass
+		}
 		if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil {
 			go func() {
-				if err := spEngine.ServeControl(ctx, cb, socksPass, func(addr string) {
+				if err := spEngine.ServeControl(ctx, cb, controlToken, func(addr string) {
 					log.Printf("[+] authenticated control API listening on http://%s (/status, /override)", addr)
 				}); err != nil {
 					log.Printf("[!] control API error on %s: %v", cb, err)

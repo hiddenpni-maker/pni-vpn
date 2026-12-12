@@ -34,6 +34,8 @@ import ir.pnifox.core.vpn.ConfigBuilders
 import ir.pnifox.core.vpn.DnsE2EResult
 import ir.pnifox.core.vpn.DnsE2EScanner
 import ir.pnifox.core.vpn.DnsWireCodec
+import ir.pnifox.core.vpn.LocalSocksSessionAuth
+import ir.pnifox.core.vpn.PnifoxCoreControlClient
 import ir.pnifox.core.vpn.EchBootstrapResolver
 import ir.pnifox.core.vpn.JvmCdnScanner
 import ir.pnifox.core.vpn.JvmScanCandidateResult
@@ -1917,6 +1919,7 @@ class WindowsVpnController(
         localDesyncServer?.stop()
         localDesyncServer = null
         spoofServer.stop()
+        LocalSocksSessionAuth.clear()
         WindowsSecurityHelper.cleanupTempConfigs(store.runtimeDir, store.mhrDir)
         store.flushState()
         _rxSpeedBps.value = 0L
@@ -2186,11 +2189,14 @@ class WindowsVpnController(
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
             }
+            add("--control-bind"); add("127.0.0.1:${PnifoxCoreControlClient.DEFAULT_PORT}")
         }
+        val controlToken = LocalSocksSessionAuth.generateControlToken()
         logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${cmd.joinToString(" ")}")
         val proc = ProcessBuilder(cmd)
             .directory(store.dataDir)
             .redirectErrorStream(true)
+            .apply { environment()["PNIFOX_CONTROL_TOKEN"] = controlToken }
             .start()
         coreProcess = proc
         pumpProcessOutput("PNIFOX-Core", proc) {}

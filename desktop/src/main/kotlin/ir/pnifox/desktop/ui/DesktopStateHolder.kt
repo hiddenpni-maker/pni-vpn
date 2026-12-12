@@ -56,6 +56,8 @@ import ir.pnifox.core.vpn.LanNetworkHelper
 import ir.pnifox.core.vpn.SlipnetLinkParser
 import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.core.vpn.LogRingBuffer
+import ir.pnifox.core.vpn.ControlStatusSnapshot
+import ir.pnifox.core.vpn.PnifoxCoreControlClient
 import ir.pnifox.core.vpn.RealDelaySocketProber
 import ir.pnifox.core.vpn.ServerListMaintenance
 import ir.pnifox.desktop.core.WindowsPrivilegeHelper
@@ -161,7 +163,10 @@ data class DesktopUiState(
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
     val pnifoxCoreDiagOutput: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.22",
+    val pnifoxCoreStatus: ControlStatusSnapshot? = null,
+    val pnifoxCoreStatusBusy: Boolean = false,
+    val pnifoxCoreOverrideFeedback: String = "",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.23",
 )
 
 private data class RuntimeUiFlags(
@@ -212,6 +217,9 @@ private data class RuntimeUiFlags(
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
     val pnifoxCoreDiagOutput: String = "",
+    val pnifoxCoreStatus: ControlStatusSnapshot? = null,
+    val pnifoxCoreStatusBusy: Boolean = false,
+    val pnifoxCoreOverrideFeedback: String = "",
 )
 
 class DesktopStateHolder {
@@ -320,6 +328,9 @@ class DesktopStateHolder {
             firefox = f.firefox,
             pnifoxCoreDiagBusy = f.pnifoxCoreDiagBusy,
             pnifoxCoreDiagOutput = f.pnifoxCoreDiagOutput,
+            pnifoxCoreStatus = f.pnifoxCoreStatus,
+            pnifoxCoreStatusBusy = f.pnifoxCoreStatusBusy,
+            pnifoxCoreOverrideFeedback = f.pnifoxCoreOverrideFeedback,
         )
     }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
 
@@ -854,6 +865,47 @@ class DesktopStateHolder {
                 it.copy(
                     pnifoxCoreDiagBusy = false,
                     pnifoxCoreDiagOutput = res.getOrElse { err -> err.message ?: "Scan failed" },
+                )
+            }
+        }
+    }
+
+    fun refreshPnifoxCoreStatus() {
+        if (flags.value.pnifoxCoreStatusBusy) return
+        scope.launch {
+            flags.update { it.copy(pnifoxCoreStatusBusy = true) }
+            val res = PnifoxCoreControlClient.fetchStatus()
+            flags.update { cur ->
+                res.fold(
+                    onSuccess = { snap -> cur.copy(pnifoxCoreStatusBusy = false, pnifoxCoreStatus = snap) },
+                    onFailure = { cur.copy(pnifoxCoreStatusBusy = false) },
+                )
+            }
+        }
+    }
+
+    fun switchPnifoxServiceNextExit(serviceId: String, ttlMin: Int = 120) {
+        if (flags.value.pnifoxCoreStatusBusy) return
+        scope.launch {
+            flags.update { it.copy(pnifoxCoreStatusBusy = true, pnifoxCoreOverrideFeedback = "") }
+            val res = PnifoxCoreControlClient.cycleNextExit(serviceId = serviceId, ttlMin = ttlMin)
+            val refreshed = PnifoxCoreControlClient.fetchStatus().getOrNull()
+            flags.update { cur ->
+                res.fold(
+                    onSuccess = { ov ->
+                        cur.copy(
+                            pnifoxCoreStatusBusy = false,
+                            pnifoxCoreStatus = refreshed ?: cur.pnifoxCoreStatus,
+                            pnifoxCoreOverrideFeedback = "${PnifoxCoreControlClient.serviceDisplayName(ov.service, persian = false)} → ${PnifoxCoreControlClient.exitDisplayName(ov.pinnedExit)} (${ov.ttlMin}m)",
+                        )
+                    },
+                    onFailure = { err ->
+                        cur.copy(
+                            pnifoxCoreStatusBusy = false,
+                            pnifoxCoreStatus = refreshed ?: cur.pnifoxCoreStatus,
+                            pnifoxCoreOverrideFeedback = err.message ?: "Override failed",
+                        )
+                    },
                 )
             }
         }

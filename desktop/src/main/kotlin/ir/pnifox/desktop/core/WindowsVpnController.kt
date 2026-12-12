@@ -2096,6 +2096,12 @@ class WindowsVpnController(
                 innerAetherBindPort = 10827,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
+                // Never inherit a stale manual/cached peer or custom SNI from the Aether tab;
+                // otherwise a forced peer returning h2 connect-ip 400 traps CleanExit in a rescan loop.
+                endpointIp = "",
+                lastScannedEndpointIp = "",
+                sni = "",
+                scanForEndpoint = true,
                 psiphonEnabled = true,
                 psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                 psiphonExitCountry = app.pnifoxCoreExitCountry.ifBlank { aether.psiphonExitCountry }.ifBlank { "AUTO" },

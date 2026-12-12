@@ -1647,6 +1647,12 @@ class NativeProcessManager @Inject constructor(
                 innerAetherBindPort = 10827,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
+                // Never inherit a stale manual/cached peer or custom SNI from the Aether tab;
+                // otherwise a forced peer returning h2 connect-ip 400 on mobile data traps CleanExit forever.
+                endpointIp = "",
+                lastScannedEndpointIp = "",
+                sni = "",
+                scanForEndpoint = true,
                 psiphonEnabled = true,
                 psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
                 psiphonExitCountry = appSettings.pnifoxCoreExitCountry.ifBlank { "AUTO" },

@@ -1,11 +1,6 @@
-## PNIFOX v2.9.26 — Zero-Leak Fail-Closed MASQUE, IPv6 Protection & Aether v2.5.0
+## PNIFOX v2.9.27 — Mobile CleanExit Auto-Rescan & Windows WinTUN IPv4/IPv6 Stability
 
-### Security & Leak Prevention Fixes
-- **Fail-Closed Fast Tunnel & Opera Bridge (`pnifox-core`)**: Removed direct ISP fallback from `dialFast` and `operaBridgeDial` whenever native MASQUE or an upstream tunnel is active — traffic can never leak via the user's real IP if the tunnel is starting or reconnecting.
-- **Windows WinTUN IPv6 Leak Prevention (`WindowsTunConfigBuilder.kt`)**: Added IPv6 TUN address (`fdfe:dcba:9876::1/126`) and split routes (`::/1`, `8000::/1`) with automatic rejection when IPv6 tunneling is off, eliminating direct IPv6 leaks on dual-stack ISPs.
-- **WinTUN Route Exclusion for WARP Endpoints (`162.159.192/193/198/199.0/24`)**: Keeps native MASQUE QUIC UDP sockets pinned to the physical NIC so WinTUN activation never drops or re-NATs the active session.
-
-### Reliability & Core Upgrades
-- **False-Positive-Free Liveness Probing (`manager.go`, `tunnel.go`, `tunnel_h2.go`)**: Tracks live `LastRxTime` per datagram and only reconnects on timeout when idle AND a dual-target probe (`1.1.1.1:443` + `8.8.8.8:443`) both fail, plus initial data-plane verification to catch revoked identities.
-- **Idempotent MASQUE Enrollment (`identity.go`, `masque_enroll.go`)**: Saves Step-1 registration immediately before Step-2 `PATCH`, honors `Retry-After`, uses jittered backoff up to 3m, races Cloudflare API IPs with full TLS verification, and falls back to local Psiphon SOCKS5 if blocked on the ISP.
-- **Aether v2.5.0 Official Release (`CluvexStudio/Aether`)**: Updated Windows, Linux, and Android core fetch scripts to `CluvexStudio/Aether` `v2.5.0`.
+### Fixes & Improvements
+- **Fix CleanExit Stuck on `h2 connect-ip 400` (Android & Desktop):** `PNIFOX-CleanExit` no longer inherits stale manual/cached peers or custom SNIs from the Aether tab. When a cached gateway fails or returns `400` on mobile networks (e.g. Irancell/RightTel), CleanExit now automatically rescans and switches to a working edge instead of looping on a forced peer.
+- **Windows WinTUN IPv4/IPv6 & DNS Leak Fix (`sing-box 1.14`):** Enabled `strict_route: true` with IPv4-only TUN addressing when IPv6 is disabled, plus `dns.strategy = "ipv4_only"` and `AAAA -> NOERROR` suppression so browsers never stall on rejected IPv6 connections while guaranteeing zero IPv6/DNS leaks.
+- **Native Go MASQUE (H3+STUN) & Fail-Closed Security:** Includes all `v2.9.26` hardening — fail-closed default (`--allow-direct-fallback=false`), ISP-DNS-free resumable Cloudflare WARP enrollment, dual-target liveness probing, and Aether `v2.5.0`.

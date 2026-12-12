@@ -224,6 +224,38 @@ func (r *SmartRouter) Classify(addr string) Lane {
 	return LaneFastTunnel
 }
 
+// IsExplicitCleanExit returns true ONLY when the target explicitly matches a
+// geo-sanctioned / IP-sensitive domain (AI, banking, leak checkers, or user-configured
+// ExtraCleanHosts / strict-clean hosts) — NOT general web traffic routed to CleanExit
+// solely because GlobalCleanExit is enabled. Used so regular browsing falls back to
+// Native MASQUE Fast Lane while CleanExit is warming up or stalled, without ever
+// leaking WARP IR IPs to sanctioned services.
+func (r *SmartRouter) IsExplicitCleanExit(addr string) bool {
+	host := extractHost(addr)
+	if host == "" {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	if r.IsStrictCleanExit(addr) {
+		return true
+	}
+	for _, s := range r.ExtraCleanHosts {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s != "" && matchDomain(lower, s) {
+			return true
+		}
+	}
+	for _, s := range cleanExitSuffixes {
+		if matchDomain(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractHost(addr string) string {
 	host, _, err := net.SplitHostPort(addr)
 	if err == nil {

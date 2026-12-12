@@ -104,3 +104,23 @@ func TestSmartRouterStrictCleanExitGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestIsExplicitCleanExitDistinguishesSanctionedFromGeneralWeb(t *testing.T) {
+	r := &SmartRouter{
+		BypassIran:      true,
+		HasCleanExit:    true,
+		GlobalCleanExit: true,
+	}
+	if !r.IsExplicitCleanExit("gemini.google.com:443") {
+		t.Fatalf("expected gemini.google.com to be explicit clean exit")
+	}
+	if !r.IsExplicitCleanExit("ipleak.net:443") {
+		t.Fatalf("expected ipleak.net to be explicit clean exit")
+	}
+	if r.IsExplicitCleanExit("youtube.com:443") {
+		t.Fatalf("expected youtube.com NOT to be explicit clean exit")
+	}
+	if r.IsExplicitCleanExit("149.154.167.51:443") {
+		t.Fatalf("expected raw IP NOT to be explicit clean exit")
+	}
+}

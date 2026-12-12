@@ -588,7 +588,13 @@ func main() {
 						case <-time.After(350 * time.Millisecond):
 						}
 					}
-					return nil, fmt.Errorf("strict clean exit failed (fail-closed, no WARP IR leak): %w", lastErr)
+					if smartRouter.IsStrictCleanExit(addr) {
+						return nil, fmt.Errorf("strict clean exit failed (fail-closed, no WARP IR leak): %w", lastErr)
+					}
+					// Raw IP (e.g. Telegram DC) when CleanExit is still warming up or stalled:
+					// fall back to Fast Lane (Native MASQUE) instead of blocking connectivity.
+					fastCount.Add(1)
+					return dialFast(dctx, addr)
 				}
 
 				if cleanPool != nil {
@@ -639,8 +645,14 @@ func main() {
 						}
 						break
 					}
-					// Fail closed on Clean Exit rather than leaking WARP IR (104.28) IP to sanctioned services.
-					return nil, fmt.Errorf("clean exit unavailable (fail-closed, no WARP IR leak): %w", lastErr)
+					// Fail closed ONLY for explicitly sanctioned/IP-sensitive services (AI, banking, leak checkers).
+					// For general web traffic routed here solely by GlobalCleanExit, fall back to Fast Lane
+					// (Native MASQUE) so internet works immediately while Clean Exit warms up or recovers.
+					if smartRouter.IsExplicitCleanExit(addr) {
+						return nil, fmt.Errorf("clean exit unavailable (fail-closed, no WARP IR leak): %w", lastErr)
+					}
+					fastCount.Add(1)
+					return dialFast(dctx, addr)
 				}
 				fastCount.Add(1)
 				return dialFast(dctx, addr)

@@ -34,6 +34,8 @@ class TcpOnlySocks5Sanitizer(
     listenPort: Int = 0,
     private val bindHost: String = "127.0.0.1",
     private val upstreamConnectTimeoutMs: Int = 4500,
+    private val authUser: String? = null,
+    private val authPass: String? = null,
 ) : Closeable {
 
     private val running = AtomicBoolean(false)
@@ -83,11 +85,49 @@ class TcpOnlySocks5Sanitizer(
             if (ver != 0x05) return
             val nMethods = cIn.read()
             if (nMethods <= 0 || nMethods > 255) return
-            readExact(cIn, ByteArray(nMethods))
+            val methods = ByteArray(nMethods)
+            readExact(cIn, methods)
 
-            // Reply No-Auth
-            cOut.write(byteArrayOf(0x05, 0x00))
-            cOut.flush()
+            val requireAuth = !authUser.isNullOrEmpty() && !authPass.isNullOrEmpty()
+            if (requireAuth) {
+                if (!methods.contains(0x02.toByte())) {
+                    cOut.write(byteArrayOf(0x05, 0xFF.toByte()))
+                    cOut.flush()
+                    return
+                }
+                cOut.write(byteArrayOf(0x05, 0x02))
+                cOut.flush()
+                val authVer = cIn.read()
+                val uLen = cIn.read()
+                if (authVer != 0x01 || uLen < 0 || uLen > 255) {
+                    cOut.write(byteArrayOf(0x01, 0x01))
+                    cOut.flush()
+                    return
+                }
+                val uBytes = ByteArray(uLen)
+                readExact(cIn, uBytes)
+                val pLen = cIn.read()
+                if (pLen < 0 || pLen > 255) {
+                    cOut.write(byteArrayOf(0x01, 0x01))
+                    cOut.flush()
+                    return
+                }
+                val pBytes = ByteArray(pLen)
+                readExact(cIn, pBytes)
+                val uOk = LocalSocksSessionAuth.constantTimeEquals(uBytes, authUser!!.toByteArray(Charsets.UTF_8))
+                val pOk = LocalSocksSessionAuth.constantTimeEquals(pBytes, authPass!!.toByteArray(Charsets.UTF_8))
+                if (!(uOk && pOk)) {
+                    cOut.write(byteArrayOf(0x01, 0x01))
+                    cOut.flush()
+                    return
+                }
+                cOut.write(byteArrayOf(0x01, 0x00))
+                cOut.flush()
+            } else {
+                // Reply No-Auth
+                cOut.write(byteArrayOf(0x05, 0x00))
+                cOut.flush()
+            }
 
             // 2. Read SOCKS5 command request: VER(1) | CMD(1) | RSV(1) | ATYP(1) | DST.ADDR | DST.PORT(2)
             val reqHead = ByteArray(4)
@@ -143,11 +183,7 @@ class TcpOnlySocks5Sanitizer(
             val uIn = up.getInputStream()
             val uOut = up.getOutputStream()
 
-            uOut.write(byteArrayOf(0x05, 0x01, 0x00))
-            uOut.flush()
-            val upGreet = ByteArray(2)
-            readExact(uIn, upGreet)
-            if (upGreet[0] != 0x05.toByte() || upGreet[1] != 0x00.toByte()) {
+            if (!LocalSocksSessionAuth.performClientGreetingAndAuth(uIn, uOut, authUser, authPass)) {
                 sendSocksErrorReply(cOut, 0x01)
                 return
             }

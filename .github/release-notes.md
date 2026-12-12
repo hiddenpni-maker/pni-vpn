@@ -1,14 +1,11 @@
-## 🚀 نسخه 2.9.21 (۲.۹.۲۱) — رفع کامل گیر کردن ثبت‌نام Opera VPN روی اندروید و دسکتاپ
+## 🚀 نسخه 2.9.22 (۲.۹.۲۲) — قفل امنیتی Localhost با رمز تصادفی هر نشست + هسته pnifox-core v0.6.1
 
-### ✨ تغییرات کلیدی
-- **حل DNS پیش‌راه‌اندازی از داخل تونل (رفع کامل `[::1]:53` روی اندروید):** پیش از اجرای `opera-proxy`، آی‌پی `api2.sec-tunnel.com` به‌صورت مستقیم از داخل تونلِ فعال WARP / Psiphon (با DNS-over-TCP و DoH روی IP خالص) پیدا شده و با فلگ `-api-address` به `opera-proxy` داده می‌شود؛ بنابراین دیگر به رزولور محلی اندروید یا DoHهای فیلترشده وابسته نیست.
-- **لیست Bootstrap DNS تماماً IP-محور:** در صورت نیاز به fallback، `opera-proxy` فقط از سرورهای DoH/DoT با آی‌پی خالص (`1.1.1.1`، `1.0.0.1`، `8.8.8.8`، `8.8.4.4`، `9.9.9.9`) استفاده می‌کند تا خطای `lookup ... on [::1]:53: connection refused` برای همیشه حذف شود.
-- **افزایش مهلت ثبت‌نام (`-timeout 20s`):** برای جلوگیری از `context deadline exceeded` در زمان شلوغی یا پینگ بالای مسیر سایفون، مهلت عملیات شبکه `opera-proxy` از ۱۰ ثانیه به ۲۰ ثانیه افزایش یافت.
-- **یکپارچه روی اندروید، ویندوز و لینوکس** با تست واحد اختصاصی برای RFC 1928 SOCKS5 + RFC 1035 TCP DNS.
+### 🔒 امنیت و معماری
+- **احراز هویت تصادفی ۱۲۸ بیتی در هر نشست (RFC 1929):** هنگام اتصال روی اندروید، یک نام کاربری و رمز تصادفی جدید با `SecureRandom` تولید شده و **فقط از طریق متغیر محیطی (`env`)** (هرگز از طریق `argv`) به `pnifox-core` داده می‌شود؛ زنجیره `hev-socks5-tunnel` ← `TcpOnlySocks5Sanitizer` ← `pnifox-core` (`10820`) با مقایسه زمان‌ثابت (`crypto/subtle` / `MessageDigest.isEqual`) محافظت شده و در قطع اتصال پاک می‌شود.
+- **هسته `pnifox-core v0.6.1` (Go 1.24 صفر-وابستگی):** شامل ماشین‌حالت Readiness (`STARTING/READY/DEGRADED`)، رأی سه‌حالته (`PASS`/`BLOCKED`/`INCONCLUSIVE`)، کلید کش `/24`، پروب Lazy بدون پروب خودکار برای `finance_strict`، اندپوینت کنترل محلی احرازهویت‌شده (`/status` و `/override` با TTL)، و دستورهای مستقل `check` و `why`.
 
 ---
 
-### English Summary (v2.9.21)
-- **In-Tunnel Pre-Resolution for Opera API (`-api-address`):** Resolves `api2.sec-tunnel.com` through the already-active WARP FastLane / Psiphon CleanExit SOCKS5 tunnels (RFC 1035 TCP DNS + IP-literal RFC 8484 DoH) before launching `opera-proxy`, eliminating Android `[::1]:53 connection refused` and filtered ISP DoH timeouts during anonymous registration.
-- **IP-Only `-bootstrap-dns` Fallback & `-timeout 20s`:** Strips hostname-based DoH servers from `opera-proxy` bootstrap DNS and raises network timeout from `10s` to `20s` for resilient registration over higher-latency exit nodes.
-- Synced across Android (`versionCode 320`), Windows/Linux Desktop, and docs.
+### English Summary (v2.9.22)
+- **Per-Session 128-bit Localhost SOCKS5 Auth (RFC 1929):** Generates fresh `SecureRandom` credentials per VPN session on Android, passes them exclusively via process environment (`PNIFOX_SOCKS_USER` / `PNIFOX_SOCKS_PASS`, never `argv`), and secures the full `hev-socks5-tunnel -> TcpOnlySocks5Sanitizer -> pnifox-core` chain with constant-time verification.
+- **Bundles `pnifox-core v0.6.1` (zero-dep Go 1.24):** Adds exit readiness state machine, 3-state verdicts, `/24` cache keying, Lazy probing (zero probing for `finance_strict`), Bearer-authenticated `/status` & `/override` control API, and calibrated `check`/`why` CLI commands.

@@ -51,11 +51,7 @@ object RealDelaySocketProber {
             val out = rawSocket.getOutputStream()
             val ins = rawSocket.getInputStream()
 
-            out.write(byteArrayOf(0x05, 0x01, 0x00))
-            out.flush()
-            val greet = ByteArray(2)
-            readExact(ins, greet)
-            check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte()) { "SOCKS5 greeting rejected" }
+            check(LocalSocksSessionAuth.performClientGreetingAndAuth(ins, out)) { "SOCKS5 greeting/auth rejected" }
 
             val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
             val req = ByteArrayOutputStream(7 + hostBytes.size)

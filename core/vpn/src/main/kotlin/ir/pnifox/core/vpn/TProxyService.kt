@@ -50,6 +50,8 @@ class TProxyService(private val context: Context) {
         useMapDns: Boolean = true,
         mapDnsAddress: String = "10.233.233.2",
         enableUdp: Boolean = true,
+        socksUser: String? = LocalSocksSessionAuth.activeUser,
+        socksPass: String? = LocalSocksSessionAuth.activePass,
     ): Result<Unit> = runCatching {
         check(ensureLoaded()) {
             "libhev-socks5-tunnel.so failed to load (${lastLoadError ?: "JNI error"})."
@@ -65,6 +67,10 @@ class TProxyService(private val context: Context) {
             appendLine("socks5:")
             appendLine("  port: $socksPort")
             appendLine("  address: 127.0.0.1")
+            if (!socksUser.isNullOrEmpty() && !socksPass.isNullOrEmpty()) {
+                appendLine("  username: '$socksUser'")
+                appendLine("  password: '$socksPass'")
+            }
             // Use TCP encapsulation fallback when upstream SOCKS5 disables native UDP Associate.
             appendLine(if (enableUdp) "  udp: 'udp'" else "  udp: 'tcp'")
             if (useMapDns) {

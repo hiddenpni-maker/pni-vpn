@@ -1213,6 +1213,7 @@ class NativeProcessManager @Inject constructor(
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
         onEndpointDiscovered: (ip: String, port: Int) -> Unit = { _, _ -> },
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
+        extraEnv: Map<String, String> = emptyMap(),
         onLastLineObserved: (String) -> Unit = {},
     ): ConnectionError? = withContext(Dispatchers.IO) {
         ensureLocalPortFree(socksPort, tag)
@@ -1225,6 +1226,7 @@ class NativeProcessManager @Inject constructor(
             val caPem = ensureAndroidCaBundlePem()
             if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
             pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            if (extraEnv.isNotEmpty()) pb.environment().putAll(extraEnv)
             runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.start()
         }.getOrElse { err ->
@@ -1819,12 +1821,25 @@ class NativeProcessManager @Inject constructor(
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
             }
         }
+        val sessionEnv = if (!appSettings.allowLan) {
+            val (sUser, sPass) = LocalSocksSessionAuth.generateNewSession()
+            mapOf("PNIFOX_SOCKS_USER" to sUser, "PNIFOX_SOCKS_PASS" to sPass)
+        } else {
+            LocalSocksSessionAuth.clear()
+            emptyMap()
+        }
+        val finalCmd = if (!appSettings.allowLan) {
+            cmd + listOf("--control-bind", "127.0.0.1:10830")
+        } else {
+            cmd
+        }
         val coreReadyErr = launchAndAwaitCoreReady(
             tag = "PNIFOX-Core",
-            command = cmd,
+            command = finalCmd,
             socksPort = localSocksPort,
             timeoutMs = 20_000L,
             verifySocksReply = true,
+            extraEnv = sessionEnv,
             onStageUpdate = onStageUpdate,
         )
         if (coreReadyErr == null && appSettings.pnifoxCoreTurboDualExit && operaExe.exists() && !appSettings.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)) {
@@ -2032,6 +2047,7 @@ class NativeProcessManager @Inject constructor(
 
     @Synchronized
     fun stopAll() {
+        LocalSocksSessionAuth.clear()
         officialPsiphonSessionActive = false
         mhrSessionActive = false
         runCatching { mhrEngineManager.stop() }

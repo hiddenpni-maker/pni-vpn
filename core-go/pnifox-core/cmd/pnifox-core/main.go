@@ -24,7 +24,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.6.0"
+const CoreVersion = "pnifox-core v0.6.1"
 
 type exitFlagList []string
 
@@ -79,6 +79,7 @@ func main() {
 	flag.Var(&namedExits, "exit", "Named exit for check/proxy mode, repeatable: name=socks5://host:port or name=http://host:port")
 	controlNegative := flag.String("control-negative", "", "Exit name used as negative control (e.g. Iran IP) in --mode check")
 	whyDomain := flag.String("domain", "", "Target domain or IP to inspect in --mode why")
+	controlBind := flag.String("control-bind", "", "Optional localhost authenticated HTTP control API (e.g. 127.0.0.1:10830) for /status and /override")
 	flag.Parse()
 
 	if *showVersion {
@@ -509,6 +510,8 @@ func main() {
 				BindAddr:   ob,
 				Dial:       operaBridgeDial,
 				SniffRawIP: false,
+				AuthUser:   os.Getenv("PNIFOX_BRIDGE_USER"),
+				AuthPass:   os.Getenv("PNIFOX_BRIDGE_PASS"),
 			}
 			go func() {
 				if err := bridgeSrv.ListenAndServe(ctx, func(addr string) {
@@ -538,6 +541,16 @@ func main() {
 		if socksUser != "" || socksPass != "" {
 			log.Printf("[+] localhost SOCKS5 RFC 1929 auth enabled (env credentials)")
 		}
+		if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil {
+			go func() {
+				if err := spEngine.ServeControl(ctx, cb, socksPass, func(addr string) {
+					log.Printf("[+] authenticated control API listening on http://%s (/status, /override)", addr)
+				}); err != nil {
+					log.Printf("[!] control API error on %s: %v", cb, err)
+				}
+			}()
+		}
+
 		srv := &socks.Server{
 			BindAddr:   *bindAddr,
 			Dial:       smartDial,

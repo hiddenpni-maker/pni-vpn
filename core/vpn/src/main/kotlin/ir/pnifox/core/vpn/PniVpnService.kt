@@ -458,7 +458,7 @@ class PniVpnService : VpnService() {
             runCatching { tcpOnlySanitizer?.stop() }
             tcpOnlySanitizer = null
             val tunTargetSocksPort = if (!enableUdp) {
-                TcpOnlySocks5Sanitizer(upstreamPort = effectiveSocksPort).also { tcpOnlySanitizer = it }.start()
+                TcpOnlySocks5Sanitizer(upstreamPort = effectiveSocksPort, authUser = LocalSocksSessionAuth.activeUser, authPass = LocalSocksSessionAuth.activePass).also { tcpOnlySanitizer = it }.start()
             } else {
                 effectiveSocksPort
             }

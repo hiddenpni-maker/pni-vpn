@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "cache_ttl_sec": 14400,
   "min_stick_sec": 1800,
   "promote_consecutive_passes": 3,
@@ -24,13 +24,14 @@
       "probe": {
         "type": "http",
         "method": "GET",
-        "url": "https://gemini.google.com/app",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models?key=pnifox_probe_invalid_key",
         "timeout_ms": 6000,
-        "max_body_bytes": 16384,
-        "expect_status": [200, 302],
-        "reject_status": [403, 451, 500, 502, 503],
-        "reject_location_contains": ["unsupported", "unavailable", "sorry", "faq#availability"],
-        "reject_body_contains": ["isn't supported in your country", "not available in your country", "unsupported region"]
+        "max_body_bytes": 8192,
+        "expect_status": [400, 401, 200],
+        "reject_status": [403, 451],
+        "inconclusive_location_contains": ["/sorry", "sorry/index"],
+        "reject_location_contains": ["unsupported", "unavailable", "faq#availability"],
+        "reject_body_contains": ["User location is not supported", "not available in your country", "unsupported region"]
       },
       "prefer_exits": ["psiphon", "opera"],
       "bootstrap_exit": "psiphon",
@@ -43,17 +44,18 @@
         "openai.com",
         "oaistatic.com",
         "oaiusercontent.com",
-        "sora.com"
+        "sora.com",
+        "challenges.cloudflare.com"
       ],
       "probe": {
         "type": "http",
         "method": "GET",
-        "url": "https://chatgpt.com/cdn-cgi/trace",
+        "url": "https://api.openai.com/compliance/cookie_requirements",
         "timeout_ms": 5000,
-        "max_body_bytes": 4096,
+        "max_body_bytes": 8192,
         "expect_status": [200],
-        "reject_status": [403, 451, 500],
-        "reject_body_contains": ["loc=IR", "loc=RU", "loc=CN", "loc=KP", "loc=SY"]
+        "reject_status": [403, 451],
+        "reject_body_contains": ["unsupported_country", "not available in your country"]
       },
       "prefer_exits": ["psiphon", "opera"],
       "bootstrap_exit": "psiphon",
@@ -69,12 +71,12 @@
       "probe": {
         "type": "http",
         "method": "GET",
-        "url": "https://claude.ai/cdn-cgi/trace",
+        "url": "https://api.anthropic.com/v1/models",
         "timeout_ms": 5000,
-        "max_body_bytes": 4096,
-        "expect_status": [200],
-        "reject_status": [403, 451, 500],
-        "reject_body_contains": ["loc=IR", "loc=RU", "loc=CN", "loc=KP", "loc=SY"]
+        "max_body_bytes": 8192,
+        "expect_status": [401, 200],
+        "reject_status": [403, 451],
+        "reject_body_contains": ["unsupported_country", "not available in your region", "permission_error"]
       },
       "prefer_exits": ["psiphon", "opera"],
       "bootstrap_exit": "psiphon",
@@ -93,11 +95,12 @@
       ],
       "probe": {
         "type": "http",
-        "method": "HEAD",
-        "url": "https://www.perplexity.ai/",
+        "method": "GET",
+        "url": "https://api.x.ai/v1/models",
         "timeout_ms": 5000,
-        "expect_status": [200, 301, 302],
-        "reject_status": [403, 451, 500]
+        "max_body_bytes": 4096,
+        "expect_status": [401, 400, 200],
+        "reject_status": [403, 451]
       },
       "prefer_exits": ["opera", "psiphon"],
       "bootstrap_exit": "psiphon",
@@ -127,7 +130,7 @@
         "url": "https://developer.android.com/",
         "timeout_ms": 5000,
         "expect_status": [200, 301, 302],
-        "reject_status": [403, 451, 500]
+        "reject_status": [403, 451]
       },
       "prefer_exits": ["opera", "psiphon"],
       "bootstrap_exit": "opera",
@@ -157,7 +160,7 @@
         "url": "https://open.spotify.com/",
         "timeout_ms": 5000,
         "expect_status": [200, 301, 302],
-        "reject_status": [403, 451, 500]
+        "reject_status": [403, 451]
       },
       "prefer_exits": ["opera", "psiphon"],
       "bootstrap_exit": "opera",
@@ -176,12 +179,7 @@
         "stripe.com"
       ],
       "probe": {
-        "type": "http",
-        "method": "HEAD",
-        "url": "https://api.binance.com/api/v3/ping",
-        "timeout_ms": 5000,
-        "expect_status": [200],
-        "reject_status": [403, 451, 500]
+        "type": "none"
       },
       "prefer_exits": ["psiphon"],
       "bootstrap_exit": "psiphon",

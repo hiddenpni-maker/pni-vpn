@@ -41,16 +41,17 @@ type ServiceRule struct {
 }
 
 type ProbeSpec struct {
-	Type                   string   `json:"type"` // "http" | "tcp"
-	Method                 string   `json:"method,omitempty"`
-	URL                    string   `json:"url,omitempty"`
-	Target                 string   `json:"target,omitempty"`
-	TimeoutMs              int      `json:"timeout_ms,omitempty"`
-	MaxBodyBytes           int      `json:"max_body_bytes,omitempty"`
-	ExpectStatus           []int    `json:"expect_status,omitempty"`
-	RejectStatus           []int    `json:"reject_status,omitempty"`
-	RejectLocationContains []string `json:"reject_location_contains,omitempty"`
-	RejectBodyContains     []string `json:"reject_body_contains,omitempty"`
+	Type                         string   `json:"type"` // "http" | "tcp" | "none"
+	Method                       string   `json:"method,omitempty"`
+	URL                          string   `json:"url,omitempty"`
+	Target                       string   `json:"target,omitempty"`
+	TimeoutMs                    int      `json:"timeout_ms,omitempty"`
+	MaxBodyBytes                 int      `json:"max_body_bytes,omitempty"`
+	ExpectStatus                 []int    `json:"expect_status,omitempty"`
+	RejectStatus                 []int    `json:"reject_status,omitempty"`
+	InconclusiveLocationContains []string `json:"inconclusive_location_contains,omitempty"`
+	RejectLocationContains       []string `json:"reject_location_contains,omitempty"`
+	RejectBodyContains           []string `json:"reject_body_contains,omitempty"`
 }
 
 func LoadDefaultCatalog() (*ProbeCatalog, error) {
@@ -108,6 +109,14 @@ func ParseCatalog(raw []byte) (*ProbeCatalog, error) {
 		case "fallback_fast":
 		default:
 			return nil, fmt.Errorf("service %q has invalid on_all_fail %q", svc.ID, svc.OnAllFail)
+		}
+		switch strings.ToLower(strings.TrimSpace(svc.Probe.Type)) {
+		case "", "none":
+			svc.Probe.Type = "none"
+		case "http", "tcp":
+			svc.Probe.Type = strings.ToLower(strings.TrimSpace(svc.Probe.Type))
+		default:
+			return nil, fmt.Errorf("service %q has invalid probe type %q", svc.ID, svc.Probe.Type)
 		}
 
 		for _, sfx := range svc.DomainSuffixes {

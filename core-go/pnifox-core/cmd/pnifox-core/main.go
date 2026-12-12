@@ -23,7 +23,17 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.5.0"
+const CoreVersion = "pnifox-core v0.6.0"
+
+type exitFlagList []string
+
+func (e *exitFlagList) String() string { return strings.Join(*e, ",") }
+func (e *exitFlagList) Set(v string) error {
+	if trimmed := strings.TrimSpace(v); trimmed != "" {
+		*e = append(*e, trimmed)
+	}
+	return nil
+}
 
 func parseList(csv string) []string {
 	var out []string
@@ -39,7 +49,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	showVersion := flag.Bool("version", false, "Print pnifox-core version and exit")
-	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy")
+	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy | check | why")
 	bindAddr := flag.String("bind", "127.0.0.1:10820", "Local SOCKS5 bind address")
 	httpBindAddr := flag.String("http-bind", "", "Optional local HTTP/HTTPS CONNECT proxy bind address (e.g. 0.0.0.0:10821 for Allow LAN)")
 	identityPath := flag.String("identity", "pnifox-identity.json", "Path to WARP/MASQUE/ZeroTrust identity JSON")
@@ -64,6 +74,10 @@ func main() {
 	strictCleanDomains := flag.String("strict-clean-domains", "", "Optional comma-separated extra domains routed to strict-clean-socks (remote-updatable)")
 	serviceProbesPath := flag.String("service-probes", "", "Optional path to custom service-probes.json catalog (defaults to embedded catalog)")
 	serviceProbesMode := flag.String("service-probes-mode", serviceprobe.ModeShadow, "Service-aware probing mode: off | shadow | active")
+	var namedExits exitFlagList
+	flag.Var(&namedExits, "exit", "Named exit for check/proxy mode, repeatable: name=socks5://host:port or name=http://host:port")
+	controlNegative := flag.String("control-negative", "", "Exit name used as negative control (e.g. Iran IP) in --mode check")
+	whyDomain := flag.String("domain", "", "Target domain or IP to inspect in --mode why")
 	flag.Parse()
 
 	if *showVersion {
@@ -124,6 +138,94 @@ func main() {
 			log.Printf("[+] candidate #%d %s rtt=%s alpn=%s", i+1, c.Address(), c.RTT.Round(time.Millisecond), c.ALPN)
 		}
 		log.Printf("[+] best gateway %s rtt=%s", cands[0].Address(), cands[0].RTT.Round(time.Millisecond))
+
+	case "check":
+		cat, err := serviceprobe.LoadDefaultCatalog()
+		if p := strings.TrimSpace(*serviceProbesPath); p != "" {
+			cat, err = serviceprobe.LoadCatalogFromFile(p)
+		}
+		if err != nil {
+			log.Fatalf("[-] failed to load service probes catalog: %v", err)
+		}
+		var specs []serviceprobe.ExitSpec
+		for _, item := range namedExits {
+			parts := strings.SplitN(item, "=", 2)
+			if len(parts) != 2 {
+				log.Fatalf("[-] invalid --exit %q (expected name=url)", item)
+			}
+			exName := strings.TrimSpace(parts[0])
+			exAddr := strings.TrimSpace(parts[1])
+			exAddrClean := strings.TrimPrefix(exAddr, "socks5://")
+			addrCopy := exAddrClean
+			specs = append(specs, serviceprobe.ExitSpec{
+				Name: exName,
+				Dial: func(dctx context.Context, network, target string) (net.Conn, error) {
+					return socks.DialViaUpstream(dctx, addrCopy, target)
+				},
+			})
+		}
+		if len(specs) == 0 {
+			log.Fatalf("[-] --mode check requires at least one --exit name=url (e.g. --exit opera=http://127.0.0.1:10828 --exit psiphon=socks5://127.0.0.1:10826)")
+		}
+		eng := serviceprobe.NewEngine(cat, serviceprobe.ModeShadow, specs)
+		healthMap, rows := eng.RunCheckMatrix(ctx)
+		fmt.Println("=== EXIT READINESS (cdn-cgi/trace) ===")
+		for _, sp := range specs {
+			h := healthMap[sp.Name]
+			fmt.Printf("  %-12s state=%-8s ip=%-15s slash24=%-18s loc=%-4s rtt=%dms %s\n",
+				sp.Name, h.State, h.ExitIP, h.ExitSlash24, h.ExitLoc, h.RTT.Milliseconds(), h.LastError)
+		}
+		fmt.Println("\n=== SERVICE x EXIT CAPABILITY MATRIX ===")
+		negCtrl := strings.TrimSpace(*controlNegative)
+		negPassed := make(map[string]bool)
+		if negCtrl != "" {
+			for _, r := range rows {
+				if r.ExitName == negCtrl && r.Result.Verdict == serviceprobe.VerdictPass {
+					negPassed[r.ServiceID] = true
+				}
+			}
+		}
+		for _, r := range rows {
+			warn := ""
+			if negPassed[r.ServiceID] && r.ExitName == negCtrl {
+				warn = "  [! BROKEN PROBE: passed on negative control]"
+			}
+			fmt.Printf("  %-16s %-10s %-12s code=%-3d rtt=%4dms  %s%s\n",
+				r.ServiceID, r.ExitName, r.Result.Verdict, r.Result.StatusCode, r.Result.RTT.Milliseconds(), r.Result.Reason, warn)
+		}
+
+	case "why":
+		target := strings.TrimSpace(*whyDomain)
+		if target == "" {
+			log.Fatalf("[-] --mode why requires --domain <host-or-ip>")
+		}
+		cat, err := serviceprobe.LoadDefaultCatalog()
+		if p := strings.TrimSpace(*serviceProbesPath); p != "" {
+			cat, err = serviceprobe.LoadCatalogFromFile(p)
+		}
+		if err != nil {
+			log.Fatalf("[-] failed to load service probes catalog: %v", err)
+		}
+		sr := &router.SmartRouter{
+			BypassIran:      *bypassIran,
+			HasCleanExit:    true,
+			GlobalCleanExit: *globalCleanExit,
+		}
+		lane := sr.Classify(target)
+		svc := cat.MatchService(target)
+		fmt.Printf("Target:          %s\n", target)
+		fmt.Printf("Router Lane:     %v\n", lane)
+		fmt.Printf("Strict Clean:    %v\n", sr.IsStrictCleanExit(target))
+		if svc != nil {
+			fmt.Printf("Service Group:   %s\n", svc.ID)
+			fmt.Printf("Prefer Exits:    %v\n", svc.PreferExits)
+			fmt.Printf("Bootstrap Exit:  %s\n", svc.BootstrapExit)
+			fmt.Printf("On All Fail:     %s\n", svc.OnAllFail)
+			fmt.Printf("Auto-Switch:     %v\n", !svc.DisableAutoSwitch)
+			fmt.Printf("Probe Type:      %s\n", svc.Probe.Type)
+		} else {
+			fmt.Printf("Service Group:   (none - uses default clean/fast lane policy)\n")
+		}
 
 	default:
 		if *autoPilotOnStart {
@@ -251,7 +353,7 @@ func main() {
 				}
 				if len(specs) > 0 {
 					spEngine = serviceprobe.NewEngine(cat, *serviceProbesMode, specs)
-					spEngine.RunBackgroundLoop(ctx)
+					spEngine.StartReadinessWatcher(ctx)
 					log.Printf("[+] service-probe engine initialized (mode=%s, services=%d, exits=%d)",
 						spEngine.Mode, len(cat.Services), len(specs))
 				}
@@ -266,8 +368,10 @@ func main() {
 				return dialer.DialContext(dctx, "tcp", addr)
 
 			case router.LaneCleanExit:
-				if spEngine != nil && spEngine.Mode == serviceprobe.ModeActive {
+				if spEngine != nil {
 					if svc := spEngine.Catalog.MatchService(addr); svc != nil {
+						spEngine.NotifyServiceAccess(ctx, svc.ID)
+						if spEngine.Mode == serviceprobe.ModeActive {
 						chosen, selErr := spEngine.SelectExit(svc.ID)
 						if selErr == nil {
 							if dialFn, ok := spExitDialers[chosen]; ok {
@@ -279,6 +383,7 @@ func main() {
 						} else if selErr == serviceprobe.ErrFallbackFast {
 							fastCount.Add(1)
 							return dialFast(dctx, addr)
+						}
 						}
 					}
 				}
@@ -412,10 +517,17 @@ func main() {
 			}()
 		}
 
+		socksUser := os.Getenv("PNIFOX_SOCKS_USER")
+		socksPass := os.Getenv("PNIFOX_SOCKS_PASS")
+		if socksUser != "" || socksPass != "" {
+			log.Printf("[+] localhost SOCKS5 RFC 1929 auth enabled (env credentials)")
+		}
 		srv := &socks.Server{
 			BindAddr:   *bindAddr,
 			Dial:       smartDial,
 			SniffRawIP: true,
+			AuthUser:   socksUser,
+			AuthPass:   socksPass,
 		}
 
 		go func() {

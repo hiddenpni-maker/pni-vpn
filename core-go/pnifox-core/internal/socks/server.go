@@ -3,6 +3,7 @@ package socks
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -30,6 +31,9 @@ type Server struct {
 	BindAddr   string
 	Dial       DialFunc
 	SniffRawIP bool
+	// Optional RFC 1929 username/password authentication (supplied via env, never argv).
+	AuthUser string
+	AuthPass string
 
 	mu       sync.Mutex
 	listener net.Listener
@@ -84,8 +88,55 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 	if _, err := io.ReadFull(c, methods); err != nil {
 		return
 	}
-	if _, err := c.Write([]byte{0x05, 0x00}); err != nil {
-		return
+	if s.AuthUser != "" || s.AuthPass != "" {
+		hasUserPass := false
+		for _, m := range methods {
+			if m == 0x02 {
+				hasUserPass = true
+				break
+			}
+		}
+		if !hasUserPass {
+			_, _ = c.Write([]byte{0x05, 0xFF})
+			return
+		}
+		if _, err := c.Write([]byte{0x05, 0x02}); err != nil {
+			return
+		}
+		// RFC 1929 subnegotiation: VER(1)=0x01, ULEN(1), UNAME, PLEN(1), PASSWD
+		verUlen := make([]byte, 2)
+		if _, err := io.ReadFull(c, verUlen); err != nil || verUlen[0] != 0x01 {
+			_, _ = c.Write([]byte{0x01, 0x01})
+			return
+		}
+		uBytes := make([]byte, int(verUlen[1]))
+		if _, err := io.ReadFull(c, uBytes); err != nil {
+			_, _ = c.Write([]byte{0x01, 0x01})
+			return
+		}
+		pLenBuf := make([]byte, 1)
+		if _, err := io.ReadFull(c, pLenBuf); err != nil {
+			_, _ = c.Write([]byte{0x01, 0x01})
+			return
+		}
+		pBytes := make([]byte, int(pLenBuf[0]))
+		if _, err := io.ReadFull(c, pBytes); err != nil {
+			_, _ = c.Write([]byte{0x01, 0x01})
+			return
+		}
+		uOK := subtle.ConstantTimeCompare(uBytes, []byte(s.AuthUser)) == 1
+		pOK := subtle.ConstantTimeCompare(pBytes, []byte(s.AuthPass)) == 1
+		if !(uOK && pOK) {
+			_, _ = c.Write([]byte{0x01, 0x01})
+			return
+		}
+		if _, err := c.Write([]byte{0x01, 0x00}); err != nil {
+			return
+		}
+	} else {
+		if _, err := c.Write([]byte{0x05, 0x00}); err != nil {
+			return
+		}
 	}
 
 	// 2. Request: VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT

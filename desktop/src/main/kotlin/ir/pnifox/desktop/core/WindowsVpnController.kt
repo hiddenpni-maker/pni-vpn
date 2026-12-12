@@ -2201,12 +2201,27 @@ class WindowsVpnController(
                 "JP", "SG", "AS" -> "AS"
                 else -> "EU"
             }
+            val resolvedOperaApiIp = DnsWireCodec.resolveCleanIpv4ViaTunnels(
+                domain = DnsWireCodec.OPERA_API_DOMAIN,
+                socksPorts = listOf(fastLanePort, cleanLanePort),
+                timeoutMs = 2500,
+            )
+            if (!resolvedOperaApiIp.isNullOrBlank()) {
+                logs.append("PNIFOX-Core", LogLevel.INFO, "Pre-resolved ${DnsWireCodec.OPERA_API_DOMAIN} -> $resolvedOperaApiIp via tunnel (bypassing local bootstrap DNS)")
+            } else {
+                logs.append("PNIFOX-Core", LogLevel.WARN, "Tunnel pre-resolve for ${DnsWireCodec.OPERA_API_DOMAIN} unavailable; falling back to IP-only bootstrap DNS")
+            }
             val operaCmd = buildList {
                 add(operaBin.absolutePath)
                 add("-bind-address"); add("127.0.0.1:$operaLanePort")
                 add("-country"); add(operaRegion)
                 add("-server-selection"); add("fastest")
                 add("-init-retries"); add("0")
+                add("-timeout"); add("20s")
+                add("-bootstrap-dns"); add(DnsWireCodec.OPERA_BOOTSTRAP_DNS_IP_ONLY)
+                if (!resolvedOperaApiIp.isNullOrBlank()) {
+                    add("-api-address"); add(resolvedOperaApiIp)
+                }
                 add("-proxy"); add("socks5://127.0.0.1:$operaBridgePort")
                 add("-api-proxy"); add("socks5://127.0.0.1:$cleanLanePort")
             }

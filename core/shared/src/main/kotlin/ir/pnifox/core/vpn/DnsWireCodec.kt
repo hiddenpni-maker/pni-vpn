@@ -12,6 +12,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -27,6 +28,10 @@ object DnsWireCodec {
     const val QTYPE_A = 1
     const val QTYPE_NS = 2
     const val QTYPE_TXT = 16
+
+    const val OPERA_API_DOMAIN = "api2.sec-tunnel.com"
+    const val OPERA_BOOTSTRAP_DNS_IP_ONLY =
+        "https://1.1.1.1/dns-query,https://1.0.0.1/dns-query,https://8.8.8.8/dns-query,https://8.8.4.4/dns-query,https://9.9.9.9/dns-query,tls://1.1.1.1:853,tls://8.8.8.8:853"
 
     data class DecodedDnsResponse(
         val id: Int,
@@ -405,5 +410,164 @@ object DnsWireCodec {
                 errorMessage = err.message ?: "DoT connection error",
             )
         }
+    }
+
+    /**
+     * RFC 1035 DNS-over-TCP query tunnelled directly over a local SOCKS5 proxy using a raw
+     * RFC 1928 IPv4 handshake. Avoids Android Go/JVM local resolver ([::1]:53) and OEM
+     * SocksSocketImpl quirks while bypassing ISP DoH/DNS filtering.
+     */
+    fun probeTcpDnsViaSocks(
+        resolverIp: String,
+        domain: String,
+        socksProxyPort: Int,
+        qType: Int = QTYPE_A,
+        port: Int = 53,
+        timeoutMs: Int = 2500,
+    ): DnsProbeOutcome {
+        if (socksProxyPort !in 1..65535) {
+            return DnsProbeOutcome(null, null, null, false, "Invalid SOCKS5 port $socksProxyPort")
+        }
+        val octets = resolverIp.trim().split('.')
+        if (octets.size != 4) {
+            return DnsProbeOutcome(null, null, null, false, "Invalid IPv4 resolver $resolverIp")
+        }
+        val ipBytes = ByteArray(4)
+        for (i in 0 until 4) {
+            val v = octets[i].toIntOrNull() ?: return DnsProbeOutcome(null, null, null, false, "Invalid IPv4 octet")
+            if (v !in 0..255) return DnsProbeOutcome(null, null, null, false, "IPv4 octet out of range")
+            ipBytes[i] = v.toByte()
+        }
+
+        val txId = Random.nextInt(1, 0xFFFE)
+        val wireQuery = buildDnsQuery(domain, qType, txId)
+        return runCatching {
+            Socket().use { sock ->
+                sock.soTimeout = timeoutMs
+                sock.connect(InetSocketAddress("127.0.0.1", socksProxyPort), minOf(timeoutMs, 1500))
+                val out = sock.getOutputStream()
+                val inp = sock.getInputStream()
+
+                fun readExact(buf: ByteArray, offset: Int, count: Int): Boolean {
+                    var read = 0
+                    while (read < count) {
+                        val n = inp.read(buf, offset + read, count - read)
+                        if (n <= 0) return false
+                        read += n
+                    }
+                    return true
+                }
+
+                // SOCKS5 greeting: VER=5, NMETHODS=1, NO_AUTH=0
+                out.write(byteArrayOf(0x05, 0x01, 0x00))
+                out.flush()
+                val greet = ByteArray(2)
+                if (!readExact(greet, 0, 2) || greet[0] != 0x05.toByte() || greet[1] != 0x00.toByte()) {
+                    return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 greeting rejected")
+                }
+
+                // SOCKS5 CONNECT IPv4
+                val connectReq = byteArrayOf(
+                    0x05, 0x01, 0x00, 0x01,
+                    ipBytes[0], ipBytes[1], ipBytes[2], ipBytes[3],
+                    ((port ushr 8) and 0xFF).toByte(), (port and 0xFF).toByte(),
+                )
+                out.write(connectReq)
+                out.flush()
+
+                val repHdr = ByteArray(4)
+                if (!readExact(repHdr, 0, 4) || repHdr[0] != 0x05.toByte() || repHdr[1] != 0x00.toByte()) {
+                    val code = repHdr[1].toInt() and 0xFF
+                    return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 connect failed (rep=$code)")
+                }
+                val skipLen = when (repHdr[3].toInt() and 0xFF) {
+                    1 -> 4 + 2
+                    4 -> 16 + 2
+                    3 -> {
+                        val dLen = inp.read()
+                        if (dLen < 0) return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 truncated domain")
+                        dLen + 2
+                    }
+                    else -> return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 unknown ATYP")
+                }
+                val discard = ByteArray(skipLen)
+                if (!readExact(discard, 0, skipLen)) {
+                    return@use DnsProbeOutcome(null, null, null, false, "SOCKS5 truncated reply")
+                }
+
+                val framed = ByteArray(wireQuery.size + 2)
+                framed[0] = ((wireQuery.size ushr 8) and 0xFF).toByte()
+                framed[1] = (wireQuery.size and 0xFF).toByte()
+                System.arraycopy(wireQuery, 0, framed, 2, wireQuery.size)
+
+                val t0 = System.nanoTime()
+                out.write(framed)
+                out.flush()
+
+                val lenHdr = ByteArray(2)
+                if (!readExact(lenHdr, 0, 2)) {
+                    return@use DnsProbeOutcome(null, null, null, false, "TCP DNS EOF")
+                }
+                val msgLen = ((lenHdr[0].toInt() and 0xFF) shl 8) or (lenHdr[1].toInt() and 0xFF)
+                if (msgLen < 12 || msgLen > 4096) {
+                    return@use DnsProbeOutcome(null, null, null, false, "Invalid TCP DNS length $msgLen")
+                }
+                val respBuf = ByteArray(msgLen)
+                if (!readExact(respBuf, 0, msgLen)) {
+                    return@use DnsProbeOutcome(null, null, null, false, "Truncated TCP DNS body")
+                }
+                val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                val decoded = decodeDnsResponse(respBuf, msgLen)
+                    ?: return@use DnsProbeOutcome(null, null, null, false, "Malformed TCP DNS response")
+                if (decoded.id != txId) {
+                    return@use DnsProbeOutcome(null, decoded, null, false, "Mismatched DNS TX ID")
+                }
+                val firstIp = decoded.firstIpv4
+                val poisoned = firstIp != null && isPoisonedOrSinkholeIp(firstIp)
+                DnsProbeOutcome(
+                    latencyMs = if (decoded.isSuccessNoError) rttMs else null,
+                    decoded = decoded,
+                    firstIpv4 = firstIp,
+                    isPoisoned = poisoned,
+                    errorMessage = if (!decoded.isSuccessNoError) rcodeLabel(decoded.rcode) else null,
+                )
+            }
+        }.getOrElse { err ->
+            DnsProbeOutcome(
+                latencyMs = null,
+                decoded = null,
+                firstIpv4 = null,
+                isPoisoned = false,
+                errorMessage = err.message ?: "TCP DNS over SOCKS5 failed",
+            )
+        }
+    }
+
+    /**
+     * Resolves a clean (non-sinkhole) IPv4 for [domain] by tunnelling DNS-over-TCP and
+     * IP-literal RFC 8484 DoH through already-running local SOCKS5 tunnels (e.g. WARP FastLane
+     * then Psiphon CleanExit).
+     */
+    fun resolveCleanIpv4ViaTunnels(
+        domain: String,
+        socksPorts: List<Int>,
+        timeoutMs: Int = 2500,
+    ): String? {
+        for (port in socksPorts.distinct()) {
+            if (port !in 1..65535) continue
+            val attempts = listOf(
+                { probeTcpDnsViaSocks("1.1.1.1", domain, socksProxyPort = port, timeoutMs = timeoutMs) },
+                { probeDohWire("https://1.1.1.1/dns-query", domain, timeoutMs = timeoutMs, socksProxyPort = port) },
+                { probeDohWire("https://8.8.8.8/dns-query", domain, timeoutMs = timeoutMs, socksProxyPort = port) },
+                { probeTcpDnsViaSocks("8.8.8.8", domain, socksProxyPort = port, timeoutMs = timeoutMs) },
+            )
+            for (attempt in attempts) {
+                val outcome = runCatching { attempt() }.getOrNull()
+                if (outcome != null && outcome.isCleanResolved && !outcome.firstIpv4.isNullOrBlank()) {
+                    return outcome.firstIpv4
+                }
+            }
+        }
+        return null
     }
 }

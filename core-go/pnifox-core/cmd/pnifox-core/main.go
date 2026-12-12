@@ -18,11 +18,12 @@ import (
 	"ir.pnifox/pnifox-core/internal/identity"
 	"ir.pnifox/pnifox-core/internal/router"
 	"ir.pnifox/pnifox-core/internal/scanner"
+	"ir.pnifox/pnifox-core/internal/serviceprobe"
 	"ir.pnifox/pnifox-core/internal/socks"
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.4.3"
+const CoreVersion = "pnifox-core v0.5.0"
 
 func parseList(csv string) []string {
 	var out []string
@@ -61,6 +62,8 @@ func main() {
 	operaApiSocks := flag.String("opera-api-socks", "", "Clean foreign-IP SOCKS5 proxy used ONLY for Opera SurfEasy discover API (bypasses IR code=801 geo-block)")
 	strictCleanSocks := flag.String("strict-clean-socks", "", "Dedicated non-Opera clean foreign-IP SOCKS5 proxy (Psiphon) for geo-strict services like Gemini and raw IPs")
 	strictCleanDomains := flag.String("strict-clean-domains", "", "Optional comma-separated extra domains routed to strict-clean-socks (remote-updatable)")
+	serviceProbesPath := flag.String("service-probes", "", "Optional path to custom service-probes.json catalog (defaults to embedded catalog)")
+	serviceProbesMode := flag.String("service-probes-mode", serviceprobe.ModeShadow, "Service-aware probing mode: off | shadow | active")
 	flag.Parse()
 
 	if *showVersion {
@@ -196,6 +199,65 @@ func main() {
 			return dialDirectAntiDPI(dctx, addr)
 		}
 
+		var spEngine *serviceprobe.Engine
+		var spExitDialers map[string]func(context.Context, string) (net.Conn, error)
+		if !strings.EqualFold(strings.TrimSpace(*serviceProbesMode), serviceprobe.ModeOff) {
+			var cat *serviceprobe.ProbeCatalog
+			var catErr error
+			if p := strings.TrimSpace(*serviceProbesPath); p != "" {
+				cat, catErr = serviceprobe.LoadCatalogFromFile(p)
+			} else {
+				cat, catErr = serviceprobe.LoadDefaultCatalog()
+			}
+			if catErr != nil {
+				log.Printf("[!] service-probe catalog load failed: %v", catErr)
+			} else {
+				spExitDialers = make(map[string]func(context.Context, string) (net.Conn, error))
+				var specs []serviceprobe.ExitSpec
+				if operaIsPrimary {
+					opAddr := strings.TrimSpace(cleanList[0])
+					opDial := func(dctx context.Context, target string) (net.Conn, error) {
+						return socks.DialViaUpstream(dctx, opAddr, target)
+					}
+					spExitDialers["opera"] = opDial
+					specs = append(specs, serviceprobe.ExitSpec{
+						Name: "opera",
+						Dial: func(dctx context.Context, network, target string) (net.Conn, error) {
+							return opDial(dctx, target)
+						},
+					})
+				}
+				psiphonAddr := strictCleanAddr
+				if psiphonAddr == "" {
+					for _, c := range cleanList {
+						if !strings.HasPrefix(strings.TrimSpace(c), "http://") {
+							psiphonAddr = strings.TrimSpace(c)
+							break
+						}
+					}
+				}
+				if psiphonAddr != "" {
+					psAddr := psiphonAddr
+					psDial := func(dctx context.Context, target string) (net.Conn, error) {
+						return socks.DialViaUpstream(dctx, psAddr, target)
+					}
+					spExitDialers["psiphon"] = psDial
+					specs = append(specs, serviceprobe.ExitSpec{
+						Name: "psiphon",
+						Dial: func(dctx context.Context, network, target string) (net.Conn, error) {
+							return psDial(dctx, target)
+						},
+					})
+				}
+				if len(specs) > 0 {
+					spEngine = serviceprobe.NewEngine(cat, *serviceProbesMode, specs)
+					spEngine.RunBackgroundLoop(ctx)
+					log.Printf("[+] service-probe engine initialized (mode=%s, services=%d, exits=%d)",
+						spEngine.Mode, len(cat.Services), len(specs))
+				}
+			}
+		}
+
 		smartDial := func(dctx context.Context, network, addr string) (net.Conn, error) {
 			lane := smartRouter.Classify(addr)
 			switch lane {
@@ -204,6 +266,22 @@ func main() {
 				return dialer.DialContext(dctx, "tcp", addr)
 
 			case router.LaneCleanExit:
+				if spEngine != nil && spEngine.Mode == serviceprobe.ModeActive {
+					if svc := spEngine.Catalog.MatchService(addr); svc != nil {
+						chosen, selErr := spEngine.SelectExit(svc.ID)
+						if selErr == nil {
+							if dialFn, ok := spExitDialers[chosen]; ok {
+								cleanCount.Add(1)
+								return dialFn(dctx, addr)
+							}
+						} else if selErr == serviceprobe.ErrFailClosed {
+							return nil, selErr
+						} else if selErr == serviceprobe.ErrFallbackFast {
+							fastCount.Add(1)
+							return dialFast(dctx, addr)
+						}
+					}
+				}
 				targetHost := addr
 				if h, _, err := net.SplitHostPort(addr); err == nil {
 					targetHost = h

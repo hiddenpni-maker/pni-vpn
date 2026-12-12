@@ -41,6 +41,7 @@ const (
 type LiveTunnel interface {
 	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
 	ProbeTrace(ctx context.Context) (TraceResult, error)
+	LastRxTime() time.Time
 	Done() <-chan struct{}
 	IsAlive() bool
 	Close() error
@@ -96,8 +97,9 @@ type Tunnel struct {
 
 	txPackets atomic.Int64
 	rxPackets atomic.Int64
-	txBytes   atomic.Int64
-	rxBytes   atomic.Int64
+	txBytes    atomic.Int64
+	rxBytes    atomic.Int64
+	lastRxUnix atomic.Int64
 
 	closed    atomic.Bool
 	closeOnce sync.Once
@@ -197,8 +199,8 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 		EnableDatagrams:             true,
 		InitialPacketSize:           DefaultQUICInitialPacketSize,
 		DisablePathMTUDiscovery:     false,
-		KeepAlivePeriod:             15 * time.Second,
-		MaxIdleTimeout:              60 * time.Second,
+		KeepAlivePeriod:             8 * time.Second,
+		MaxIdleTimeout:              20 * time.Second,
 		HandshakeIdleTimeout:        timeout,
 		MaxIncomingStreams:          64,
 		MaxIncomingUniStreams:       64,
@@ -371,9 +373,17 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 		done:        make(chan struct{}),
 	}
 
+	t.lastRxUnix.Store(time.Now().UnixNano())
 	go t.txLoop(runCtx, mtu)
 	go t.rxLoop(runCtx)
 	go t.capsuleDrainLoop(runCtx)
+	go func() {
+		select {
+		case <-qConn.Context().Done():
+			_ = t.Close()
+		case <-t.done:
+		}
+	}()
 
 	logf("[masque/h3] connect-ip 200 OK on %s (local=%v, mtu=%d)", endpoint, localAddrs, mtu)
 	return t, nil
@@ -385,6 +395,18 @@ func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Con
 		return nil, net.ErrClosed
 	}
 	return t.tnet.DialContext(ctx, network, addr)
+}
+
+// LastRxTime returns the timestamp of the last IP datagram received from the tunnel.
+func (t *Tunnel) LastRxTime() time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	ns := t.lastRxUnix.Load()
+	if ns <= 0 {
+		return t.connectedAt
+	}
+	return time.Unix(0, ns)
 }
 
 // Done is closed when the underlying QUIC/MASQUE tunnel terminates.
@@ -535,6 +557,7 @@ func (t *Tunnel) rxLoop(ctx context.Context) {
 		}
 		t.rxPackets.Add(1)
 		t.rxBytes.Add(int64(len(ipPkt)))
+		t.lastRxUnix.Store(time.Now().UnixNano())
 	}
 }
 

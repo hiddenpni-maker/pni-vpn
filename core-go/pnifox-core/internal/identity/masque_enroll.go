@@ -48,6 +48,11 @@ func ExtractECDSAPublicKeySPKIB64(masqueKeyPEM string) (string, error) {
 // PATCH /v0a4471/reg/{device_id} with key_type=secp256r1 and tunnel_type=masque,
 // binding the device's ECDSA P-256 client key and retrieving the MASQUE edge endpoint & peer key.
 func EnrollMasque(ctx context.Context, apiBase string, id *Identity, fragCfg antidpi.FragmentConfig) (*Identity, error) {
+	return EnrollMasqueWithDialer(ctx, apiBase, id, fragCfg, nil)
+}
+
+// EnrollMasqueWithDialer performs Step 2 MASQUE enrollment using customDial (or direct fragmented IP-race if nil).
+func EnrollMasqueWithDialer(ctx context.Context, apiBase string, id *Identity, fragCfg antidpi.FragmentConfig, customDial DialContextFunc) (*Identity, error) {
 	if id == nil || id.DeviceID == "" || id.Token == "" {
 		return nil, errors.New("cannot enroll MASQUE: missing device_id or token")
 	}
@@ -67,18 +72,17 @@ func EnrollMasque(ctx context.Context, apiBase string, id *Identity, fragCfg ant
 	}
 	bodyBytes, _ := json.Marshal(payload)
 
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialFn := func(dctx context.Context, network, addr string) (net.Conn, error) {
+		if customDial != nil {
+			return customDial(dctx, network, addr)
+		}
+		return dialCloudflareAPI(dctx, addr, fragCfg)
+	}
 	tr := &http.Transport{
-		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
-			c, derr := dialer.DialContext(dctx, network, addr)
-			if derr != nil {
-				return nil, derr
-			}
-			return antidpi.WrapFragmentConn(c, fragCfg), nil
-		},
+		DialContext:     dialFn,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
-	client := &http.Client{Transport: tr, Timeout: 15 * time.Second}
+	client := &http.Client{Transport: tr, Timeout: 12 * time.Second}
 
 	endpointURL := fmt.Sprintf("%s/reg/%s", strings.TrimRight(apiBase, "/"), id.DeviceID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, endpointURL, bytes.NewReader(bodyBytes))
@@ -98,6 +102,9 @@ func EnrollMasque(ctx context.Context, apiBase string, id *Identity, fragCfg ant
 
 	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
+			return nil, fmt.Errorf("cloudflare masque enroll failed with status %d (Retry-After=%s): %s", resp.StatusCode, ra, strings.TrimSpace(string(respBytes)))
+		}
 		return nil, fmt.Errorf("cloudflare masque enroll failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
 	}
 
@@ -161,24 +168,62 @@ func EnrollMasque(ctx context.Context, apiBase string, id *Identity, fragCfg ant
 // EnsureMasqueEnrolled loads an existing MASQUE-enrolled identity from path,
 // or registers a fresh device and enrolls it for MASQUE over v0a4471, saving atomically.
 func EnsureMasqueEnrolled(ctx context.Context, path, zeroTrustJWT string, fragCfg antidpi.FragmentConfig) (*Identity, error) {
+	return EnsureMasqueEnrolledWithProxy(ctx, path, zeroTrustJWT, fragCfg, nil)
+}
+
+// EnsureMasqueEnrolledWithProxy tries direct fragmented Cloudflare API registration first,
+// and if blocked on the user's ISP, transparently falls back to proxyDial (e.g. local Psiphon SOCKS5).
+func EnsureMasqueEnrolledWithProxy(ctx context.Context, path, zeroTrustJWT string, fragCfg antidpi.FragmentConfig, proxyDial DialContextFunc) (*Identity, error) {
 	if existing, err := Load(path); err == nil && existing != nil {
 		if existing.MasqueEnrolled && existing.IPv4 != "" && existing.MasqueKeyPEM != "" {
 			return existing, nil
 		}
-		// Upgrade existing WARP identity to MASQUE enrollment in-place.
 		if existing.DeviceID != "" && existing.Token != "" {
-			if enrolled, enrollErr := EnrollMasque(ctx, DefaultMasqueAPIBase, existing, fragCfg); enrollErr == nil {
+			enrolled, enrollErr := EnrollMasqueWithDialer(ctx, DefaultMasqueAPIBase, existing, fragCfg, nil)
+			if enrollErr == nil {
 				_ = Save(path, enrolled)
 				return enrolled, nil
+			}
+			if isPermanentAuthOrNotFound(enrollErr) {
+				// Server permanently rejected the half-registered device/token (401/404); clear it to avoid getting stuck.
+				_ = Reset(path)
+			} else if proxyDial != nil {
+				pEnrolled, pErr := EnrollMasqueWithDialer(ctx, DefaultMasqueAPIBase, existing, fragCfg, proxyDial)
+				if pErr == nil {
+					_ = Save(path, pEnrolled)
+					return pEnrolled, nil
+				}
+				if isPermanentAuthOrNotFound(pErr) {
+					_ = Reset(path)
+				} else {
+					// Transient error: keep Step-1 identity on disk and retry PATCH next time without re-registering.
+					return nil, pErr
+				}
+			} else {
+				// Transient error: keep Step-1 identity on disk and retry PATCH next time without re-registering.
+				return nil, enrollErr
 			}
 		}
 	}
 
-	fresh, err := RegisterFresh(ctx, DefaultMasqueAPIBase, zeroTrustJWT, fragCfg)
-	if err != nil {
-		return nil, err
+	tryFull := func(d DialContextFunc) (*Identity, error) {
+		fresh, err := RegisterFreshWithDialer(ctx, DefaultMasqueAPIBase, zeroTrustJWT, fragCfg, d)
+		if err != nil {
+			return nil, err
+		}
+		// Persist Step-1 identity immediately so retries resume at Step-2 PATCH
+		// instead of creating duplicate accounts and hitting Cloudflare rate limits.
+		_ = Save(path, fresh)
+		return EnrollMasqueWithDialer(ctx, DefaultMasqueAPIBase, fresh, fragCfg, d)
 	}
-	enrolled, err := EnrollMasque(ctx, DefaultMasqueAPIBase, fresh, fragCfg)
+
+	enrolled, err := tryFull(nil)
+	if err != nil && proxyDial != nil {
+		if pEnrolled, pErr := tryFull(proxyDial); pErr == nil {
+			enrolled = pEnrolled
+			err = nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -186,4 +231,12 @@ func EnsureMasqueEnrolled(ctx context.Context, path, zeroTrustJWT string, fragCf
 		return nil, fmt.Errorf("save masque identity: %w", err)
 	}
 	return enrolled, nil
+}
+
+func isPermanentAuthOrNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "status 401") || strings.Contains(msg, "status 404")
 }

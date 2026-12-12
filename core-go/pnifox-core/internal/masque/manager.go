@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ir.pnifox/pnifox-core/internal/antidpi"
@@ -18,9 +19,11 @@ type ManagedTunnel struct {
 	cfg Config
 
 	mu     sync.RWMutex
-	active LiveTunnel
-	mode   string
-	closed bool
+	active        LiveTunnel
+	mode          string
+	closed        bool
+	probing       atomic.Bool
+	lastProbeUnix atomic.Int64
 }
 
 // NewManagedTunnel creates and connects an initial native MASQUE tunnel.
@@ -31,6 +34,14 @@ func NewManagedTunnel(ctx context.Context, cfg Config) (*ManagedTunnel, error) {
 	m := &ManagedTunnel{cfg: cfg}
 	if err := m.connectBest(ctx); err != nil {
 		return nil, err
+	}
+	m.mu.RLock()
+	initTun := m.active
+	m.mu.RUnlock()
+	if initTun != nil && !verifyTunnelDataPlane(ctx, initTun) {
+		m.cfg.Logf("[masque] initial data-plane verification (1.1.1.1/8.8.8.8) failed; closing stale tunnel")
+		_ = m.Close()
+		return nil, fmt.Errorf("masque: tunnel handshake succeeded but data-plane verification failed (identity may be revoked or UDP blocked)")
 	}
 	go m.watchLoop(ctx)
 	return m, nil
@@ -184,6 +195,62 @@ func (m *ManagedTunnel) watchLoop(ctx context.Context) {
 	}
 }
 
+func isLikelyTunnelTimeout(err error) bool {
+	if err == nil {
+		return false
+	}
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	// Connection refused / reset / no such host prove the tunnel delivered the reply.
+	if strings.Contains(msg, "refused") || strings.Contains(msg, "reset") || strings.Contains(msg, "no such host") {
+		return false
+	}
+	return strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline exceeded")
+}
+
+func verifyTunnelDataPlane(ctx context.Context, t LiveTunnel) bool {
+	for _, target := range []string{"1.1.1.1:443", "8.8.8.8:443"} {
+		pCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		c, err := t.DialContext(pCtx, "tcp", target)
+		cancel()
+		if err == nil && c != nil {
+			_ = c.Close()
+			return true
+		}
+	}
+	return false
+}
+
+func (m *ManagedTunnel) maybeProbeAndHeal(t LiveTunnel) {
+	if t == nil || !t.IsAlive() {
+		return
+	}
+	// If we received any IP datagram recently, the tunnel is definitely alive.
+	if time.Since(t.LastRxTime()) < 12*time.Second {
+		return
+	}
+	now := time.Now().Unix()
+	if now-m.lastProbeUnix.Load() < 15 {
+		return
+	}
+	if !m.probing.CompareAndSwap(false, true) {
+		return
+	}
+	m.lastProbeUnix.Store(now)
+	go func() {
+		defer m.probing.Store(false)
+		if !t.IsAlive() || time.Since(t.LastRxTime()) < 12*time.Second {
+			return
+		}
+		if !verifyTunnelDataPlane(context.Background(), t) {
+			m.cfg.Logf("[masque] dual-target liveness probe (1.1.1.1 & 8.8.8.8) failed after idle rx; closing dead tunnel for reconnect...")
+			_ = t.Close()
+		}
+	}()
+}
+
 func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	m.mu.RLock()
 	t := m.active
@@ -191,7 +258,14 @@ func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (
 	if t == nil || !t.IsAlive() {
 		return nil, net.ErrClosed
 	}
-	return t.DialContext(ctx, network, addr)
+	conn, err := t.DialContext(ctx, network, addr)
+	if err == nil {
+		return conn, nil
+	}
+	if ctx.Err() == nil && isLikelyTunnelTimeout(err) {
+		m.maybeProbeAndHeal(t)
+	}
+	return nil, err
 }
 
 func (m *ManagedTunnel) ProbeTrace(ctx context.Context) (TraceResult, error) {

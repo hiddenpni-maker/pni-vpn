@@ -158,8 +158,78 @@ func GenerateLocalKeyMaterial() (wgPrivB64, wgPubB64, masqueKeyPEM, masqueCertPE
 	return wgPrivB64, wgPubB64, masqueKeyPEM, masqueCertPEM, nil
 }
 
+// DialContextFunc dials a TCP target, optionally via a local SOCKS5/HTTP proxy.
+type DialContextFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+var cloudflareAPIFallbackIPs = []string{
+	"104.16.80.230:443",
+	"104.17.143.163:443",
+	"162.159.192.1:443",
+}
+
+// dialCloudflareAPI races system DNS against Cloudflare's known consumer API anycast IPs
+// with TLS ClientHello fragmentation, bypassing Iran ISP DNS poisoning and blocked IPs.
+func dialCloudflareAPI(ctx context.Context, addr string, fragCfg antidpi.FragmentConfig) (net.Conn, error) {
+	host, _, _ := net.SplitHostPort(addr)
+	targets := []string{addr}
+	if strings.EqualFold(strings.TrimSpace(host), "api.cloudflareclient.com") {
+		targets = append(targets, cloudflareAPIFallbackIPs...)
+	}
+
+	raceCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+
+	type res struct {
+		conn net.Conn
+		err  error
+	}
+	ch := make(chan res, len(targets))
+	for _, t := range targets {
+		target := t
+		go func() {
+			d := &net.Dialer{Timeout: 6 * time.Second}
+			c, err := d.DialContext(raceCtx, "tcp", target)
+			if err == nil {
+				c = antidpi.WrapFragmentConn(c, fragCfg)
+			}
+			ch <- res{conn: c, err: err}
+		}()
+	}
+
+	var lastErr error
+	for i := 0; i < len(targets); i++ {
+		r := <-ch
+		if r.err == nil && r.conn != nil {
+			cancel()
+			remaining := len(targets) - 1 - i
+			if remaining > 0 {
+				go func(rem int) {
+					for j := 0; j < rem; j++ {
+						if extra := <-ch; extra.conn != nil {
+							_ = extra.conn.Close()
+						}
+					}
+				}(remaining)
+			}
+			return r.conn, nil
+		}
+		if r.err != nil {
+			lastErr = r.err
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("all Cloudflare API targets failed")
+	}
+	return nil, lastErr
+}
+
 // RegisterFresh registers a new WARP or Cloudflare Zero Trust (Teams) device via Cloudflare API.
 func RegisterFresh(ctx context.Context, apiBase, zeroTrustJWT string, fragCfg antidpi.FragmentConfig) (*Identity, error) {
+	return RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, fragCfg, nil)
+}
+
+// RegisterFreshWithDialer registers a new WARP device using customDial (or direct fragmented IP-race if nil).
+func RegisterFreshWithDialer(ctx context.Context, apiBase, zeroTrustJWT string, fragCfg antidpi.FragmentConfig, customDial DialContextFunc) (*Identity, error) {
 	if strings.TrimSpace(apiBase) == "" {
 		apiBase = DefaultWarpAPIBase
 	}
@@ -179,18 +249,17 @@ func RegisterFresh(ctx context.Context, apiBase, zeroTrustJWT string, fragCfg an
 	}
 	bodyBytes, _ := json.Marshal(payload)
 
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialFn := func(dctx context.Context, network, addr string) (net.Conn, error) {
+		if customDial != nil {
+			return customDial(dctx, network, addr)
+		}
+		return dialCloudflareAPI(dctx, addr, fragCfg)
+	}
 	tr := &http.Transport{
-		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
-			c, derr := dialer.DialContext(dctx, network, addr)
-			if derr != nil {
-				return nil, derr
-			}
-			return antidpi.WrapFragmentConn(c, fragCfg), nil
-		},
+		DialContext:     dialFn,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
-	client := &http.Client{Transport: tr, Timeout: 15 * time.Second}
+	client := &http.Client{Transport: tr, Timeout: 12 * time.Second}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(apiBase, "/")+"/reg", bytes.NewReader(bodyBytes))
 	if err != nil {
@@ -211,6 +280,9 @@ func RegisterFresh(ctx context.Context, apiBase, zeroTrustJWT string, fragCfg an
 
 	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
+			return nil, fmt.Errorf("cloudflare reg failed with status %d (Retry-After=%s): %s", resp.StatusCode, ra, strings.TrimSpace(string(respBytes)))
+		}
 		return nil, fmt.Errorf("cloudflare reg failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
 	}
 

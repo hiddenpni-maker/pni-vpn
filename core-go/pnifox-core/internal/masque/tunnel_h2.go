@@ -41,8 +41,9 @@ type TunnelH2 struct {
 
 	txPackets atomic.Int64
 	rxPackets atomic.Int64
-	txBytes   atomic.Int64
-	rxBytes   atomic.Int64
+	txBytes    atomic.Int64
+	rxBytes    atomic.Int64
+	lastRxUnix atomic.Int64
 
 	closed    atomic.Bool
 	closeOnce sync.Once
@@ -285,6 +286,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		done:        make(chan struct{}),
 	}
 
+	t.lastRxUnix.Store(time.Now().UnixNano())
 	go t.txLoop(runCtx, mtu)
 	go t.rxLoop(runCtx)
 	go t.keepaliveLoop(runCtx)
@@ -299,6 +301,17 @@ func (t *TunnelH2) DialContext(ctx context.Context, network, addr string) (net.C
 		return nil, net.ErrClosed
 	}
 	return t.tnet.DialContext(ctx, network, addr)
+}
+
+func (t *TunnelH2) LastRxTime() time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	ns := t.lastRxUnix.Load()
+	if ns <= 0 {
+		return t.connectedAt
+	}
+	return time.Unix(0, ns)
 }
 
 func (t *TunnelH2) Done() <-chan struct{} {
@@ -419,6 +432,7 @@ func (t *TunnelH2) rxLoop(ctx context.Context) {
 					}
 					t.rxPackets.Add(1)
 					t.rxBytes.Add(int64(len(ipPkt)))
+					t.lastRxUnix.Store(time.Now().UnixNano())
 				}
 			}
 			if frame.StreamEnded() {

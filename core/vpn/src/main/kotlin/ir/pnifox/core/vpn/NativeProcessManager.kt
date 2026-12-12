@@ -1611,101 +1611,26 @@ class NativeProcessManager @Inject constructor(
             )
         }
 
-        val fastLanePort = 10825
         val cleanLanePort = 10826
         val operaLanePort = 10828
         val operaBridgePort = 10829
-        var fastUpstreamArg = ""
+        val fastUpstreamArg = ""
         val cleanUpstreams = mutableListOf<String>()
 
         val aetherExe = File(nativeDir, "libaether.so")
         val operaExe = File(nativeDir, "liboperaproxy.so")
+        val nativeMasqueEnabled = appSettings.pnifoxCoreTurboDualExit
         val turboEnabled = appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()
         val cleanExitEngine = appSettings.pnifoxCoreCleanExitEngine.trim().uppercase()
         val useOperaCleanExit = operaExe.exists() && cleanExitEngine != "PSIPHON"
         if (useOperaCleanExit) {
             cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
         }
+        if (nativeMasqueEnabled) {
+            logs.append("PNIFOX-Core", LogLevel.INFO, "Lane 1 Fast Tunnel: Native Go MASQUE H3+STUN (auto H2 fallback) enabled inside libpnifoxcore.so")
+        }
         if (turboEnabled) {
             val ldPaths = listOfNotNull(nativeDir, System.getenv("LD_LIBRARY_PATH")?.takeIf { it.isNotBlank() }).joinToString(":")
-
-            // Lane 1 (Max-Speed): Pure WARP MASQUE H2 in dedicated workDir -> connects in ~2-4s
-            val fastDir = File(context.filesDir, "pnifox-fast-lane").apply { mkdirs() }
-            onStageUpdate(
-                "Starting Turbo Fast Lane (WARP MASQUE H2)...",
-                "در حال راه‌اندازی مسیر توربو پرسرعت (WARP MASQUE H2)...",
-            )
-            val fastApp = appSettings.copy(
-                allowLan = false,
-                activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
-                exitNode = ExitNode.DEFAULT,
-            )
-            val fastAether = aetherSettings.copy(
-                localSocksPort = fastLanePort,
-                protocol = AetherProtocol.MASQUE,
-                masqueTransport = MasqueTransport.HTTP2,
-                psiphonEnabled = false,
-                torEnabled = false,
-            )
-            val fastArgs = argBuilder.buildRunArgs(
-                appSettings = fastApp,
-                aether = fastAether,
-                nativeDir = nativeDir,
-                workDir = fastDir,
-                psiphonServersDatPath = null,
-                routesFile = null,
-                forceFreshScan = false,
-            )
-            suspend fun tryStartFastLane(timeoutMs: Long): Pair<Boolean, Boolean> {
-                val lastLineRef = AtomicReference("")
-                val proc = runCatching {
-                    ProcessBuilder(listOf(aetherExe.absolutePath) + fastArgs)
-                        .directory(fastDir)
-                        .redirectErrorStream(true)
-                        .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
-                        .start()
-                }.getOrNull() ?: return false to false
-
-                secondaryProcess = proc
-                secondaryOutputPumpJob = pumpProcessOutput("PNIFOX-FastLane", proc, lastLineRef)
-                val deadline = System.currentTimeMillis() + timeoutMs
-                var saw400 = false
-                while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
-                    val line = lastLineRef.get()
-                    if (line.contains("status: 400", ignoreCase = true) || line.contains("status 400", ignoreCase = true)) {
-                        saw400 = true
-                        break
-                    }
-                    val ok = runCatching {
-                        Socket().use { s ->
-                            s.connect(InetSocketAddress("127.0.0.1", fastLanePort), 300)
-                            s.soTimeout = 500
-                            s.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
-                            s.getOutputStream().flush()
-                            s.getInputStream().read() == 0x05 && s.getInputStream().read() == 0x00
-                        }
-                    }.getOrDefault(false)
-                    if (ok) return true to false
-                    delay(200L)
-                }
-                terminateProcessGracefully(proc)
-                secondaryProcess = null
-                return false to saw400
-            }
-
-            var (fastReady, saw400) = tryStartFastLane(14_000L)
-            if (!fastReady && saw400) {
-                logs.append("PNIFOX-FastLane", LogLevel.WARN, "Detected rejected WARP identity (400) on Fast Lane — resetting & re-registering...")
-                runCatching { File(fastDir, "aether-masque.toml").delete() }
-                runCatching { File(fastDir, "aether-wg.toml").delete() }
-                fastReady = tryStartFastLane(18_000L).first
-            }
-            if (fastReady) {
-                fastUpstreamArg = "127.0.0.1:$fastLanePort"
-                logs.append("PNIFOX-Core", LogLevel.INFO, "Turbo Fast Lane ready on $fastUpstreamArg")
-            } else {
-                logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane timed out; falling back to direct Anti-DPI split.")
-            }
 
             val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaExe.exists()
 
@@ -1785,8 +1710,8 @@ class NativeProcessManager @Inject constructor(
 
         val cleanUpstreamArg = cleanUpstreams.joinToString(",")
         onStageUpdate(
-            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.6.3...",
-            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.6.3...",
+            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.7.0...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.7.0...",
         )
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
@@ -1800,6 +1725,12 @@ class NativeProcessManager @Inject constructor(
             add("--tls-record-split=${appSettings.pnifoxCoreTlsRecordSplit}")
             add("--bypass-iran=${appSettings.bypassIranEnabled}")
             add("--prewarm-ttl"); add(appSettings.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
+            if (nativeMasqueEnabled) {
+                add("--native-masque=true")
+                add("--masque-transport"); add("auto")
+                add("--stun-preamble=true")
+                add("--identity"); add(File(context.filesDir, "pnifox-masque-id.json").absolutePath)
+            }
             val effectiveFastUpstreams = buildList {
                 if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)
                 if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) add("127.0.0.1:10827")
@@ -1852,7 +1783,7 @@ class NativeProcessManager @Inject constructor(
             val resolvedOperaApiIp = if (turboEnabled) {
                 DnsWireCodec.resolveCleanIpv4ViaTunnels(
                     domain = DnsWireCodec.OPERA_API_DOMAIN,
-                    socksPorts = listOf(fastLanePort, cleanLanePort),
+                    socksPorts = listOf(operaBridgePort, cleanLanePort),
                     timeoutMs = 2500,
                 )
             } else {

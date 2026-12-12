@@ -49,6 +49,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -333,7 +334,7 @@ fun PnifoxCoreRoute(
                                 )
                                 Text(
                                     text = tr(
-                                        "v0.6.3 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
+                                        "v0.7.0 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
                                         "نسخه ۰.۶.۲ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
@@ -368,7 +369,7 @@ fun PnifoxCoreRoute(
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
                                 text = tr("PNIFOX Core (Auto-Pilot)", "هسته PNIFOX (Auto-Pilot)"),
                                 style = MaterialTheme.typography.titleMedium,
@@ -409,7 +410,7 @@ fun PnifoxCoreRoute(
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.6.3 Turbo" else "pnifox-core v0.6.3",
+                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.7.0 Turbo" else "pnifox-core v0.7.0",
                     isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
@@ -511,7 +512,7 @@ fun PnifoxCoreRoute(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                         Text(
                                             text = tr(
                                                 PnifoxCoreControlClient.serviceDisplayName(svc.id, persian = false),
@@ -541,7 +542,7 @@ fun PnifoxCoreRoute(
                                         ) {
                                             Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(tr("Next Exit", "خروجی بعدی"), style = MaterialTheme.typography.labelMedium)
+                                            Text(tr("Next Exit", "خروجی بعدی"), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     } else {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -643,7 +644,7 @@ fun PnifoxCoreRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(tr("Turbo 3-Lane (Max Speed + Clean IP)", "حالت توربو ۳-مسیره (پرسرعت + بازگشایی سایت‌های تحریمی)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 tr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam via Opera VPN (EU/AM/AS) + Psiphon fallback", "سایت ایرانی مستقیم (۱ms) • یوتیوب و دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam با Opera VPN (EU/AM/AS) + فالبک Psiphon"),
@@ -662,10 +663,10 @@ fun PnifoxCoreRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(tr("Global Foreign IP (All Sites)", "آی‌پی خارجی برای همه سایت‌ها (غیر-ایران)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(tr("Global Foreign IP (All Sites)", "آی‌پی خارجی برای همه سایت‌ها"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                tr("Forces a non-Iran foreign IP on EVERY site (browserleaks, ChatGPT, Gemini, Spotify, Steam, etc.)", "روی تمام سایت‌ها (حتی browserleaks، ChatGPT، Gemini، Spotify و...) آی‌پی کشور خارجی می‌اندازد و آی‌پی 104.28 ایران کلودفلر را حذف می‌کند"),
+                                tr("Forces a non-Iran foreign IP on EVERY site (browserleaks, ChatGPT, Gemini, Spotify, Steam, etc.)", "آی‌پی شما در همه سایت‌ها (چت‌جی‌پی‌تی، جمینای، اسپاتیفای و...) خارجی نمایش داده می‌شود."),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -684,7 +685,7 @@ fun PnifoxCoreRoute(
                     Text(
                         text = tr(
                             "Auto uses Opera VPN for domains + Psiphon for raw IPs & backup; or lock strictly to Psiphon or Opera VPN.",
-                            "حالت خودکار از اپرا برای دامنه‌ها و سایفون برای آی‌پی خام/بکاپ استفاده می‌کند؛ یا می‌توانید فقط سایفون یا فقط اپرا را انتخاب کنید.",
+                            "در حالت خودکار بهترین مسیر خارجی (اپرا و سایفون) هوشمند انتخاب می‌شود؛ یا می‌توانید یکی را ثابت کنید.",
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -699,7 +700,7 @@ fun PnifoxCoreRoute(
                             FilterChip(
                                 selected = state.appSettings.pnifoxCoreCleanExitEngine.equals(engineCode, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(pnifoxCoreCleanExitEngine = engineCode) } },
-                                label = { Text(label) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -712,7 +713,7 @@ fun PnifoxCoreRoute(
                     Text(
                         text = tr(
                             "Opera VPN uses 3 official regions (EU / AM / AS) auto-matched to your selection; Psiphon fallback uses the exact country.",
-                            "اپرا وی‌پی‌ان ۳ منطقه رسمی دارد (EU اروپا • AM آمریکا • AS آسیا) که خودکار با کشور انتخابی مچ می‌شود؛ در صورت سوییچ به Psiphon دقیقاً همان کشور اعمال می‌شود.",
+                            "کشور دلخواه را انتخاب کنید. اپرا نزدیک‌ترین منطقه (اروپا، آمریکا یا آسیا) و سایفون دقیقاً همان کشور را می‌دهد.",
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -734,7 +735,7 @@ fun PnifoxCoreRoute(
                             FilterChip(
                                 selected = state.appSettings.pnifoxCoreExitCountry.equals(code, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(pnifoxCoreExitCountry = code) } },
-                                label = { Text(label) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -744,10 +745,10 @@ fun PnifoxCoreRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(tr("Auto-Pilot on Connect", "تشخیص خودکار DPI هنگام اتصال"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(tr("Auto-Pilot on Connect", "تنظیم خودکار عبور از فیلترینگ"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                tr("Fingerprints ISP in 3s and picks optimal anti-DPI strategy", "رفتار DPI اپراتور را در ۳ ثانیه می‌سنجد و بهترین استراتژی را فعال می‌کند"),
+                                tr("Fingerprints ISP in 3s and picks optimal anti-DPI strategy", "در ۳ ثانیه بهترین روش اتصال را برای اینترنت شما به‌طور خودکار انتخاب می‌کند."),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -763,7 +764,7 @@ fun PnifoxCoreRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(tr("Multi-Record TLS ClientHello Split", "شکست چندرکوردی TLS ClientHello"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(
                                 tr("Splits ClientHello into multiple RFC TLS records to defeat SNI DPI", "پکت ClientHello را به چند رکورد استاندارد TLS می‌شکند تا DPI نتواند SNI را بخواند"),
@@ -788,7 +789,7 @@ fun PnifoxCoreRoute(
                             FilterChip(
                                 selected = state.appSettings.pnifoxCorePrewarmTtlSec == sec,
                                 onClick = { viewModel.updateApp { it.copy(pnifoxCorePrewarmTtlSec = sec) } },
-                                label = { Text(label) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = if (state.appSettings.pnifoxCorePrewarmTtlSec == sec) {
                                     { Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp)) }
                                 } else null,

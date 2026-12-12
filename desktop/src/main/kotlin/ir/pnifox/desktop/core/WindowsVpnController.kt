@@ -283,7 +283,7 @@ class WindowsVpnController(
                 }
 
                 if (section != ActiveSectionEngine.FIREFOX_VPN) {
-                    stopFirefoxPanelDaemon()
+                    killOrphanedFirefoxWindows()
                 }
                 val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr)
                 val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr)
@@ -464,7 +464,7 @@ class WindowsVpnController(
                         startFirefoxVpnCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.PNIFOX_CORE -> {
-                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.3 (Turbo 3-Lane)" else "PNIFOX Core v0.4.3 (Auto-Pilot)"
+                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.7.0 (Native MASQUE 3-Lane)" else "PNIFOX Core v0.7.0 (Auto-Pilot)"
                         startPnifoxCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
@@ -2061,49 +2061,26 @@ class WindowsVpnController(
             )
         }
 
-        val fastLanePort = 10825
         val cleanLanePort = 10826
         val operaLanePort = 10828
         val operaBridgePort = 10829
-        var fastUpstreamArg = ""
+        val fastUpstreamArg = ""
         val cleanUpstreams = mutableListOf<String>()
 
         val aetherBin = coreLocator.binaryFile("aether.exe")
         val operaBin = coreLocator.binaryFile("opera-proxy.exe")
+        val nativeMasqueEnabled = app.pnifoxCoreTurboDualExit
         val turboEnabled = app.pnifoxCoreTurboDualExit && aetherBin.exists()
         val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
         val useOperaCleanExit = operaBin.exists() && cleanExitEngine != "PSIPHON"
         if (useOperaCleanExit) {
             cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
         }
+        if (nativeMasqueEnabled) {
+            // Lane 1 (Max-Speed): 100% Native Go WARP MASQUE H3+STUN / H2+Fragment inside pnifox-core (zero Aether dependency!)
+            logs.append("PNIFOX-Core", LogLevel.INFO, "Lane 1 Fast Tunnel: Native Go MASQUE H3+STUN (auto H2 fallback) enabled inside pnifox-core")
+        }
         if (turboEnabled) {
-            // Lane 1: Fast WARP MASQUE H2 (full line speed, connects in ~2-4s)
-            logs.append("PNIFOX-FastLane", LogLevel.INFO, "Starting Turbo Fast Lane (WARP MASQUE H2) on 127.0.0.1:$fastLanePort")
-            val fastErr = startAether(
-                app = app.copy(
-                    allowLan = false,
-                    activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
-                    exitNode = ExitNode.DEFAULT,
-                ),
-                aether = aether.copy(
-                    protocol = AetherProtocol.MASQUE,
-                    masqueTransport = MasqueTransport.HTTP2,
-                    psiphonEnabled = false,
-                    torEnabled = false,
-                ),
-                coreSocksPort = fastLanePort,
-                onStage = { _, _ -> },
-                onDiscovered = { _, _ -> },
-                onLastLine = {},
-            )
-            if (fastErr == null && coreProcess != null) {
-                secondaryProcess = coreProcess
-                coreProcess = null
-                fastUpstreamArg = "127.0.0.1:$fastLanePort"
-                logs.append("PNIFOX-Core", LogLevel.INFO, "Turbo Fast Lane ready on $fastUpstreamArg")
-            } else {
-                logs.append("PNIFOX-Core", LogLevel.WARN, "Fast Lane unavailable; using direct Anti-DPI split.")
-            }
 
             val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaBin.exists()
 
@@ -2172,6 +2149,12 @@ class WindowsVpnController(
             add("--tls-record-split=${app.pnifoxCoreTlsRecordSplit}")
             add("--bypass-iran=${app.bypassIranEnabled}")
             add("--prewarm-ttl"); add(app.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
+            if (nativeMasqueEnabled) {
+                add("--native-masque=true")
+                add("--masque-transport"); add("auto")
+                add("--stun-preamble=true")
+                add("--identity"); add(File(store.dataDir, "pnifox-masque-id.json").absolutePath)
+            }
             val effectiveFastUpstreams = buildList {
                 if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)
                 if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) add("127.0.0.1:10827")
@@ -2212,7 +2195,7 @@ class WindowsVpnController(
             val resolvedOperaApiIp = if (turboEnabled) {
                 DnsWireCodec.resolveCleanIpv4ViaTunnels(
                     domain = DnsWireCodec.OPERA_API_DOMAIN,
-                    socksPorts = listOf(fastLanePort, cleanLanePort),
+                    socksPorts = listOf(operaBridgePort, cleanLanePort),
                     timeoutMs = 2500,
                 )
             } else {

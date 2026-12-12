@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.TunnelState
@@ -81,7 +82,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
         item {
             DesktopCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         DesktopFoxMascot(
                             tunnelState = state.tunnelState,
                             section = ActiveSectionEngine.PNIFOX_CORE,
@@ -93,7 +94,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DesktopBadgePill(dtr("pnifox-core v0.6.3 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v0.6.3 • توربو ۳-مسیره"))
+                            DesktopBadgePill(dtr("pnifox-core v0.7.0 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v0.7.0 • توربو ۳-مسیره"))
                             DesktopBadgePill(
                                 text = if (coreReady) dtr("Binary Ready", "هسته آماده است") else dtr("Binary Missing", "فایل هسته موجود نیست"),
                                 containerColor = if (coreReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,
@@ -200,7 +201,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                     Text(
                                         text = dtr(
                                             PnifoxCoreControlClient.serviceDisplayName(svc.id, persian = false),
@@ -230,7 +231,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                     ) {
                                         Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(dtr("Next Exit", "خروجی بعدی"))
+                                        Text(dtr("Next Exit", "خروجی بعدی"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 } else {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -332,7 +333,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(dtr("Turbo 3-Lane (Max Speed + Clean Foreign IP)", "حالت توربو ۳-مسیره (پرسرعت‌ترین + بازگشایی سایت‌های حساس به IP)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         Text(
                             dtr("Iran Direct (1ms) • YouTube/Downloads via Fast MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance via Opera VPN (EU/AM/AS) + Psiphon fallback", "سایت ایرانی مستقیم (۱ms) • یوتیوب/دانلود با سرعت کامل MASQUE • ChatGPT/Gemini/Spotify/Steam/Binance با Opera VPN (EU/AM/AS) + فالبک Psiphon"),
@@ -351,8 +352,8 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(dtr("Global Foreign IP (All Sites)", "آی‌پی خارجی برای همه سایت‌ها (غیر-ایران)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(dtr("Global Foreign IP (All Sites)", "آی‌پی خارجی برای همه سایت‌ها"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         Text(
                             dtr("Forces a clean non-Iran foreign IP on EVERY site (browserleaks, ChatGPT, Gemini, Spotify, Steam, etc.)", "روی تمام سایت‌ها (از جمله browserleaks، ChatGPT، Gemini، Spotify و...) آی‌پی کشور خارجی می‌اندازد"),
                             style = MaterialTheme.typography.labelSmall,
@@ -373,7 +374,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                 Text(
                     text = dtr(
                         "Auto uses Opera VPN for domains + Psiphon for raw IPs & backup; or lock strictly to Psiphon or Opera VPN.",
-                        "حالت خودکار از اپرا برای دامنه‌ها و سایفون برای آی‌پی خام/بکاپ استفاده می‌کند؛ یا می‌توانید فقط سایفون یا فقط اپرا را انتخاب کنید.",
+                        "در حالت خودکار بهترین مسیر خارجی (اپرا و سایفون) هوشمند انتخاب می‌شود؛ یا می‌توانید یکی را ثابت کنید.",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -388,7 +389,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         FilterChip(
                             selected = app.pnifoxCoreCleanExitEngine.equals(engineCode, ignoreCase = true),
                             onClick = { holder.updateApp { it.copy(pnifoxCoreCleanExitEngine = engineCode) } },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -401,7 +402,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                 Text(
                     text = dtr(
                         "Opera VPN uses 3 official regions (EU / AM / AS) auto-matched to your selection; Psiphon fallback uses the exact country.",
-                        "اپرا وی‌پی‌ان ۳ منطقه رسمی دارد (EU اروپا • AM آمریکا • AS آسیا) که خودکار با کشور انتخابی مچ می‌شود؛ در صورت سوییچ به Psiphon دقیقاً همان کشور اعمال می‌شود.",
+                        "کشور دلخواه را انتخاب کنید. اپرا نزدیک‌ترین منطقه (اروپا، آمریکا یا آسیا) و سایفون دقیقاً همان کشور را می‌دهد.",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -423,7 +424,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         FilterChip(
                             selected = app.pnifoxCoreExitCountry.equals(code, ignoreCase = true),
                             onClick = { holder.updateApp { it.copy(pnifoxCoreExitCountry = code) } },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -433,10 +434,10 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(dtr("Auto-Pilot DPI on Connect", "تشخیص خودکار DPI هنگام اتصال"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(dtr("Auto-Pilot DPI on Connect", "تنظیم خودکار عبور از فیلترینگ"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            dtr("Fingerprints ISP in 3 seconds and automatically tunes fragmentation", "در ۳ ثانیه رفتار DPI اپراتور را می‌سنجد و بهترین حالت را خودکار اعمال می‌کند"),
+                            dtr("Fingerprints ISP in 3 seconds and automatically tunes fragmentation", "در ۳ ثانیه بهترین روش اتصال را برای اینترنت شما به‌طور خودکار انتخاب می‌کند."),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -452,7 +453,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(dtr("Multi-Record TLS ClientHello Split", "شکست چندرکوردی TLS ClientHello"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text(
                             dtr("Splits ClientHello across valid RFC TLS records to defeat SNI DPI", "پکت ClientHello را به چند رکورد استاندارد TLS می‌شکند تا فیلتر SNI دور زده شود"),
@@ -477,7 +478,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         FilterChip(
                             selected = app.pnifoxCorePrewarmTtlSec == sec,
                             onClick = { holder.updateApp { it.copy(pnifoxCorePrewarmTtlSec = sec) } },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = if (app.pnifoxCorePrewarmTtlSec == sec) {
                                 { Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp)) }
                             } else null,

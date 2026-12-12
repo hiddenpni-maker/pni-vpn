@@ -17,6 +17,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/antidpi"
 	"ir.pnifox/pnifox-core/internal/autopilot"
 	"ir.pnifox/pnifox-core/internal/identity"
+	"ir.pnifox/pnifox-core/internal/masque"
 	"ir.pnifox/pnifox-core/internal/router"
 	"ir.pnifox/pnifox-core/internal/scanner"
 	"ir.pnifox/pnifox-core/internal/serviceprobe"
@@ -24,7 +25,7 @@ import (
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.6.3"
+const CoreVersion = "pnifox-core v0.7.0"
 
 type exitFlagList []string
 
@@ -50,7 +51,13 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	showVersion := flag.Bool("version", false, "Print pnifox-core version and exit")
-	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy | check | why")
+	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy | check | why | masque-test")
+	nativeMasque := flag.Bool("native-masque", false, "Enable native Go Cloudflare WARP MASQUE HTTP/3 + STUN engine (zero Aether dependency)")
+	masqueEndpoint := flag.String("masque-endpoint", "", "Optional manual Cloudflare MASQUE UDP endpoint (e.g. 162.159.198.1:443)")
+	masqueSNI := flag.String("masque-sni", identity.DefaultMasqueSNI, "SNI host for native MASQUE handshake")
+	masqueTransport := flag.String("masque-transport", "auto", "Native MASQUE transport: auto (H3->H2 fallback) | h3 | h2")
+	stunPreamble := flag.Bool("stun-preamble", true, "Send RFC 5389 STUN Binding Requests before QUIC Initial packets to bypass UDP DPI")
+	handshakeVia := flag.String("handshake-via", "", "Optional SOCKS5 UDP proxy (host:port) for initial QUIC handshake before migrating to direct internet")
 	bindAddr := flag.String("bind", "127.0.0.1:10820", "Local SOCKS5 bind address")
 	httpBindAddr := flag.String("http-bind", "", "Optional local HTTP/HTTPS CONNECT proxy bind address (e.g. 0.0.0.0:10821 for Allow LAN)")
 	identityPath := flag.String("identity", "pnifox-identity.json", "Path to WARP/MASQUE/ZeroTrust identity JSON")
@@ -244,6 +251,33 @@ func main() {
 			fmt.Printf("Service Group:   (none - uses default clean/fast lane policy)\n")
 		}
 
+	case "masque-test":
+		if *resetIdentity {
+			_ = identity.Reset(*identityPath)
+			log.Printf("[*] cleared existing identity at %s", *identityPath)
+		}
+		log.Printf("[*] ensuring Cloudflare WARP MASQUE secp256r1 identity at %s...", *identityPath)
+		id, err := identity.EnsureMasqueEnrolled(ctx, *identityPath, *zeroTrustJWT, fragCfg)
+		if err != nil {
+			log.Fatalf("[-] MASQUE enrollment failed: %v", err)
+		}
+		log.Printf("[+] identity ready: device=%s ipv4=%s masqueEndpoint=%s", id.DeviceID, id.IPv4, id.MasqueEndpoint)
+		mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
+		mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
+		mt, err := masque.NewManagedTunnel(ctx, mCfg)
+		if err != nil {
+			log.Fatalf("[-] native MASQUE H3 connect failed: %v", err)
+		}
+		defer mt.Close()
+		log.Printf("[*] probing https://1.1.1.1/cdn-cgi/trace through native Go MASQUE H3 + gVisor tunnel...")
+		traceRes, err := mt.ProbeTrace(ctx)
+		if err != nil {
+			log.Fatalf("[-] trace probe failed: %v", err)
+		}
+		fmt.Printf("=== NATIVE PNIFOX MASQUE (%s) RESULT ===\n", strings.ToUpper(mt.ActiveTransport()))
+		fmt.Printf("  warp=%s  ip=%s  colo=%s  loc=%s  rtt=%dms\n",
+			traceRes.Warp, traceRes.IP, traceRes.Colo, traceRes.Loc, traceRes.RTT.Milliseconds())
+
 	default:
 		if *autoPilotOnStart {
 			diag := autopilot.ProbeNetwork(ctx, "162.159.198.1:443", *sni)
@@ -306,7 +340,49 @@ func main() {
 			return antidpi.WrapFragmentConn(c, fragCfg), nil
 		}
 
+		var nativeMasquePtr atomic.Pointer[masque.ManagedTunnel]
+		defer func() {
+			if mt := nativeMasquePtr.Load(); mt != nil {
+				_ = mt.Close()
+			}
+		}()
+		if *nativeMasque {
+			readyCh := make(chan struct{})
+			go func() {
+				defer close(readyCh)
+				if *resetIdentity {
+					_ = identity.Reset(*identityPath)
+				}
+				id, idErr := identity.EnsureMasqueEnrolled(ctx, *identityPath, *zeroTrustJWT, fragCfg)
+				if idErr != nil {
+					log.Printf("[-] native MASQUE enrollment failed: %v", idErr)
+					return
+				}
+				mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
+				mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
+				mt, mErr := masque.NewManagedTunnel(ctx, mCfg)
+				if mErr != nil {
+					log.Printf("[-] native MASQUE connect failed: %v", mErr)
+					return
+				}
+				nativeMasquePtr.Store(mt)
+				log.Printf("[+] native Go MASQUE (%s) + STUN engine ACTIVE (zero Aether dependency)", strings.ToUpper(mt.ActiveTransport()))
+			}()
+			// Wait up to 4s so normal ~450ms H3+STUN connects before first client packet, without blocking SOCKS5 startup.
+			select {
+			case <-readyCh:
+			case <-time.After(4 * time.Second):
+				log.Printf("[*] native Go MASQUE warming up in background; SOCKS5 listener starting immediately")
+			case <-ctx.Done():
+			}
+		}
+
 		dialFast := func(dctx context.Context, addr string) (net.Conn, error) {
+			if mt := nativeMasquePtr.Load(); mt != nil {
+				if conn, err := mt.DialContext(dctx, "tcp", addr); err == nil {
+					return conn, nil
+				}
+			}
 			if fastPool != nil {
 				conn, _, err := fastPool.RaceDial(dctx, func(rctx context.Context, proxyAddr string) (net.Conn, error) {
 					return socks.DialViaUpstream(rctx, proxyAddr, addr)

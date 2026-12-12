@@ -43,8 +43,12 @@ type Identity struct {
 	MasqueCertPEM    string    `json:"masque_cert_pem"`
 	IPv4             string    `json:"ipv4"`
 	IPv6             string    `json:"ipv6"`
-	EndpointHost     string    `json:"endpoint_host"`
-	RegisteredAtUTC  time.Time `json:"registered_at_utc"`
+	EndpointHost       string    `json:"endpoint_host"`
+	MasqueEnrolled     bool      `json:"masque_enrolled,omitempty"`
+	MasqueEndpoint     string    `json:"masque_endpoint,omitempty"`
+	MasquePeerPubKey   string    `json:"masque_peer_pub_key,omitempty"`
+	MasqueClientPubKey string    `json:"masque_client_pub_key,omitempty"`
+	RegisteredAtUTC    time.Time `json:"registered_at_utc"`
 }
 
 // IsRejectionStatus returns true when Cloudflare rejects an expired/invalid device identity.

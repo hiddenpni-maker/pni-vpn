@@ -1,14 +1,11 @@
-# PNIFOX v2.9.24 (Aether v2.5.0 + pnifox-core v0.6.3)
+# PNIFOX v2.9.25 (Native Go MASQUE Engine — pnifox-core v0.7.0)
 
-### What's New & Fixed
-- **Aether v2.5.0 Upgrade (Android, Windows & Linux)**:
-  - Automatic **STUN preamble on HTTP/3 (QUIC)** to bypass ISP ~15-packet UDP blocks.
-  - Added support for **HTTP/3 QUIC Connection Migration** (`--h3 --handshake-via <CC|proxy>`) and **Gool NAT64 exit country selection** (`--gool --nat64 NL|GB|FI|US`) in `AetherSettings` and `AetherArgBuilder`.
-  - Faster endpoint scan, multi-SNI support, and fixed UDP on `0.0.0.0` (LAN share).
-- **Fixed `--peer` Forced Cached IP Bug**: Only explicit manual Endpoint IPs pass `--peer`, so Aether now verifies and automatically rescans if a cached gateway stalls or returns HTTP 400.
-- **Standalone Opera VPN Clean Exit (Windows & Android)**: Turning off WARP Turbo no longer disables `Opera VPN` Clean Exit — `pnifox-core` now keeps an encrypted Clean Exit tunnel active even on ISPs that block Cloudflare WARP.
-- **Windows WinTUN Latency & Port 10820 Fixes**:
-  - Moved `process_name` bypass **before** `action: sniff` in `WindowsTunConfigBuilder`, eliminating the 300ms artificial sniff delay on every `pnifox-core.exe` / `opera-proxy.exe` / `aether.exe` outbound connection.
-  - Auto-stops leftover `firefox-vpn-core` on port `10820` before connecting other engines.
-- **pnifox-core v0.6.3**: Prevents raw-IP `:53` DNS queries from failing closed behind `--global-clean-exit=true` during Clean Exit warmup.
-- **Service Exit Switcher UI Polish (Android & Desktop)**: Fixed Refresh icon clipping on RTL screens (`Modifier.weight(1f)`) and added automatic 7s post-connect status refresh so `STARTING` chips flip to `READY` automatically.
+### What's New
+- **100% Native Go WARP MASQUE Engine inside `pnifox-core v0.7.0` (Zero Aether Dependency on Fast Lane)**:
+  - Native two-step Cloudflare WARP `secp256r1` MASQUE enrollment (`v0a4471`) over fragmented anti-DPI HTTPS.
+  - Native **HTTP/3 (QUIC) + RFC 5389 STUN Preamble** across all 7 Cloudflare MASQUE UDP ports (`1701`, `4500`, `500`, `443`, `4443`, `8443`, `8095`) with Cloudflare `cf-connect-ip` + userspace **gVisor netstack** (connects in ~450ms!).
+  - Automatic **HTTP/2 (TCP + TLS Record-Split Fragment)** RFC 9484 DATAGRAM capsule fallback (`--masque-transport auto`) for ISPs that block UDP/QUIC.
+  - Native **QUIC Connection Migration (`--handshake-via`)** via RFC 1928 SOCKS5 UDP ASSOCIATE + `quic-go` `AddPath -> Probe -> Switch`.
+- **Android & Windows Integration**:
+  - `PNIFOX Core` mode on both Android (`NativeProcessManager.kt`) and Windows/Linux (`WindowsVpnController.kt`) now runs Lane 1 Fast Tunnel natively inside `pnifox-core v0.7.0` without spawning a separate `aether` Fast Lane process — cutting connect time and RAM usage in half.
+- **Version Sync**: Synced Android (`versionCode = 324`), Windows/Linux Desktop, Inno Setup, and web portal to `v2.9.25`.

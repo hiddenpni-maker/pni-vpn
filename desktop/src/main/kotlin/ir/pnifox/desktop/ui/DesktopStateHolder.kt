@@ -166,7 +166,7 @@ data class DesktopUiState(
     val pnifoxCoreStatus: ControlStatusSnapshot? = null,
     val pnifoxCoreStatusBusy: Boolean = false,
     val pnifoxCoreOverrideFeedback: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.24",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.25",
 )
 
 private data class RuntimeUiFlags(

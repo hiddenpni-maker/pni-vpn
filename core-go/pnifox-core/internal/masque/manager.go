@@ -1,0 +1,235 @@
+package masque
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	"ir.pnifox/pnifox-core/internal/antidpi"
+	"ir.pnifox/pnifox-core/internal/identity"
+)
+
+// ManagedTunnel maintains a self-healing native MASQUE tunnel (HTTP/3 QUIC+STUN
+// with automatic HTTP/2 TCP+Fragment fallback) and reconnects on drop.
+type ManagedTunnel struct {
+	cfg Config
+
+	mu     sync.RWMutex
+	active LiveTunnel
+	mode   string
+	closed bool
+}
+
+// NewManagedTunnel creates and connects an initial native MASQUE tunnel.
+func NewManagedTunnel(ctx context.Context, cfg Config) (*ManagedTunnel, error) {
+	if cfg.Logf == nil {
+		cfg.Logf = func(string, ...any) {}
+	}
+	m := &ManagedTunnel{cfg: cfg}
+	if err := m.connectBest(ctx); err != nil {
+		return nil, err
+	}
+	go m.watchLoop(ctx)
+	return m, nil
+}
+
+func (m *ManagedTunnel) connectBest(ctx context.Context) error {
+	transport := strings.ToLower(strings.TrimSpace(m.cfg.Transport))
+	if transport == "" {
+		transport = "auto"
+	}
+
+	switch transport {
+	case "h2":
+		return m.connectH2Best(ctx)
+	case "h3":
+		return m.connectH3Best(ctx)
+	default: // "auto": try H3 (QUIC + STUN multi-port) first, then fallback to H2 (TCP + Fragment)
+		if err := m.connectH3Best(ctx); err == nil {
+			return nil
+		} else {
+			m.cfg.Logf("[masque] H3 (QUIC+STUN) unavailable (%v); falling back to native H2 (TCP+Fragment)...", err)
+		}
+		return m.connectH2Best(ctx)
+	}
+}
+
+func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
+	cfg := m.cfg
+	if strings.TrimSpace(cfg.Endpoint) != "" {
+		if t, err := Connect(ctx, cfg); err == nil {
+			m.setActive(t, "h3")
+			return nil
+		} else {
+			cfg.Logf("[masque/h3] direct endpoint %s failed (%v); scanning multi-port QUIC+STUN edges...", cfg.Endpoint, err)
+		}
+	}
+
+	cands := ScanH3Endpoints(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, 24, 3, 8, 3000*time.Millisecond)
+	if len(cands) == 0 {
+		return fmt.Errorf("no reachable QUIC H3 endpoint across MASQUE ports")
+	}
+
+	var lastErr error
+	for _, c := range cands {
+		tryCfg := cfg
+		tryCfg.Endpoint = c.Endpoint
+		t, err := Connect(ctx, tryCfg)
+		if err == nil {
+			m.cfg.Endpoint = c.Endpoint
+			m.setActive(t, "h3")
+			return nil
+		}
+		lastErr = err
+	}
+	return fmt.Errorf("all scanned H3 candidates failed: %w", lastErr)
+}
+
+func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
+	cfg := m.cfg
+	// First try configured/enrolled endpoint on TCP/443 with TLS ClientHello fragmentation.
+	if t, err := ConnectH2(ctx, cfg); err == nil {
+		m.setActive(t, "h2")
+		return nil
+	} else {
+		cfg.Logf("[masque/h2] direct endpoint %s failed (%v); scanning fastest TCP/443 edge...", cfg.Endpoint, err)
+	}
+
+	// Try known Cloudflare MASQUE TCP/443 anycast edges (162.159.198.x / 162.159.199.x only;
+	// 188.114.x CDN edges do not serve WARP MASQUE connect-ip).
+	fallbackEdges := []string{
+		"162.159.198.2:443",
+		"162.159.199.2:443",
+		"162.159.198.1:443",
+		"162.159.199.1:443",
+		"162.159.199.43:443",
+		"162.159.198.43:443",
+	}
+	var lastErr error
+	for _, ep := range fallbackEdges {
+		tryCfg := cfg
+		tryCfg.Endpoint = ep
+		t, err := ConnectH2(ctx, tryCfg)
+		if err == nil {
+			m.cfg.Endpoint = ep
+			m.setActive(t, "h2")
+			return nil
+		}
+		lastErr = err
+	}
+	return fmt.Errorf("all MASQUE H2 edges failed: %w", lastErr)
+}
+
+func (m *ManagedTunnel) setActive(t LiveTunnel, mode string) {
+	m.mu.Lock()
+	old := m.active
+	m.active = t
+	m.mode = mode
+	m.mu.Unlock()
+	if old != nil && old != t {
+		_ = old.Close()
+	}
+}
+
+func (m *ManagedTunnel) ActiveTransport() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.mode
+}
+
+func (m *ManagedTunnel) watchLoop(ctx context.Context) {
+	for {
+		m.mu.RLock()
+		t := m.active
+		closed := m.closed
+		m.mu.RUnlock()
+		if closed {
+			return
+		}
+		if t != nil {
+			select {
+			case <-ctx.Done():
+				m.Close()
+				return
+			case <-t.Done():
+			}
+		}
+
+		backoff := 1 * time.Second
+		for {
+			m.mu.RLock()
+			closed = m.closed
+			m.mu.RUnlock()
+			if closed || ctx.Err() != nil {
+				return
+			}
+			m.cfg.Logf("[masque] tunnel disconnected; reconnecting...")
+			if err := m.connectBest(ctx); err == nil {
+				break
+			} else {
+				m.cfg.Logf("[masque] reconnect failed: %v (retrying in %s)", err, backoff)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 10*time.Second {
+				backoff *= 2
+			}
+		}
+	}
+}
+
+func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	m.mu.RLock()
+	t := m.active
+	m.mu.RUnlock()
+	if t == nil || !t.IsAlive() {
+		return nil, net.ErrClosed
+	}
+	return t.DialContext(ctx, network, addr)
+}
+
+func (m *ManagedTunnel) ProbeTrace(ctx context.Context) (TraceResult, error) {
+	m.mu.RLock()
+	t := m.active
+	m.mu.RUnlock()
+	if t == nil || !t.IsAlive() {
+		return TraceResult{}, net.ErrClosed
+	}
+	return t.ProbeTrace(ctx)
+}
+
+func (m *ManagedTunnel) Close() error {
+	m.mu.Lock()
+	m.closed = true
+	t := m.active
+	m.active = nil
+	m.mu.Unlock()
+	if t != nil {
+		return t.Close()
+	}
+	return nil
+}
+
+// DefaultConfig builds a standard native MASQUE config supporting auto H3->H2 fallback.
+func DefaultConfig(id *identity.Identity, endpoint, sni, transport string, stunEnabled bool, fragCfg antidpi.FragmentConfig, logf func(string, ...any)) Config {
+	stunCfg := antidpi.DefaultSTUNPreambleConfig()
+	stunCfg.Enabled = stunEnabled
+	return Config{
+		Identity:       id,
+		Endpoint:       endpoint,
+		SNI:            sni,
+		Transport:      transport,
+		MTU:            DefaultTunnelMTU,
+		DNSServers:     []string{"1.1.1.1", "1.0.0.1"},
+		STUNPreamble:   stunCfg,
+		FragConfig:     fragCfg,
+		ConnectTimeout: 10 * time.Second,
+		Logf:           logf,
+	}
+}

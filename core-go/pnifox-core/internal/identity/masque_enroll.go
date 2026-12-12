@@ -1,0 +1,189 @@
+package identity
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"ir.pnifox/pnifox-core/internal/antidpi"
+)
+
+const (
+	// DefaultMasqueAPIBase is the Cloudflare WARP API version supporting secp256r1 MASQUE enrollment.
+	DefaultMasqueAPIBase = "https://api.cloudflareclient.com/v0a4471"
+	// DefaultMasqueSNI is the official Cloudflare consumer MASQUE SNI.
+	DefaultMasqueSNI = "consumer-masque.cloudflareclient.com"
+)
+
+// ExtractECDSAPublicKeySPKIB64 derives the base64-encoded PKIX (SPKI) DER public key
+// from a PEM-encoded ECDSA P-256 private key for Cloudflare MASQUE enrollment.
+func ExtractECDSAPublicKeySPKIB64(masqueKeyPEM string) (string, error) {
+	block, _ := pem.Decode([]byte(masqueKeyPEM))
+	if block == nil {
+		return "", errors.New("invalid PEM block for MASQUE private key")
+	}
+	ecKey, err := x509.ParseECPrivateKey(block.Bytes)
+	if err != nil {
+		return "", fmt.Errorf("parse ECDSA private key: %w", err)
+	}
+	spkiDER, err := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
+	if err != nil {
+		return "", fmt.Errorf("marshal PKIX public key: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(spkiDER), nil
+}
+
+// EnrollMasque performs Step 2 of Cloudflare WARP MASQUE registration:
+// PATCH /v0a4471/reg/{device_id} with key_type=secp256r1 and tunnel_type=masque,
+// binding the device's ECDSA P-256 client key and retrieving the MASQUE edge endpoint & peer key.
+func EnrollMasque(ctx context.Context, apiBase string, id *Identity, fragCfg antidpi.FragmentConfig) (*Identity, error) {
+	if id == nil || id.DeviceID == "" || id.Token == "" {
+		return nil, errors.New("cannot enroll MASQUE: missing device_id or token")
+	}
+	if strings.TrimSpace(apiBase) == "" {
+		apiBase = DefaultMasqueAPIBase
+	}
+
+	pubSPKIB64, err := ExtractECDSAPublicKeySPKIB64(id.MasqueKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+
+	payload := map[string]any{
+		"key":         pubSPKIB64,
+		"key_type":    "secp256r1",
+		"tunnel_type": "masque",
+	}
+	bodyBytes, _ := json.Marshal(payload)
+
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	tr := &http.Transport{
+		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
+			c, derr := dialer.DialContext(dctx, network, addr)
+			if derr != nil {
+				return nil, derr
+			}
+			return antidpi.WrapFragmentConn(c, fragCfg), nil
+		},
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	client := &http.Client{Transport: tr, Timeout: 15 * time.Second}
+
+	endpointURL := fmt.Sprintf("%s/reg/%s", strings.TrimRight(apiBase, "/"), id.DeviceID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, endpointURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+id.Token)
+	req.Header.Set("User-Agent", "okhttp/3.12.1")
+	req.Header.Set("CF-Client-Version", "a-6.35-4471")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("cloudflare masque enroll request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("cloudflare masque enroll failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+
+	var parsed struct {
+		Config struct {
+			Interface struct {
+				Addresses struct {
+					V4 string `json:"v4"`
+					V6 string `json:"v6"`
+				} `json:"addresses"`
+			} `json:"interface"`
+			Peers []struct {
+				PublicKey string `json:"public_key"`
+				Endpoint  struct {
+					V4   string `json:"v4"`
+					V6   string `json:"v6"`
+					Host string `json:"host"`
+				} `json:"endpoint"`
+			} `json:"peers"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return nil, fmt.Errorf("parse masque enroll response: %w", err)
+	}
+
+	updated := *id
+	updated.MasqueClientPubKey = pubSPKIB64
+	updated.MasqueEnrolled = true
+	if parsed.Config.Interface.Addresses.V4 != "" {
+		updated.IPv4 = parsed.Config.Interface.Addresses.V4
+	}
+	if parsed.Config.Interface.Addresses.V6 != "" {
+		updated.IPv6 = parsed.Config.Interface.Addresses.V6
+	}
+	if len(parsed.Config.Peers) > 0 {
+		peer := parsed.Config.Peers[0]
+		if peer.PublicKey != "" {
+			updated.MasquePeerPubKey = peer.PublicKey
+		}
+		if v4 := strings.TrimSpace(peer.Endpoint.V4); v4 != "" {
+			// Cloudflare returns v4 like "162.159.198.1:0" or "162.159.198.1:443".
+			host, port, err := net.SplitHostPort(v4)
+			if err == nil {
+				if port == "" || port == "0" {
+					port = "443"
+				}
+				updated.MasqueEndpoint = net.JoinHostPort(host, port)
+			} else {
+				updated.MasqueEndpoint = net.JoinHostPort(v4, "443")
+			}
+		} else if h := strings.TrimSpace(peer.Endpoint.Host); h != "" {
+			updated.MasqueEndpoint = h
+		}
+	}
+	if updated.MasqueEndpoint == "" {
+		updated.MasqueEndpoint = "162.159.198.1:443"
+	}
+	return &updated, nil
+}
+
+// EnsureMasqueEnrolled loads an existing MASQUE-enrolled identity from path,
+// or registers a fresh device and enrolls it for MASQUE over v0a4471, saving atomically.
+func EnsureMasqueEnrolled(ctx context.Context, path, zeroTrustJWT string, fragCfg antidpi.FragmentConfig) (*Identity, error) {
+	if existing, err := Load(path); err == nil && existing != nil {
+		if existing.MasqueEnrolled && existing.IPv4 != "" && existing.MasqueKeyPEM != "" {
+			return existing, nil
+		}
+		// Upgrade existing WARP identity to MASQUE enrollment in-place.
+		if existing.DeviceID != "" && existing.Token != "" {
+			if enrolled, enrollErr := EnrollMasque(ctx, DefaultMasqueAPIBase, existing, fragCfg); enrollErr == nil {
+				_ = Save(path, enrolled)
+				return enrolled, nil
+			}
+		}
+	}
+
+	fresh, err := RegisterFresh(ctx, DefaultMasqueAPIBase, zeroTrustJWT, fragCfg)
+	if err != nil {
+		return nil, err
+	}
+	enrolled, err := EnrollMasque(ctx, DefaultMasqueAPIBase, fresh, fragCfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := Save(path, enrolled); err != nil {
+		return nil, fmt.Errorf("save masque identity: %w", err)
+	}
+	return enrolled, nil
+}

@@ -23,14 +23,14 @@ function Download-IfMissing([string]$Url, [string]$Dest) {
     }
 }
 
-Write-Host "[1/6] Fetching patterniha/Aether Windows x86_64 (aether.exe, psiphon-tunnel-core.exe, lyrebird.exe)..."
+Write-Host "[1/6] Fetching CluvexStudio/Aether Windows x86_64 (aether.exe, psiphon-tunnel-core.exe, lyrebird.exe)..."
 $aetherTag = "v2.5.0"
 try {
-    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/patterniha/Aether/releases/latest' -Headers $ghHeaders
+    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/CluvexStudio/Aether/releases/latest' -Headers $ghHeaders
     if ($rel.tag_name) { $aetherTag = $rel.tag_name }
 } catch {}
 $aetherZip = Join-Path $TmpDir "aether-windows-$aetherTag.zip"
-Download-IfMissing "https://github.com/patterniha/Aether/releases/download/$aetherTag/aether-windows-x86_64.zip" $aetherZip
+Download-IfMissing "https://github.com/CluvexStudio/Aether/releases/download/$aetherTag/aether-windows-x86_64.zip" $aetherZip
 $aetherExt = Join-Path $TmpDir "aether_ext"
 Expand-Archive -Path $aetherZip -DestinationPath $aetherExt -Force
 Copy-Item (Join-Path $aetherExt "aether.exe") (Join-Path $OutDir "aether.exe") -Force

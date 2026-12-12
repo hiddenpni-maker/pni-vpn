@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -52,6 +53,7 @@ func main() {
 
 	showVersion := flag.Bool("version", false, "Print pnifox-core version and exit")
 	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy | check | why | masque-test")
+	allowDirectFallback := flag.Bool("allow-direct-fallback", false, "Allow direct anti-DPI fallback when no tunnel is active (off by default: fail-closed)")
 	nativeMasque := flag.Bool("native-masque", false, "Enable native Go Cloudflare WARP MASQUE HTTP/3 + STUN engine (zero Aether dependency)")
 	masqueEndpoint := flag.String("masque-endpoint", "", "Optional manual Cloudflare MASQUE UDP endpoint (e.g. 162.159.198.1:443)")
 	masqueSNI := flag.String("masque-sni", identity.DefaultMasqueSNI, "SNI host for native MASQUE handshake")
@@ -348,25 +350,71 @@ func main() {
 		}()
 		if *nativeMasque {
 			readyCh := make(chan struct{})
+			var readyOnce sync.Once
+			signalReady := func() { readyOnce.Do(func() { close(readyCh) }) }
 			go func() {
-				defer close(readyCh)
+				defer signalReady()
 				if *resetIdentity {
 					_ = identity.Reset(*identityPath)
 				}
-				id, idErr := identity.EnsureMasqueEnrolled(ctx, *identityPath, *zeroTrustJWT, fragCfg)
-				if idErr != nil {
-					log.Printf("[-] native MASQUE enrollment failed: %v", idErr)
-					return
+				backoff := 3 * time.Second
+				for attempt := 1; ctx.Err() == nil; attempt++ {
+					var regProxyDial identity.DialContextFunc
+					regUpstreams := make([]string, 0, len(fastList)+1)
+					if strictCleanAddr != "" {
+						regUpstreams = append(regUpstreams, strictCleanAddr)
+					}
+					regUpstreams = append(regUpstreams, fastList...)
+					if len(regUpstreams) > 0 {
+						regProxyDial = func(dctx context.Context, network, addr string) (net.Conn, error) {
+							var lastErr error
+							for _, up := range regUpstreams {
+								if c, err := socks.DialViaUpstream(dctx, up, addr); err == nil {
+									return c, nil
+								} else {
+									lastErr = err
+								}
+							}
+							if lastErr == nil {
+								lastErr = fmt.Errorf("no registration proxy upstream ready")
+							}
+							return nil, lastErr
+						}
+					}
+					id, idErr := identity.EnsureMasqueEnrolledWithProxy(ctx, *identityPath, *zeroTrustJWT, fragCfg, regProxyDial)
+					if idErr != nil {
+						log.Printf("[-] native MASQUE enrollment failed (attempt %d): %v", attempt, idErr)
+						signalReady()
+					} else {
+						mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
+						mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
+						mt, mErr := masque.NewManagedTunnel(ctx, mCfg)
+						if mErr == nil {
+							nativeMasquePtr.Store(mt)
+							log.Printf("[+] native Go MASQUE (%s) + STUN engine ACTIVE (zero Aether dependency)", strings.ToUpper(mt.ActiveTransport()))
+							return
+						}
+						log.Printf("[-] native MASQUE connect failed (attempt %d): %v (retrying in %s)", attempt, mErr, backoff)
+						signalReady()
+					}
+					// Exponential backoff with deterministic ±20% jitter up to 3 minutes.
+					jitterFrac := float64(time.Now().UnixNano()%400-200) / 1000.0
+					waitDur := time.Duration(float64(backoff) * (1.0 + jitterFrac))
+					if waitDur < time.Second {
+						waitDur = time.Second
+					}
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(waitDur):
+					}
+					if backoff < 180*time.Second {
+						backoff *= 2
+						if backoff > 180*time.Second {
+							backoff = 180 * time.Second
+						}
+					}
 				}
-				mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
-				mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
-				mt, mErr := masque.NewManagedTunnel(ctx, mCfg)
-				if mErr != nil {
-					log.Printf("[-] native MASQUE connect failed: %v", mErr)
-					return
-				}
-				nativeMasquePtr.Store(mt)
-				log.Printf("[+] native Go MASQUE (%s) + STUN engine ACTIVE (zero Aether dependency)", strings.ToUpper(mt.ActiveTransport()))
 			}()
 			// Wait up to 4s so normal ~450ms H3+STUN connects before first client packet, without blocking SOCKS5 startup.
 			select {
@@ -377,10 +425,36 @@ func main() {
 			}
 		}
 
+		var lastMasqueErrLog atomic.Int64
+		tunnelRequired := !*allowDirectFallback
 		dialFast := func(dctx context.Context, addr string) (net.Conn, error) {
-			if mt := nativeMasquePtr.Load(); mt != nil {
-				if conn, err := mt.DialContext(dctx, "tcp", addr); err == nil {
-					return conn, nil
+			var lastErr error
+			if *nativeMasque {
+				mt := nativeMasquePtr.Load()
+				if mt == nil {
+					// Wait briefly for initial MASQUE connect rather than failing immediately during startup.
+					waitDeadline := time.Now().Add(3 * time.Second)
+					for mt == nil && time.Now().Before(waitDeadline) && dctx.Err() == nil {
+						select {
+						case <-dctx.Done():
+							return nil, dctx.Err()
+						case <-time.After(150 * time.Millisecond):
+							mt = nativeMasquePtr.Load()
+						}
+					}
+				}
+				if mt != nil {
+					conn, err := mt.DialContext(dctx, "tcp", addr)
+					if err == nil {
+						return conn, nil
+					}
+					lastErr = err
+					nowSec := time.Now().Unix()
+					if prev := lastMasqueErrLog.Load(); nowSec-prev >= 10 && lastMasqueErrLog.CompareAndSwap(prev, nowSec) {
+						log.Printf("[!] native MASQUE dial failed for %s (%v)", addr, err)
+					}
+				} else {
+					lastErr = fmt.Errorf("native MASQUE tunnel not ready yet")
 				}
 			}
 			if fastPool != nil {
@@ -390,6 +464,11 @@ func main() {
 				if err == nil {
 					return conn, nil
 				}
+				lastErr = err
+			}
+			if tunnelRequired {
+				// FAIL CLOSED: Never leak real user IP via direct dial when a VPN tunnel is configured.
+				return nil, fmt.Errorf("fast tunnel unavailable (fail-closed, no direct IP leak): %w", lastErr)
 			}
 			return dialDirectAntiDPI(dctx, addr)
 		}

@@ -113,4 +113,23 @@ class WindowsTunConfigBuilderTest {
         assertTrue(sanitizedDnsOnlyJson.contains("\"server\":\"10.202.10.10\""))
         assertTrue(sanitizedDnsOnlyJson.contains("\"server\":\"178.22.122.100\""))
     }
+
+    @Test
+    fun `ipv4-only tun enables strict_route, omits ipv6 tun address, and suppresses AAAA queries`() {
+        val v4Only = WindowsTunConfigBuilder.buildTunBridgeConfig(
+            appSettings = AppSettings(ipv6Enabled = false),
+        )
+        assertTrue(v4Only.contains("\"strict_route\":true"))
+        assertFalse(v4Only.contains("fdfe:dcba:9876::1/126"))
+        assertTrue(v4Only.contains("\"strategy\":\"ipv4_only\""))
+        assertTrue(v4Only.contains("\"query_type\":[\"AAAA\"]"))
+        assertTrue(v4Only.contains("\"rcode\":\"NOERROR\""))
+
+        val dualStack = WindowsTunConfigBuilder.buildTunBridgeConfig(
+            appSettings = AppSettings(ipv6Enabled = true),
+        )
+        assertTrue(dualStack.contains("fdfe:dcba:9876::1/126"))
+        assertFalse(dualStack.contains("\"strategy\":\"ipv4_only\""))
+        assertFalse(dualStack.contains("\"query_type\":[\"AAAA\"]"))
+    }
 }

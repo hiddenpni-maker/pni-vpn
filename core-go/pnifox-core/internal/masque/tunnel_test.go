@@ -1,6 +1,7 @@
 package masque
 
 import (
+	"errors"
 	"bytes"
 	"net"
 	"testing"
@@ -85,5 +86,27 @@ func TestSOCKS5UDPWrapUnwrap(t *testing.T) {
 	}
 	if !src.IP.Equal(dst.IP) || src.Port != dst.Port || !bytes.Equal(out, payload) {
 		t.Fatalf("mismatch: src=%v out=%q", src, out)
+	}
+}
+
+func TestIsLikelyTunnelTimeoutDistinguishesRemoteErrors(t *testing.T) {
+	// Errors returned through a live tunnel must NOT be treated as tunnel death.
+	for _, msg := range []string{
+		"dial tcp 1.2.3.4:443: connect: connection refused",
+		"read tcp: connection reset by peer",
+		"lookup nonexistent.invalid: no such host",
+	} {
+		if isLikelyTunnelTimeout(errors.New(msg)) {
+			t.Fatalf("expected false for live-tunnel remote error %q", msg)
+		}
+	}
+	// Real timeouts should trigger idle-rx dual-target probe check.
+	for _, msg := range []string{
+		"dial tcp 1.2.3.4:443: i/o timeout",
+		"context deadline exceeded",
+	} {
+		if !isLikelyTunnelTimeout(errors.New(msg)) {
+			t.Fatalf("expected true for timeout error %q", msg)
+		}
 	}
 }

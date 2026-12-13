@@ -461,7 +461,16 @@ class WindowsVpnController(
                     }
                     ActiveSectionEngine.FIREFOX_VPN -> {
                         activeEndpointLabel = if (app.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
-                        startFirefoxVpnCore(app, aether, internalSocksPort)
+                        startFirefoxVpnCore(
+                            app = app,
+                            aether = aether,
+                            socksPort = internalSocksPort,
+                            onStage = { en, fa ->
+                                if (_tunnelState.value is TunnelState.Connecting) {
+                                    _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                }
+                            },
+                        )
                     }
                     ActiveSectionEngine.PNIFOX_CORE -> {
                         activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.7.0 (Native MASQUE 3-Lane)" else "PNIFOX Core v0.7.0 (Auto-Pilot)"
@@ -728,8 +737,9 @@ class WindowsVpnController(
             innerAether
         }
         val finalAether = effectiveAether
-        val hasCachedIp = finalAether.endpointIp.isNotBlank() || finalAether.lastScannedEndpointIp.isNotBlank()
-        val usingCachedAttempt = !forceFreshScan && hasCachedIp && !psiphonStandalone
+        // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
+        val hasManualPeer = finalAether.endpointIp.isNotBlank()
+        val usingCachedAttempt = !forceFreshScan && hasManualPeer && !psiphonStandalone
         val args = argBuilder.buildRunArgs(
             appSettings = innerApp,
             aether = finalAether,
@@ -757,6 +767,8 @@ class WindowsVpnController(
         val proc = pb.start()
         coreProcess = proc
 
+        val psiphonReverse = usesPsiphon && argBuilder.effectivePsiphonMode(innerApp, finalAether).isReverse
+        val coreTunnelReady = AtomicBoolean(false)
         val secondaryTunnelReady = AtomicBoolean(!(usesPsiphon || usesTor))
         val detectedExitLocation = AtomicBoolean(false)
         val cachedFailedEarly = AtomicBoolean(false)
@@ -774,11 +786,14 @@ class WindowsVpnController(
             onLastLine(line)
             if (allowIdentityResetRetry && !psiphonStandalone && isIdentityRejectionLine(line)) {
                 val hits = identityRejectHits.incrementAndGet()
-                val hardHttpReject = line.contains("status: 400", ignoreCase = true) ||
-                    line.contains("status 400", ignoreCase = true) ||
-                    line.contains("status: 401", ignoreCase = true) ||
-                    line.contains("status: 403", ignoreCase = true)
-                if (hardHttpReject || hits >= 2) {
+                // Aether v2.5.0 auto-reconnects on transient H2 status: 400; only wipe identity immediately on 401/403/corrupt or repeated failures.
+                val hardHttpReject = line.contains("status: 401", ignoreCase = true) ||
+                    line.contains("status 401", ignoreCase = true) ||
+                    line.contains("status: 403", ignoreCase = true) ||
+                    line.contains("status 403", ignoreCase = true) ||
+                    line.contains("invalid identity", ignoreCase = true) ||
+                    line.contains("failed to parse masque", ignoreCase = true)
+                if (hardHttpReject || hits >= 3) {
                     identityRejectedEarly.set(true)
                     cachedFailedEarly.set(true)
                 }
@@ -789,6 +804,13 @@ class WindowsVpnController(
                     )
             ) {
                 cachedFailedEarly.set(true)
+            }
+            if (line.contains("[+] socks5 server listening on", ignoreCase = true) ||
+                line.contains("tunnel validated", ignoreCase = true) ||
+                line.contains("[+] psiphon is ready", ignoreCase = true) ||
+                line.contains("[+] tor is ready", ignoreCase = true)
+            ) {
+                coreTunnelReady.set(true)
             }
             exitPattern.find(line)?.let { m ->
                 val exIp = m.groupValues[1].trim()
@@ -810,16 +832,29 @@ class WindowsVpnController(
                 onStage("Bootstrapping Tor inside WARP...", "در حال راه‌اندازی Tor از داخل WARP...")
             }
 
-            if (usesPsiphon && (line.contains("psiphon through the tunnel", ignoreCase = true) ||
-                    line.contains("tunnel exit:", ignoreCase = true))
+            if (usesPsiphon && psiphonReverse && (
+                    line.contains("[+] socks5 server listening on", ignoreCase = true) ||
+                        line.contains("tunnel validated", ignoreCase = true)
+                    )
             ) {
                 secondaryTunnelReady.set(true)
+                coreTunnelReady.set(true)
+            } else if (usesPsiphon && !psiphonReverse && (
+                    line.contains("[+] psiphon is ready", ignoreCase = true) ||
+                        line.contains("psiphon through the tunnel", ignoreCase = true) ||
+                        line.contains("tunnel exit:", ignoreCase = true)
+                    )
+            ) {
+                secondaryTunnelReady.set(true)
+                coreTunnelReady.set(true)
                 detectedExitLocation.set(true)
             }
-            if (usesTor && (line.contains("Bootstrapped 100%", ignoreCase = true) ||
+            if (usesTor && (line.contains("[+] tor is ready", ignoreCase = true) ||
+                    line.contains("Bootstrapped 100%", ignoreCase = true) ||
                     line.contains("tor through the tunnel", ignoreCase = true))
             ) {
                 secondaryTunnelReady.set(true)
+                coreTunnelReady.set(true)
                 detectedExitLocation.set(true)
             }
 
@@ -829,7 +864,8 @@ class WindowsVpnController(
             if (line.contains("tryDatastoreOpenDB", ignoreCase = true)) {
                 runCatching { File(store.aetherDir, "psiphon-cache").deleteRecursively() }
             }
-            if (line.contains("using gateway", ignoreCase = true) ||
+            if (line.contains("using cloudflare edge", ignoreCase = true) ||
+                line.contains("using gateway", ignoreCase = true) ||
                 line.contains("selected endpoint", ignoreCase = true) ||
                 line.contains("selected masque", ignoreCase = true) ||
                 line.contains("best gateway", ignoreCase = true)
@@ -849,7 +885,14 @@ class WindowsVpnController(
         } else {
             90_000L
         }
-        val bindErr = awaitSocksReady("AETHER", proc, coreSocksPort, timeoutMs = bindTimeout)
+        val bindErr = awaitSocksReady(
+            tag = "AETHER",
+            proc = proc,
+            socksPort = coreSocksPort,
+            timeoutMs = bindTimeout,
+            extraReadyCheck = { coreTunnelReady.get() },
+            earlyAbortCheck = { cachedFailedEarly.get() },
+        )
         val effectiveErr: ConnectionError? = when {
             cachedFailedEarly.get() -> ConnectionError.HandshakeTimeout("Cached endpoint failed validation early. $latestLine")
             bindErr != null -> bindErr
@@ -1352,11 +1395,20 @@ class WindowsVpnController(
         proc: Process,
         socksPort: Int,
         timeoutMs: Long,
+        extraReadyCheck: () -> Boolean = { true },
+        earlyAbortCheck: () -> Boolean = { false },
     ): ConnectionError? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
+            if (earlyAbortCheck()) {
+                return ConnectionError.HandshakeTimeout("$tag aborted early during validation")
+            }
             if (!proc.isAlive) {
                 return ConnectionError.ProcessExited(proc.exitValue(), "$tag process exited before listening on :$socksPort")
+            }
+            if (!extraReadyCheck()) {
+                delay(300L)
+                continue
             }
             val open = probeSocks5Greeting("127.0.0.1", socksPort)
             if (open) {
@@ -1502,10 +1554,13 @@ class WindowsVpnController(
     fun resetAetherIdentities(): Result<Int> = runCatching {
         val targets = listOf(
             "aether-masque.toml",
+            "aether-masque-secondary.toml",
             "aether-wg.toml",
+            "aether-wg-secondary.toml",
             "aether.toml",
             "aether-masque-gool.toml",
             "aether-gool.toml",
+            "aether-gool-classic.toml",
         )
         var removed = 0
         targets.forEach { name ->
@@ -1940,19 +1995,44 @@ class WindowsVpnController(
 
     fun firefoxDataDir(): File = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
 
+    private fun isFirefoxPanelHttpResponding(): Boolean = runCatching {
+        val conn = (java.net.URL("http://127.0.0.1:10820/api/status").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 350
+            readTimeout = 450
+            instanceFollowRedirects = false
+        }
+        try {
+            val code = conn.responseCode
+            code in 200..499
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+
     fun ensureFirefoxPanelRunning(): Boolean {
         val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
         if (!bin.exists()) {
             logs.append("FirefoxVPN", LogLevel.ERROR, "firefox-vpn-core.exe missing from resources")
             return false
         }
-        val alreadyUp = runCatching {
+        if (isFirefoxPanelHttpResponding()) return true
+        val port10820Busy = runCatching {
             java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress("127.0.0.1", 10820), 250) }
             true
         }.getOrDefault(false)
-        if (alreadyUp) return true
+        if (port10820Busy) {
+            logs.append("FirefoxVPN", LogLevel.WARN, "Port 127.0.0.1:10820 is occupied by another active VPN core; disconnect first to manage Firefox VPN.")
+            return false
+        }
         killProcessTree(firefoxPanelProcess)
         val dataDir = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
+        // Reset stale upstream_proxy_enabled from a previous Irancell Bridge session & ensure resilient DNS before sign-in/ping.
+        ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
+            dataDir = dataDir,
+            enableBridge = false,
+            ensureResilientDns = true,
+        )
         val proc = runCatching {
             ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
                 .directory(dataDir)
@@ -1963,11 +2043,7 @@ class WindowsVpnController(
         pumpProcessOutput("FirefoxVPN", proc) {}
         val deadline = System.currentTimeMillis() + 4500L
         while (System.currentTimeMillis() < deadline && proc.isAlive) {
-            val up = runCatching {
-                java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress("127.0.0.1", 10820), 250) }
-                true
-            }.getOrDefault(false)
-            if (up) return true
+            if (isFirefoxPanelHttpResponding()) return true
             Thread.sleep(150L)
         }
         return proc.isAlive
@@ -1996,7 +2072,12 @@ class WindowsVpnController(
         }
     }
 
-    private suspend fun startFirefoxVpnCore(app: AppSettings, aether: AetherSettings, socksPort: Int): ConnectionError? {
+    private suspend fun startFirefoxVpnCore(
+        app: AppSettings,
+        aether: AetherSettings,
+        socksPort: Int,
+        onStage: (String, String) -> Unit = { _, _ -> },
+    ): ConnectionError? {
         val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
         if (!bin.exists()) {
             return ConnectionError.MissingBinary("firefox-vpn-core.exe", bin.absolutePath, "Run scripts/fetch-windows-cores.ps1")
@@ -2008,6 +2089,10 @@ class WindowsVpnController(
         val bridgePort = 10815
 
         if (app.firefoxIrancellBridgeEnabled) {
+            onStage(
+                "Starting Aether/WARP Irancell Bridge on 127.0.0.1:$bridgePort...",
+                "در حال راه‌اندازی پل داخلی Aether/WARP برای ایرانسل...",
+            )
             logs.append("FirefoxBridge", LogLevel.INFO, "Starting internal Aether bridge on 127.0.0.1:$bridgePort for Firefox VPN...")
             val bridgeErr = startAether(
                 app = app.copy(
@@ -2016,14 +2101,22 @@ class WindowsVpnController(
                     exitNode = ExitNode.PSIPHON,
                 ),
                 aether = aether.copy(
+                    innerAetherBindPort = if (aether.innerAetherBindPort == bridgePort) bridgePort - 1 else aether.innerAetherBindPort,
                     protocol = AetherProtocol.MASQUE,
                     masqueTransport = MasqueTransport.HTTP2,
+                    endpointIp = "",
+                    lastScannedEndpointIp = "",
                     psiphonEnabled = true,
                     psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
+                    psiphonCdnFrontingIps = "",
+                    psiphonCdnSniHostnames = "",
+                    psiphonCdnSets = "",
+                    fragmentEnabled = false,
+                    echEnabled = false,
                     torEnabled = false,
                 ),
                 coreSocksPort = bridgePort,
-                onStage = { _, _ -> },
+                onStage = onStage,
                 onDiscovered = { _, _ -> },
                 onLastLine = {},
             )
@@ -2069,7 +2162,7 @@ class WindowsVpnController(
 
         val aetherBin = coreLocator.binaryFile("aether.exe")
         val operaBin = coreLocator.binaryFile("opera-proxy.exe")
-        val nativeMasqueEnabled = app.pnifoxCoreTurboDualExit
+        val nativeMasqueEnabled = true
         val turboEnabled = app.pnifoxCoreTurboDualExit && aetherBin.exists()
         val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
         val useOperaCleanExit = operaBin.exists() && cleanExitEngine != "PSIPHON"
@@ -2084,8 +2177,8 @@ class WindowsVpnController(
 
             val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaBin.exists()
 
-            // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon using verified Aether CLI args
-            val cleanDir = File(store.dataDir, "pnifox-clean-lane").apply { mkdirs() }
+            // Lane 2B (Clean Exit): WARP->Psiphon sharing warm store.aetherDir (psiphon-cache + verified MASQUE gateway)
+            val cleanDir = store.aetherDir.apply { mkdirs() }
             val cleanApp = app.copy(
                 allowLan = false,
                 activePreset = OneTapPreset.WARP_TO_PSIPHON,
@@ -2096,6 +2189,10 @@ class WindowsVpnController(
                 innerAetherBindPort = 10827,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
+                // Keep endpointIp blank so Aether v2.5.0 verifies its cached gateway in aether-masque.toml
+                // (<500ms) and auto-rescans only if dead, while preserving user's working SNI (e.g. grok.com).
+                endpointIp = "",
+                scanForEndpoint = true,
                 psiphonEnabled = true,
                 psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                 psiphonExitCountry = app.pnifoxCoreExitCountry.ifBlank { aether.psiphonExitCountry }.ifBlank { "AUTO" },
@@ -2127,8 +2224,12 @@ class WindowsVpnController(
                 if (includePsiphonCleanExit) {
                     cleanUpstreams.add("127.0.0.1:$cleanLanePort")
                 }
-                if (app.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
-                    val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = 28_000L)
+                // Always warm-wait for Psiphon when Global Foreign IP is ON (even in Auto Opera+Psiphon mode)
+                // or when Opera VPN needs Psiphon (:10826) as its -api-proxy to bypass IR code=801 registration block.
+                val shouldAwaitCleanExit = app.pnifoxCoreGlobalForeignIp || useOperaCleanExit
+                if (shouldAwaitCleanExit) {
+                    val waitMs = if (app.pnifoxCoreGlobalForeignIp) 8_000L else 4_000L
+                    val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = waitMs)
                     logs.append(
                         "PNIFOX-Core",
                         if (readyErr == null) LogLevel.INFO else LogLevel.WARN,

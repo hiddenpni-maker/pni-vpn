@@ -403,7 +403,7 @@ object RealSpeedTestEngine {
 
     private fun baseSpeedRequestBuilder(url: String): Request.Builder = Request.Builder()
         .url(url)
-        .header("User-Agent", "pnifox-speedtest/2.8.5")
+        .header("User-Agent", "pnifox-speedtest/2.9.27")
         .header("Accept-Encoding", "identity")
         .header("Cache-Control", "no-cache, no-store")
 
@@ -844,6 +844,7 @@ object RealSpeedTestEngine {
                     if (elapsedMs >= mode.downloadDurationMs) break
                 }
                 dlStop.set(true)
+                runCatching { dataClient.dispatcher.cancelAll() }
                 loadedProbeJob.cancel()
                 workers.forEach { it.cancel() }
             }
@@ -1023,6 +1024,7 @@ object RealSpeedTestEngine {
                     if (elapsedMs >= mode.uploadDurationMs) break
                 }
                 ulStop.set(true)
+                runCatching { dataClient.dispatcher.cancelAll() }
                 loadedProbeJob.cancel()
                 workers.forEach { it.cancel() }
             }

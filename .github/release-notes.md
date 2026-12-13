@@ -1,11 +1,29 @@
-## PNIFOX v2.9.26 — Zero-Leak Fail-Closed MASQUE, IPv6 Protection & Aether v2.5.0
+## pnifox v2.9.27 — Telegram Voice/UDP over PNIFOX Core, Fast CleanExit (Opera + Psiphon) & Background Stability
 
-### Security & Leak Prevention Fixes
-- **Fail-Closed Fast Tunnel & Opera Bridge (`pnifox-core`)**: Removed direct ISP fallback from `dialFast` and `operaBridgeDial` whenever native MASQUE or an upstream tunnel is active — traffic can never leak via the user's real IP if the tunnel is starting or reconnecting.
-- **Windows WinTUN IPv6 Leak Prevention (`WindowsTunConfigBuilder.kt`)**: Added IPv6 TUN address (`fdfe:dcba:9876::1/126`) and split routes (`::/1`, `8000::/1`) with automatic rejection when IPv6 tunneling is off, eliminating direct IPv6 leaks on dual-stack ISPs.
-- **WinTUN Route Exclusion for WARP Endpoints (`162.159.192/193/198/199.0/24`)**: Keeps native MASQUE QUIC UDP sockets pinned to the physical NIC so WinTUN activation never drops or re-NATs the active session.
+### تغییرات نسخه ۲.۹.۲۷ (فارسی)
 
-### Reliability & Core Upgrades
-- **False-Positive-Free Liveness Probing (`manager.go`, `tunnel.go`, `tunnel_h2.go`)**: Tracks live `LastRxTime` per datagram and only reconnects on timeout when idle AND a dual-target probe (`1.1.1.1:443` + `8.8.8.8:443`) both fail, plus initial data-plane verification to catch revoked identities.
-- **Idempotent MASQUE Enrollment (`identity.go`, `masque_enroll.go`)**: Saves Step-1 registration immediately before Step-2 `PATCH`, honors `Retry-After`, uses jittered backoff up to 3m, races Cloudflare API IPs with full TLS verification, and falls back to local Psiphon SOCKS5 if blocked on the ISP.
-- **Aether v2.5.0 Official Release (`CluvexStudio/Aether`)**: Updated Windows, Linux, and Android core fetch scripts to `CluvexStudio/Aether` `v2.5.0`.
+#### هسته اختصاصی PNIFOX Core v0.7.0 و تماس صوتی تلگرام (UDP)
+- **پشتیبانی کامل از `SOCKS5 UDP ASSOCIATE` (RFC 1928):** امکان برقراری **تماس صوتی، ویس چت و تماس ویدیویی تلگرام** و ترافیک VoIP/WebRTC مستقیم از طریق هسته PNIFOX (حتی در حالت خروج خارجی اپرا/سایفون)، همراه با بلاک هوشمند QUIC (`UDP/443`) برای جلوگیری از نشت آی‌پی در مرورگر و سرویس‌های هوش مصنوعی.
+- **سوییچ خودکار H3 به H2 روی وای‌فای و شبکه‌های محدودکننده UDP:** در صورت تایم‌اوت واقعی روی HTTP/3، هسته به صورت خودکار به مسیر TCP/H2 منتقل می‌شود و Fake-IPهای بدون روت (`198.18.0.0/15`) را بلافاصله رد می‌کند تا اتصال قفل نشود.
+
+#### آی‌پی خارجی تمیز (Opera VPN + Psiphon CleanExit)
+- **اتصال ۲ ثانیه‌ای سایفون و ثبت‌نام فوری اپرا (اندروید و دسکتاپ):** اشتراک‌گذاری کش گرم `aether/psiphon-cache` و ایج تأییدشده Aether در `PNIFOX-CleanExit` همراه با پاکسازی پروسس‌های یتیم `libpsiphon.so` و انتظار هوشمند در حالت «خودکار (اپرا + سایفون)».
+- **رفع گیر کردن وضعیت `Opera VPN: STARTING`:** تغییر پروب سلامت و بازیابی اپرا از آی‌پی خام (`1.1.1.1`) به دامنه (`cloudflare.com`) تا وضعیت `READY` به‌درستی گزارش شود.
+- **رفع نشت آی‌پی ایران در حالت «آی‌پی خارجی برای همه سایت‌ها»:** اصلاح بودجه تایم‌اوت مسیر اصلی و جایگزین CleanExit تا هنگام فعال بودن خروج خارجی سراسری، ترافیک عمومی و سرویس‌های تحریمی (ChatGPT، Gemini، Claude و...) بدون نشت به آی‌پی ایران عبور کنند.
+
+#### پایداری اندروید، دسکتاپ و رفع اشکالات گیت‌هاب
+- **رفع بسته‌شدن پورت پروکسی در پس‌زمینه اندروید (#1):** افزودن `PARTIAL_WAKE_LOCK`، محافظت `onTaskRemoved` و `android:stopWithTask="false"` برای جلوگیری از قطع سرویس پروکسی هنگام خاموش شدن صفحه یا بستن اپ از لیست اخیر.
+- **بایپس خودکار Captive Portal و پکیج‌های سیستمی شبکه در اندروید (#4):** مستثنی کردن خودکار پکیج‌های سیستمی لاگین وای‌فای و `NetworkStack` به همراه برچسب `سیستمی / SYS` در صفحه انتخاب برنامه‌ها.
+- **پایداری WinTUN ویندوز (`sing-box 1.14`) و لینوکس:** فعال‌سازی `strict_route: true` و جلوگیری از نشت IPv6/DNS با سرکوب `AAAA` هنگام غیرفعال بودن IPv6.
+- **ارتقا و ممیزی هسته‌ها:** هماهنگ‌سازی کامل با Aether v2.5.0، بهبودهای Firefox VPN و دقت بالاتر تست سرعت واقعی داخل تانل.
+
+---
+
+### What's New in v2.9.27 (English)
+
+- **RFC 1928 SOCKS5 UDP ASSOCIATE in PNIFOX Core v0.7.0:** Full UDP forwarding over Native Go MASQUE (H3+STUN / H2) enabling Telegram Voice/Video Chats and WebRTC calls while keeping `UDP/443` (QUIC) blocked when CleanExit is active so browsers and AI services never leak WARP IPs.
+- **Adaptive Wi-Fi H3 -> H2 Fallback:** Automatically demotes stalled HTTP/3 transports to HTTP/2 TCP after consecutive real timeouts and fast-fails unroutable MapDNS Fake-IPs (`198.18.0.0/15`).
+- **Fast CleanExit Startup & Opera VPN Readiness (Android & Desktop):** `PNIFOX-CleanExit` now shares the warm `aether/psiphon-cache` and verified MASQUE gateway (with orphan `libpsiphon.so` cleanup), switches Opera VPN canary/recovery probes from raw IP `1.1.1.1` to `cloudflare.com`, and fixes `GlobalCleanExit` fallback timeout budgets to prevent WARP IR IP leaks.
+- **Android Background Proxy Hardening (Issue #1):** Hardened `PniProxyService` with `PARTIAL_WAKE_LOCK`, `onTaskRemoved` keep-alive, and `android:stopWithTask="false"`.
+- **Automatic Captive Portal System Bypass (Issue #4):** Automatically excludes Android/OEM Captive Portal & `NetworkStack` packages in VPN routing and labels system packages (`SYS`) in Per-App Proxy.
+- **Windows WinTUN IPv4/IPv6 & Core Audits:** `sing-box 1.14` `strict_route: true` with zero IPv6/DNS leaks, plus Aether v2.5.0, Firefox VPN, and Real SpeedTest refinements.

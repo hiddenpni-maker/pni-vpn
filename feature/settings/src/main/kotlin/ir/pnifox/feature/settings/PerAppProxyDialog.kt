@@ -175,6 +175,15 @@ fun PerAppProxyDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = tr(
+                        "Public Wi-Fi Captive Portal login services are bypassed automatically.",
+                        "سرویس‌های ورود وای‌فای عمومی (Captive Portal) به‌صورت خودکار بایپس می‌شوند.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
 
                 if (isEnabled) {
                     Spacer(Modifier.height(8.dp))
@@ -259,13 +268,32 @@ fun PerAppProxyDialog(
                                             },
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = app.label,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = app.label,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (app.isSystem) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                                    ) {
+                                                        Text(
+                                                            text = tr("SYS", "سیستمی"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             Text(
                                                 text = app.packageName,
                                                 style = MaterialTheme.typography.labelSmall,

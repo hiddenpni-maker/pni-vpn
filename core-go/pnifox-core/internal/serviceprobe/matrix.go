@@ -118,7 +118,7 @@ func NewEngine(cat *ProbeCatalog, mode string, exits []ExitSpec) *Engine {
 		Catalog:   cat,
 		Mode:      m,
 		Now:       time.Now,
-		CanaryURL: "https://1.1.1.1/cdn-cgi/trace",
+		CanaryURL: "https://cloudflare.com/cdn-cgi/trace",
 		exits:     exMap,
 		health:    healthMap,
 		states:    make(map[string]*serviceState),
@@ -180,7 +180,7 @@ func (e *Engine) ExitHealthSnapshot(exitName string) ExitHealth {
 // ProbeExitCanary checks whether exit is READY via cdn-cgi/trace and extracts its IP, /24, and loc.
 func ProbeExitCanary(ctx context.Context, exit ExitSpec, canaryURL string) ExitHealth {
 	if canaryURL == "" {
-		canaryURL = "https://1.1.1.1/cdn-cgi/trace"
+		canaryURL = "https://cloudflare.com/cdn-cgi/trace"
 	}
 	start := time.Now()
 	pctx, cancel := context.WithTimeout(ctx, 6*time.Second)

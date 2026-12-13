@@ -1,0 +1,599 @@
+package ir.pnifox.core.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import dagger.hilt.android.AndroidEntryPoint
+import ir.pnifox.core.database.PnifoxDataRepository
+import ir.pnifox.core.database.PreferencesRepository
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.ConnectionError
+import ir.pnifox.core.model.DnsEngineType
+import ir.pnifox.core.model.GamingMode
+import ir.pnifox.core.model.IranPresetsCatalog
+import ir.pnifox.core.model.TrafficFormatters
+import ir.pnifox.core.model.TunnelState
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+/**
+ * Dedicated Foreground Service for Proxy-Only mode on Android.
+ * Keeps the native proxy core and local/LAN listening ports alive when the app
+ * is backgrounded or the screen is turned off, preventing Android App Freezer
+ * from closing the shared proxy port.
+ */
+@AndroidEntryPoint
+class PniProxyService : Service() {
+
+    @Inject lateinit var binaryRegistry: NativeBinaryRegistry
+    @Inject lateinit var processManager: NativeProcessManager
+    @Inject lateinit var realDelayProber: RealDelayProber
+    @Inject lateinit var preferencesRepo: PreferencesRepository
+    @Inject lateinit var dataRepo: PnifoxDataRepository
+    @Inject lateinit var vpnStateHolder: VpnStateHolder
+    @Inject lateinit var logs: LogRingBuffer
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var proxyWakeLock: PowerManager.WakeLock? = null
+    @Volatile private var lastNotifUpdateMs: Long = 0L
+    @Volatile private var statsBatcher: TrafficTelemetryBatcher? = null
+    @Volatile private var userRequestedStop = false
+    @Volatile private var notifEngineLabel = "pnifox"
+    @Volatile private var notifPortLabel = ":10820"
+    @Volatile private var notifEndpoint = ""
+    @Volatile private var notifConnectedAtMs = 0L
+    @Volatile private var notifIsFa = false
+    @Volatile private var notifLatestPingMs: Int? = null
+
+    private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        val msg = throwable.message ?: throwable::class.java.simpleName
+        if (::logs.isInitialized) {
+            logs.append("ProxyService", LogLevel.ERROR, "Unhandled proxy coroutine error: $msg")
+        }
+        if (::vpnStateHolder.isInitialized) {
+            val section = vpnStateHolder.tunnelState.value.let {
+                when (it) {
+                    is TunnelState.Connecting -> it.section
+                    is TunnelState.Connected -> it.section
+                    is TunnelState.Error -> it.section
+                    TunnelState.Disconnected -> ActiveSectionEngine.AETHER
+                }
+            }
+            vpnStateHolder.updateState(TunnelState.Error(section, ConnectionError.ProcessExited(-1, msg)))
+        }
+        teardownAndStop(keepErrorState = true)
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + serviceExceptionHandler)
+    private var connectJob: Job? = null
+    private var statsJob: Job? = null
+    private var postConnectProbeJob: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            userRequestedStop = true
+            if (::logs.isInitialized) {
+                logs.append("ProxyService", LogLevel.INFO, "Proxy disconnect requested.")
+            }
+            teardownAndStop(keepErrorState = false)
+            return START_NOT_STICKY
+        }
+
+        val requestedSection = intent?.getStringExtra(EXTRA_SECTION)
+            ?.let { runCatching { ActiveSectionEngine.valueOf(it) }.getOrNull() }
+        isRunning = true
+        userRequestedStop = false
+        acquireProxyWakeLock()
+
+        updateForegroundNotification(
+            title = getString(R.string.pnifox_notif_title),
+            contentText = "Starting background proxy server...",
+            asStartForeground = true,
+        )
+        launchProxyAttempt(requestedSection)
+        return START_STICKY
+    }
+
+    private fun launchProxyAttempt(requestedSection: ActiveSectionEngine?) {
+        postConnectProbeJob?.cancel()
+        postConnectProbeJob = null
+        val previousJob = connectJob
+        previousJob?.cancel()
+        connectJob = serviceScope.launch {
+            runCatching { previousJob?.join() }
+            vpnStateHolder.resetSessionCounters()
+
+            val appSettings = preferencesRepo.appSettingsFlow.first()
+            val aetherSettings = preferencesRepo.aetherSettingsFlow.first()
+            val dnsSettings = preferencesRepo.dnsSettingsFlow.first()
+            val mhrSettings = preferencesRepo.mhrSettingsFlow.first()
+            val gamingSettings = preferencesRepo.gamingSettingsFlow.first()
+            val section = requestedSection ?: appSettings.activeSection
+            val profile = appSettings.activeProfileId?.let { dataRepo.getProfile(it) }
+            val engine = binaryRegistry.resolveEngineForSection(
+                section,
+                appSettings,
+                aetherSettings,
+                profile,
+                dnsSettings,
+                gamingSettings,
+            )
+
+            notifIsFa = appSettings.language == AppLanguage.PERSIAN
+            notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn
+
+            var discoveredIp: String? = null
+            var discoveredPort: Int? = null
+            var discoveredExitIp = ""
+            var discoveredExitLoc = ""
+
+            val onStage: (String, String) -> Unit = { stageEn, stageFa ->
+                if (vpnStateHolder.tunnelState.value is TunnelState.Connecting) {
+                    vpnStateHolder.updateState(
+                        TunnelState.Connecting(
+                            section = section,
+                            stageLabelEn = stageEn,
+                            stageLabelFa = stageFa,
+                            targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
+                        ),
+                    )
+                }
+            }
+
+            val onDiscovered: (String, Int) -> Unit = { ip, port ->
+                discoveredIp = ip
+                discoveredPort = port
+                if (aetherSettings.scanForEndpoint || aetherSettings.endpointIp.isBlank()) {
+                    serviceScope.launch {
+                        preferencesRepo.updateAetherSettings { cur ->
+                            cur.copy(
+                                endpointIp = ip,
+                                endpointPort = port,
+                                lastScannedEndpointIp = ip,
+                                lastScannedEndpointPort = port,
+                                scanForEndpoint = false,
+                            )
+                        }
+                        logs.append("AETHER", LogLevel.INFO, "Saved endpoint $ip:$port for instant next reconnect")
+                    }
+                }
+            }
+
+            val err = when (section) {
+                ActiveSectionEngine.AETHER -> processManager.startAetherDaemon(
+                    appSettings = appSettings,
+                    aether = aetherSettings,
+                    onStageUpdate = onStage,
+                    onEndpointDiscovered = onDiscovered,
+                    onExitInfoDiscovered = { exIp, exLoc ->
+                        discoveredExitIp = exIp
+                        discoveredExitLoc = exLoc
+                        vpnStateHolder.updateConnectedExitInfo(exIp, exLoc)
+                    },
+                    onCdnPlanSucceeded = { cdnSet, ips, sni ->
+                        serviceScope.launch {
+                            preferencesRepo.updateAetherSettings { cur ->
+                                cur.copy(
+                                    lastWorkingCdnSet = cdnSet,
+                                    lastWorkingCdnIps = ips,
+                                    lastWorkingCdnSni = sni,
+                                )
+                            }
+                            logs.append("CDN-Cache", LogLevel.INFO, "Saved verified working CDN batch ($cdnSet, sni=$sni)")
+                        }
+                    },
+                )
+                ActiveSectionEngine.GAMING -> processManager.startGamingDaemon(
+                    gaming = gamingSettings,
+                    appSettings = appSettings,
+                    aetherSettings = aetherSettings,
+                    activeProfile = profile,
+                    onStageUpdate = onStage,
+                    onEndpointDiscovered = onDiscovered,
+                )
+                ActiveSectionEngine.DNS -> processManager.startDnsSectionDaemon(
+                    dnsSettings = dnsSettings,
+                    appSettings = appSettings,
+                    aetherSettings = aetherSettings,
+                    onStageUpdate = onStage,
+                    onEndpointDiscovered = onDiscovered,
+                )
+                ActiveSectionEngine.SERVER -> {
+                    if (profile == null) {
+                        ConnectionError.ProcessExited(-1, "Select a server profile first.")
+                    } else {
+                        processManager.startCustomServerDaemon(profile, appSettings, aetherSettings.localSocksPort)
+                    }
+                }
+                ActiveSectionEngine.MHR -> processManager.startMhrDaemon(appSettings, aetherSettings, mhrSettings)
+                ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(
+                    appSettings = appSettings,
+                    aetherSettings = aetherSettings,
+                    localSocksPort = 10810,
+                    onStageUpdate = onStage,
+                )
+                ActiveSectionEngine.PNIFOX_CORE -> processManager.startPnifoxCoreDaemon(
+                    appSettings = appSettings,
+                    aetherSettings = aetherSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStage,
+                )
+            }
+
+            if (err != null) {
+                vpnStateHolder.updateState(TunnelState.Error(section, err))
+                teardownAndStop(keepErrorState = true)
+                return@launch
+            }
+
+            val endpoint = when (section) {
+                ActiveSectionEngine.AETHER -> "${discoveredIp ?: aetherSettings.endpointIp}:${discoveredPort ?: aetherSettings.endpointPort}"
+                ActiveSectionEngine.GAMING -> when (gamingSettings.mode) {
+                    GamingMode.DNS_ANTI_SANCTION ->
+                        "Game DNS • ${IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)}"
+                    GamingMode.LOCAL_DPI_DESYNC -> "Local DPI Desync (0-Server)"
+                    GamingMode.AETHER_UDP_QUIC -> "Game WARP • ${discoveredIp ?: aetherSettings.endpointIp}"
+                    GamingMode.CUSTOM_SERVER -> "Game Server • ${profile?.name ?: "-"}"
+                }
+                ActiveSectionEngine.SERVER -> "${profile!!.address}:${profile.port}"
+                ActiveSectionEngine.DNS -> when (dnsSettings.engineType) {
+                    DnsEngineType.AUTO_TUNNEL -> "Auto DNS • ${dnsSettings.resolverAddress}"
+                    DnsEngineType.DNS_CHANGER -> "DNS Changer • ${dnsSettings.resolverAddress}"
+                    DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
+                }
+                ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
+                ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core (Turbo 3-Lane)" else "PNIFOX Core (Auto-Pilot)"
+            }
+            val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
+            val dnsLabel = if (section == ActiveSectionEngine.GAMING) {
+                IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)
+            } else {
+                appSettings.localDns.ifBlank { "1.1.1.1" }
+            }
+            val bindPrefix = if (appSettings.allowLan && section != ActiveSectionEngine.FIREFOX_VPN) "0.0.0.0:$effectiveSocksPort (LAN)" else "127.0.0.1:$effectiveSocksPort"
+            val netSummary = "Proxy $bindPrefix • DNS $dnsLabel" + if (appSettings.bypassIranEnabled) " • IR Bypass" else ""
+
+            notifEndpoint = endpoint
+            notifPortLabel = ":$effectiveSocksPort"
+            notifConnectedAtMs = System.currentTimeMillis()
+            notifLatestPingMs = profile?.lastPingMs
+
+            vpnStateHolder.updateState(
+                TunnelState.Connected(
+                    section = section,
+                    engine = engine,
+                    localSocksPort = effectiveSocksPort,
+                    activeEndpoint = endpoint,
+                    resolvedIp = endpoint,
+                    pingMs = profile?.lastPingMs,
+                    connectedAtEpochMs = notifConnectedAtMs,
+                    exitIp = discoveredExitIp,
+                    exitLocation = discoveredExitLoc,
+                    activeDnsSummary = dnsLabel,
+                    networkChangeSummary = netSummary,
+                ),
+            )
+            refreshProxyNotification(rxBps = 0L, txBps = 0L, force = true)
+            startProxyTrafficLoop()
+
+            postConnectProbeJob = serviceScope.launch {
+                delay(800L)
+                val effectiveDns = when {
+                    section == ActiveSectionEngine.DNS -> dnsSettings
+                    section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
+                        ir.pnifox.core.model.DnsTunnelSettings().copy(
+                            mode = ir.pnifox.core.model.DnsTunnelMode.UDP,
+                            resolverAddress = IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp),
+                        )
+                    else -> null
+                }
+                val rtt = realDelayProber.measureActiveTunnelDelayMs(
+                    engine = engine,
+                    localSocksPort = effectiveSocksPort,
+                    dnsSettings = effectiveDns,
+                )
+                if (rtt != null) {
+                    notifLatestPingMs = rtt
+                    vpnStateHolder.updateConnectedPing(rtt)
+                    logs.append("RealDelay", LogLevel.INFO, "Real HTTP/tunnel delay: ${rtt}ms (${engine.displayEn})")
+                    refreshProxyNotification(
+                        rxBps = vpnStateHolder.rxSpeedBps.value,
+                        txBps = vpnStateHolder.txSpeedBps.value,
+                        force = true,
+                    )
+                }
+                if (discoveredExitIp.isBlank()) {
+                    RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->
+                        vpnStateHolder.updateConnectedExitInfo(ip, loc)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startProxyTrafficLoop() {
+        statsJob?.cancel()
+        val batcher = TrafficTelemetryBatcher()
+        statsBatcher = batcher
+        statsJob = serviceScope.launch {
+            val uid = android.os.Process.myUid()
+            var lastRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+            var lastTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
+            try {
+                while (isActive && !userRequestedStop) {
+                    val connected = vpnStateHolder.tunnelState.value as? TunnelState.Connected ?: break
+                    delay(1500L)
+                    if (vpnStateHolder.tunnelState.value !is TunnelState.Connected) break
+                    if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
+                        logs.append("ProxyService", LogLevel.WARN, "Native proxy core exited unexpectedly.")
+                        vpnStateHolder.updateState(
+                            TunnelState.Error(
+                                connected.section,
+                                ConnectionError.ProcessExited(-1, "Proxy core exited unexpectedly."),
+                            ),
+                        )
+                        teardownAndStop(keepErrorState = true)
+                        break
+                    }
+                    val curRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+                    val curTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
+                    val dRx = (curRx - lastRx).coerceAtLeast(0L)
+                    val dTx = (curTx - lastTx).coerceAtLeast(0L)
+                    lastRx = curRx
+                    lastTx = curTx
+                    batcher.recordTick(rxDelta = dRx, txDelta = dTx)
+                    batcher.popUiUpdateIfDue(isTouchExplorationEnabledNow())?.let { ui ->
+                        vpnStateHolder.updateSpeed(ui.rxBps, ui.txBps, ui.rxDelta, ui.txDelta)
+                        refreshProxyNotification(rxBps = ui.rxBps, txBps = ui.txBps, force = false)
+                    }
+                    batcher.popDbFlushIfDue()?.let { (rxFlush, txFlush) ->
+                        runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    batcher.popRemainingUi()?.let { ui ->
+                        if (ui.rxDelta > 0L || ui.txDelta > 0L) {
+                            vpnStateHolder.updateSpeed(0L, 0L, ui.rxDelta, ui.txDelta)
+                        }
+                    }
+                    batcher.popRemainingDb()?.let { (rxFlush, txFlush) ->
+                        runCatching { dataRepo.recordTrafficDelta(rxDelta = rxFlush, txDelta = txFlush) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refreshProxyNotification(rxBps: Long, txBps: Long, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val minIntervalMs = if (isTouchExplorationEnabledNow()) 15_000L else 3_000L
+        if (!force && (now - lastNotifUpdateMs) < minIntervalMs) return
+        lastNotifUpdateMs = now
+        val dlStr = TrafficFormatters.formatSpeedBps(rxBps)
+        val ulStr = TrafficFormatters.formatSpeedBps(txBps)
+        val totalDown = TrafficFormatters.formatBytes(vpnStateHolder.sessionRxBytes.value)
+        val totalUp = TrafficFormatters.formatBytes(vpnStateHolder.sessionTxBytes.value)
+        val duration = TrafficFormatters.formatElapsed(System.currentTimeMillis() - notifConnectedAtMs)
+        val pingSuffix = notifLatestPingMs?.let { " • ${it}ms" }.orEmpty()
+
+        val title = if (notifIsFa) {
+            "pnifox • پراکسی فعال $notifPortLabel ($notifEngineLabel)"
+        } else {
+            "pnifox • Proxy Active $notifPortLabel ($notifEngineLabel)"
+        }
+        val compactText = "↓ $dlStr  ↑ $ulStr$pingSuffix"
+        val bigText = "$compactText\n↓ $totalDown  ↑ $totalUp • $duration • $notifEndpoint"
+        updateForegroundNotification(
+            title = title,
+            contentText = compactText,
+            bigText = bigText,
+            asStartForeground = false,
+        )
+    }
+
+    private fun updateForegroundNotification(
+        title: String,
+        contentText: String,
+        bigText: String? = null,
+        asStartForeground: Boolean,
+    ) {
+        val runBlock = {
+            runCatching {
+                val stopIntent = Intent(this, PniProxyService::class.java).apply { action = ACTION_STOP }
+                val stopPending = PendingIntent.getService(
+                    this,
+                    201,
+                    stopIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val contentPending = launchIntent?.let {
+                    PendingIntent.getActivity(
+                        this,
+                        200,
+                        it,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                }
+
+                val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setContentTitle(title)
+                    .setContentText(contentText)
+                    .setSmallIcon(R.drawable.ic_pnifox_notif)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setShowWhen(true)
+                    .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                    .addAction(0, getString(R.string.pnifox_action_disconnect), stopPending)
+
+                if (contentPending != null) {
+                    builder.setContentIntent(contentPending)
+                }
+                if (!bigText.isNullOrBlank()) {
+                    builder.setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+                }
+
+                val notification: Notification = builder.build()
+                if (asStartForeground) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        try {
+                            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                        } catch (_: Throwable) {
+                            startForeground(NOTIF_ID, notification)
+                        }
+                    } else {
+                        startForeground(NOTIF_ID, notification)
+                    }
+                } else {
+                    val nm = getSystemService(NotificationManager::class.java)
+                    nm?.notify(NOTIF_ID, notification)
+                }
+            }.onFailure { err ->
+                if (::logs.isInitialized) {
+                    logs.append("ProxyService", LogLevel.ERROR, "Foreground notification error: ${err.message}")
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runBlock()
+        } else {
+            mainHandler.post { runBlock() }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.pnifox_notif_channel),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun flushPendingStatsAsync() {
+        val remaining = statsBatcher?.popRemainingDb() ?: return
+        statsBatcher = null
+        if (!::dataRepo.isInitialized) return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { dataRepo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
+        }
+    }
+
+    private fun teardownAndStop(keepErrorState: Boolean = false) {
+        isRunning = false
+        postConnectProbeJob?.cancel()
+        postConnectProbeJob = null
+        connectJob?.cancel()
+        statsJob?.cancel()
+        flushPendingStatsAsync()
+        releaseProxyWakeLock()
+        if (::processManager.isInitialized) {
+            runCatching { processManager.stopAll() }
+        }
+        if (!keepErrorState && ::vpnStateHolder.isInitialized) {
+            vpnStateHolder.updateState(TunnelState.Disconnected)
+        }
+        val stopOnMain = {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { stopSelf() }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stopOnMain()
+        } else {
+            mainHandler.post { stopOnMain() }
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (::logs.isInitialized) {
+            logs.append("ProxyService", LogLevel.INFO, "App swiped from recents; keeping background proxy alive.")
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun acquireProxyWakeLock() {
+        runCatching {
+            val existing = proxyWakeLock
+            if (existing != null && existing.isHeld) return
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pnifox:ProxyWakeLock").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            proxyWakeLock = wl
+        }
+    }
+
+    private fun releaseProxyWakeLock() {
+        runCatching {
+            val wl = proxyWakeLock
+            proxyWakeLock = null
+            if (wl != null && wl.isHeld) wl.release()
+        }
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        releaseProxyWakeLock()
+        postConnectProbeJob?.cancel()
+        connectJob?.cancel()
+        statsJob?.cancel()
+        flushPendingStatsAsync()
+        if (::processManager.isInitialized) {
+            runCatching { processManager.stopAll() }
+        }
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile
+        var isRunning: Boolean = false
+        const val ACTION_START = "ir.pnifox.core.vpn.PROXY_START"
+        const val ACTION_STOP = "ir.pnifox.core.vpn.PROXY_STOP"
+        const val EXTRA_SECTION = "section"
+        private const val CHANNEL_ID = "pnifox_vpn_channel"
+        private const val NOTIF_ID = 2002
+    }
+}

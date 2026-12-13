@@ -199,6 +199,7 @@ class PniVpnService : VpnService() {
             ?.let { runCatching { ActiveSectionEngine.valueOf(it) }.getOrNull() }
         isRunning = true
         userRequestedStop = false
+        reconnectAttemptCount = 0
         reconnectJob?.cancel()
         reconnectJob = null
 
@@ -384,15 +385,30 @@ class PniVpnService : VpnService() {
                 )
             }
             if (coreErr != null) {
-                vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
-                if (!userRequestedStop && autoReconnectEnabled && coreErr !is ConnectionError.MissingBinary && coreErr !is ConnectionError.PermissionDenied) {
-                    if (hasPhysicalInternet) {
-                        scheduleAutoReconnect("Core failed: ${coreErr.titleEn}", delayMs = 6_000L)
-                    } else {
-                        logs.append("VpnService", LogLevel.WARN, "No active internet during connect — waiting for network recovery to retry automatically.")
-                    }
+                val canAutoRetry = !userRequestedStop &&
+                    autoReconnectEnabled &&
+                    coreErr !is ConnectionError.MissingBinary &&
+                    coreErr !is ConnectionError.PermissionDenied &&
+                    reconnectAttemptCount < MAX_AUTO_RECONNECT_ATTEMPTS
+                if (canAutoRetry && hasPhysicalInternet) {
+                    val nextAttempt = reconnectAttemptCount + 1
+                    logs.append("VpnService", LogLevel.WARN, "Attempt failed (${coreErr.titleEn}) — auto-retrying ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS) with fresh scan...")
+                    vpnStateHolder.updateState(
+                        TunnelState.Connecting(
+                            section = section,
+                            stageLabelEn = "Route timed out — retrying with fresh IP ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS)...",
+                            stageLabelFa = "مسیر اول جواب نداد — تلاش خودکار با آی‌پی تازه ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS)...",
+                            targetLabel = "127.0.0.1:${effectiveAether.localSocksPort}",
+                        ),
+                    )
+                    scheduleAutoReconnect("Core failed: ${coreErr.titleEn}", delayMs = 3_500L)
                 } else {
-                    teardownAndStop(keepErrorState = true)
+                    vpnStateHolder.updateState(TunnelState.Error(section, coreErr))
+                    if (canAutoRetry && !hasPhysicalInternet) {
+                        logs.append("VpnService", LogLevel.WARN, "No active internet during connect — waiting for network recovery to retry automatically.")
+                    } else {
+                        teardownAndStop(keepErrorState = true)
+                    }
                 }
                 return@launch
             }
@@ -408,7 +424,7 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_PSIPHON ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.PSIPHON_AKAMAI_CDN ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
-                )) || section == ActiveSectionEngine.MHR || section == ActiveSectionEngine.PNIFOX_CORE ||
+                )) || section == ActiveSectionEngine.MHR ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
@@ -675,6 +691,8 @@ class PniVpnService : VpnService() {
         }
 
         // CRITICAL: Always disallow our own app so native engines never loop back into TUN.
+        // Also auto-bypass Android/OEM Captive Portal & NetworkStack packages in default/blacklist mode
+        // so hotel/airport/campus Wi-Fi login pages work without disconnecting the VPN.
         if (perAppEnabled && packages.isNotEmpty() && perAppWhitelist) {
             var addedAny = false
             packages.filter { it != packageName }.forEach { pkg ->
@@ -684,9 +702,11 @@ class PniVpnService : VpnService() {
             }
             if (!addedAny) {
                 runCatching { builder.addDisallowedApplication(packageName) }
+                bypassCaptivePortalPackages(builder)
             }
         } else {
             runCatching { builder.addDisallowedApplication(packageName) }
+            bypassCaptivePortalPackages(builder)
             if (perAppEnabled && packages.isNotEmpty()) {
                 packages.filter { it != packageName }.forEach { pkg ->
                     runCatching { builder.addDisallowedApplication(pkg) }
@@ -696,6 +716,40 @@ class PniVpnService : VpnService() {
 
         builder.establish()
     }.getOrNull()
+
+    private fun resolveCaptivePortalPackages(): Set<String> {
+        val pkgs = linkedSetOf(
+            "com.android.captiveportallogin",
+            "com.google.android.captiveportallogin",
+            "com.samsung.android.captiveportallogin",
+            "com.miui.captiveportallogin",
+            "com.huawei.captiveportallogin",
+            "com.android.networkstack",
+            "com.google.android.networkstack",
+            "com.android.networkstack.inprocess",
+        )
+        runCatching {
+            val intent = Intent("android.net.conn.CAPTIVE_PORTAL")
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, 0).forEach { ri ->
+                ri.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let(pkgs::add)
+            }
+        }
+        pkgs.remove(packageName)
+        return pkgs
+    }
+
+    private fun bypassCaptivePortalPackages(builder: Builder) {
+        var bypassed = 0
+        resolveCaptivePortalPackages().forEach { pkg ->
+            if (runCatching { builder.addDisallowedApplication(pkg) }.isSuccess) {
+                bypassed++
+            }
+        }
+        if (bypassed > 0 && ::logs.isInitialized) {
+            logs.append("VPN", LogLevel.INFO, "Captive Portal auto-bypass active ($bypassed system packages)")
+        }
+    }
 
     private fun startStatsLoop(proxy: TProxyService, pauseOnScreenOff: Boolean) {
         statsJob?.cancel()

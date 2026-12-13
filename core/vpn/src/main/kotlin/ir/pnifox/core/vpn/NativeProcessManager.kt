@@ -8,6 +8,7 @@ import ir.pnifox.core.model.AetherProtocol
 import ir.pnifox.core.model.AetherSettings
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.ConnectionError
+import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.DnsEngineType
 import ir.pnifox.core.model.DnsInnerProtocol
 import ir.pnifox.core.model.DnsTunnelMode
@@ -117,10 +118,13 @@ class NativeProcessManager @Inject constructor(
         val dir = aetherWorkDir
         val targets = listOf(
             "aether-masque.toml",
+            "aether-masque-secondary.toml",
             "aether-wg.toml",
+            "aether-wg-secondary.toml",
             "aether.toml",
             "aether-masque-gool.toml",
             "aether-gool.toml",
+            "aether-gool-classic.toml",
         )
         var removed = 0
         targets.forEach { name ->
@@ -464,8 +468,9 @@ class NativeProcessManager @Inject constructor(
             else -> listOf("[+] socks5 server listening on")
         }
         val isAkamaiCdn = false
-        val hasCachedIp = effectiveAether.endpointIp.isNotBlank() || effectiveAether.lastScannedEndpointIp.isNotBlank()
-        val usingCachedAttempt = !forceFreshScan && hasCachedIp
+        // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
+        val hasManualPeer = effectiveAether.endpointIp.isNotBlank()
+        val usingCachedAttempt = !forceFreshScan && hasManualPeer
         val timeoutMs = when {
             bindTimeoutOverrideMs != null -> bindTimeoutOverrideMs
             usingCachedAttempt && (usePsiphon || useTor) -> 45_000L // Give chained Psiphon/Tor time to finish handshake on working cached MASQUE IP
@@ -1253,11 +1258,14 @@ class NativeProcessManager @Inject constructor(
             onLastLineObserved(line)
             if (abortOnIdentityRejection && isIdentityRejectionLine(line)) {
                 val hits = identityRejectHits.incrementAndGet()
-                val hardHttpReject = line.contains("status: 400", ignoreCase = true) ||
-                    line.contains("status 400", ignoreCase = true) ||
-                    line.contains("status: 401", ignoreCase = true) ||
-                    line.contains("status: 403", ignoreCase = true)
-                if (hardHttpReject || hits >= 2) {
+                // Aether v2.5.0 auto-reconnects on transient H2 status: 400; only wipe identity immediately on 401/403/corrupt or repeated failures.
+                val hardHttpReject = line.contains("status: 401", ignoreCase = true) ||
+                    line.contains("status 401", ignoreCase = true) ||
+                    line.contains("status: 403", ignoreCase = true) ||
+                    line.contains("status 403", ignoreCase = true) ||
+                    line.contains("invalid identity", ignoreCase = true) ||
+                    line.contains("failed to parse masque", ignoreCase = true)
+                if (hardHttpReject || hits >= 3) {
                     onIdentityRejected()
                     earlyAbortRef.set(true)
                 }
@@ -1430,17 +1438,37 @@ class NativeProcessManager @Inject constructor(
 
     fun firefoxDataDir(): File = firefoxVpnDir
 
+    private fun isFirefoxPanelHttpResponding(): Boolean = runCatching {
+        val conn = (java.net.URL("http://127.0.0.1:10820/api/status").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 350
+            readTimeout = 450
+            instanceFollowRedirects = false
+        }
+        try {
+            val code = conn.responseCode
+            code in 200..499
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+
     suspend fun ensureFirefoxPanelDaemon(): Boolean = withContext(Dispatchers.IO) {
         val bin = File(nativeDir, "libfirefoxvpn.so")
         if (!bin.exists()) {
             logs.append("FirefoxVPN", LogLevel.ERROR, "libfirefoxvpn.so missing from nativeLibraryDir")
             return@withContext false
         }
-        val alreadyUp = runCatching {
+        if (isFirefoxPanelHttpResponding()) return@withContext true
+
+        val port10820Busy = runCatching {
             Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", 10820), 250) }
             true
         }.getOrDefault(false)
-        if (alreadyUp) return@withContext true
+        if (port10820Busy) {
+            logs.append("FirefoxVPN", LogLevel.WARN, "Port 127.0.0.1:10820 is occupied by another active VPN core; disconnect first to manage Firefox VPN.")
+            return@withContext false
+        }
 
         firefoxPanelPumpJob?.cancel()
         firefoxPanelPumpJob = null
@@ -1463,11 +1491,7 @@ class NativeProcessManager @Inject constructor(
         firefoxPanelPumpJob = pumpProcessOutput("FirefoxPanel", proc, AtomicReference(""))
         val deadline = System.currentTimeMillis() + 4500L
         while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
-            val up = runCatching {
-                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", 10820), 250) }
-                true
-            }.getOrDefault(false)
-            if (up) return@withContext true
+            if (isFirefoxPanelHttpResponding()) return@withContext true
             delay(150L)
         }
         isProcessAlive(proc)
@@ -1512,14 +1536,22 @@ class NativeProcessManager @Inject constructor(
                 activePreset = OneTapPreset.WARP_TO_PSIPHON,
                 exitNode = ExitNode.PSIPHON,
             )
+            killOrphanedProcesses("libpsiphon.so")
             val bridgeAether = aetherSettings.copy(
                 localSocksPort = bridgePort,
                 innerAetherBindPort = if (aetherSettings.innerAetherBindPort == bridgePort) bridgePort - 1 else aetherSettings.innerAetherBindPort,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
+                endpointIp = "",
+                lastScannedEndpointIp = "",
                 psiphonEnabled = true,
                 psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
+                psiphonCdnFrontingIps = "",
+                psiphonCdnSniHostnames = "",
+                psiphonCdnSets = "",
                 psiphonExitCountry = appSettings.pnifoxCoreExitCountry.ifBlank { "AUTO" },
+                fragmentEnabled = false,
+                echEnabled = false,
                 torEnabled = false,
             )
             val serversDat = ensurePsiphonServersAsset()
@@ -1539,15 +1571,31 @@ class NativeProcessManager @Inject constructor(
                     .redirectErrorStream(true)
                 val ldPaths = listOfNotNull(nativeDir, pb.environment()["LD_LIBRARY_PATH"]?.takeIf { it.isNotBlank() }).joinToString(":")
                 pb.environment()["LD_LIBRARY_PATH"] = ldPaths
+                val caPem = ensureAndroidCaBundlePem()
+                if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
+                pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+                runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
                 pb.start()
             }.getOrNull() ?: return@withContext ConnectionError.HandshakeTimeout(
                 reasonEn = "Failed to launch Aether bridge process for Firefox VPN.",
             )
             secondaryProcess = bridgeProc
-            secondaryOutputPumpJob = pumpProcessOutput("FirefoxBridge", bridgeProc, AtomicReference(""))
+            val bridgeMarkerSeen = AtomicBoolean(false)
+            secondaryOutputPumpJob = pumpProcessOutput("FirefoxBridge", bridgeProc, AtomicReference("")) { line ->
+                if (line.contains("[+] psiphon is ready", ignoreCase = true) ||
+                    line.contains("psiphon through the tunnel", ignoreCase = true) ||
+                    line.contains("tunnel exit:", ignoreCase = true)
+                ) {
+                    bridgeMarkerSeen.set(true)
+                }
+            }
             val deadline = System.currentTimeMillis() + 65_000L
             var bridgeReady = false
             while (System.currentTimeMillis() < deadline && isProcessAlive(bridgeProc)) {
+                if (!bridgeMarkerSeen.get()) {
+                    delay(300L)
+                    continue
+                }
                 val ok = runCatching {
                     Socket().use { s ->
                         s.connect(InetSocketAddress("127.0.0.1", bridgePort), 350)
@@ -1619,7 +1667,7 @@ class NativeProcessManager @Inject constructor(
 
         val aetherExe = File(nativeDir, "libaether.so")
         val operaExe = File(nativeDir, "liboperaproxy.so")
-        val nativeMasqueEnabled = appSettings.pnifoxCoreTurboDualExit
+        val nativeMasqueEnabled = true
         val turboEnabled = appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()
         val cleanExitEngine = appSettings.pnifoxCoreCleanExitEngine.trim().uppercase()
         val useOperaCleanExit = operaExe.exists() && cleanExitEngine != "PSIPHON"
@@ -1634,8 +1682,10 @@ class NativeProcessManager @Inject constructor(
 
             val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaExe.exists()
 
-            // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon warmed up in background
-            val cleanDir = File(context.filesDir, "pnifox-clean-lane").apply { mkdirs() }
+            // Lane 2B (Clean Exit): WARP->Psiphon sharing warm aetherWorkDir (psiphon-cache + verified MASQUE gateway)
+            // Safe because stopAll() already terminated any standalone Aether/Psiphon session before PNIFOX Core starts.
+            killOrphanedProcesses("libpsiphon.so")
+            val cleanDir = aetherWorkDir
             val serversDat = ensurePsiphonServersAsset()
             val cleanApp = appSettings.copy(
                 allowLan = false,
@@ -1647,6 +1697,10 @@ class NativeProcessManager @Inject constructor(
                 innerAetherBindPort = 10827,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
+                // Keep endpointIp blank so Aether v2.5.0 verifies its cached gateway in aether-masque.toml
+                // (<500ms) and auto-rescans only if dead, while preserving user's working SNI (e.g. grok.com).
+                endpointIp = "",
+                scanForEndpoint = true,
                 psiphonEnabled = true,
                 psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
                 psiphonExitCountry = appSettings.pnifoxCoreExitCountry.ifBlank { "AUTO" },
@@ -1674,12 +1728,16 @@ class NativeProcessManager @Inject constructor(
                 if (includePsiphonCleanExit) {
                     cleanUpstreams.add("127.0.0.1:$cleanLanePort")
                 }
-                if (appSettings.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
+                // Always warm-wait for Psiphon when Global Foreign IP is ON (even in Auto Opera+Psiphon mode)
+                // or when Opera VPN needs Psiphon (:10826) as its -api-proxy to bypass IR code=801 registration block.
+                val shouldAwaitCleanExit = appSettings.pnifoxCoreGlobalForeignIp || useOperaCleanExit
+                if (shouldAwaitCleanExit) {
                     onStageUpdate(
                         "Waiting for Clean Foreign IP (${appSettings.pnifoxCoreExitCountry})...",
                         "در حال دریافت آی‌پی خارجی تمیز (${appSettings.pnifoxCoreExitCountry})...",
                     )
-                    val cleanDeadline = System.currentTimeMillis() + 28_000L
+                    val waitMs = if (appSettings.pnifoxCoreGlobalForeignIp) 8_000L else 4_000L
+                    val cleanDeadline = System.currentTimeMillis() + waitMs
                     var cleanReady = false
                     while (System.currentTimeMillis() < cleanDeadline && isProcessAlive(cleanProc)) {
                         val ok = runCatching {
@@ -1751,7 +1809,7 @@ class NativeProcessManager @Inject constructor(
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
             }
         }
-        val sessionEnv = if (!appSettings.allowLan) {
+        val sessionEnv = if (appSettings.connectionMode == ConnectionMode.VPN && !appSettings.allowLan) {
             val (sUser, sPass) = LocalSocksSessionAuth.generateNewSession()
             val cToken = LocalSocksSessionAuth.activeControlToken ?: sPass
             mapOf(

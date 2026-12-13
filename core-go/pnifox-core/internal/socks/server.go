@@ -26,10 +26,11 @@ var relayBufPool = sync.Pool{
 	},
 }
 
-// Server is a lightweight zero-dependency RFC 1928 SOCKS5 TCP server.
+// Server is a lightweight zero-dependency RFC 1928 SOCKS5 TCP + UDP ASSOCIATE server.
 type Server struct {
 	BindAddr   string
 	Dial       DialFunc
+	DialUDP    func(ctx context.Context, addr string) (net.Conn, error)
 	SniffRawIP bool
 	// Optional RFC 1929 username/password authentication (supplied via env, never argv).
 	AuthUser string
@@ -144,7 +145,8 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 	if _, err := io.ReadFull(c, reqHdr); err != nil {
 		return
 	}
-	if reqHdr[0] != 0x05 || reqHdr[1] != 0x01 {
+	cmd := reqHdr[1]
+	if reqHdr[0] != 0x05 || (cmd != 0x01 && (cmd != 0x03 || s.DialUDP == nil)) {
 		_, _ = c.Write([]byte{0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
@@ -183,6 +185,10 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 		return
 	}
 	port := binary.BigEndian.Uint16(portBuf)
+	if cmd == 0x03 {
+		s.handleUDPAssociate(ctx, c)
+		return
+	}
 	target := net.JoinHostPort(host, strconv.Itoa(int(port)))
 
 	dialFn := s.Dial
@@ -269,20 +275,31 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 		bufPtr := relayBufPool.Get().(*[]byte)
 		defer relayBufPool.Put(bufPtr)
 		_, _ = io.CopyBuffer(up, c, *bufPtr)
-		if tc, ok := up.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
-		}
+		closeWriteOrDeadline(up)
 	}()
 	go func() {
 		defer wg.Done()
 		bufPtr := relayBufPool.Get().(*[]byte)
 		defer relayBufPool.Put(bufPtr)
 		_, _ = io.CopyBuffer(c, up, *bufPtr)
-		if tc, ok := c.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
-		}
+		closeWriteOrDeadline(c)
 	}()
 	wg.Wait()
+}
+
+type closeWriter interface {
+	CloseWrite() error
+}
+
+// closeWriteOrDeadline propagates TCP half-close on both *net.TCPConn and gVisor *gonet.TCPConn;
+// for wrappers without CloseWrite (e.g. bufferedConn / FragmentConn), it sets a short deadline
+// so the reverse relay goroutine cannot stall indefinitely.
+func closeWriteOrDeadline(conn net.Conn) {
+	if cw, ok := conn.(closeWriter); ok {
+		_ = cw.CloseWrite()
+		return
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 }
 
 // applyHandshakeDeadline enforces the tighter of ctx.Deadline() and maxWait on conn,
@@ -348,6 +365,10 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 		return nil, errors.New("invalid target port")
 	}
 
+	if len(host) == 0 || len(host) > 255 {
+		_ = conn.Close()
+		return nil, errors.New("invalid target host length")
+	}
 	req := make([]byte, 0, 7+len(host))
 	req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
 	req = append(req, []byte(host)...)

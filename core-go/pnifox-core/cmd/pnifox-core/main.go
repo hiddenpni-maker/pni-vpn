@@ -323,7 +323,7 @@ func main() {
 			ExtraStrictCleanHosts: extraStrictDomains,
 		}
 
-		var directCount, fastCount, cleanCount atomic.Int64
+		var directCount, fastCount, cleanCount, udpCount atomic.Int64
 		var lastCleanWinner atomic.Value
 		isConnRefused := func(err error) bool {
 			if err == nil {
@@ -428,6 +428,9 @@ func main() {
 		var lastMasqueErrLog atomic.Int64
 		tunnelRequired := !*allowDirectFallback
 		dialFast := func(dctx context.Context, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "198.18.") || strings.HasPrefix(addr, "198.19.") {
+				return nil, fmt.Errorf("unroutable mapdns fake-ip target: %s", addr)
+			}
 			var lastErr error
 			if *nativeMasque {
 				mt := nativeMasquePtr.Load()
@@ -471,6 +474,41 @@ func main() {
 				return nil, fmt.Errorf("fast tunnel unavailable (fail-closed, no direct IP leak): %w", lastErr)
 			}
 			return dialDirectAntiDPI(dctx, addr)
+		}
+
+		dialFastUDP := func(dctx context.Context, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "198.18.") || strings.HasPrefix(addr, "198.19.") {
+				return nil, fmt.Errorf("unroutable mapdns fake-ip udp target: %s", addr)
+			}
+			if smartRouter.Classify(addr) == router.LaneDirectIR {
+				directCount.Add(1)
+				d := &net.Dialer{Timeout: 5 * time.Second}
+				return d.DialContext(dctx, "udp", addr)
+			}
+			// Reject browser QUIC (UDP/443) when Clean Foreign Exit is active so Chrome/YouTube/AI
+			// fall back to TCP/443 over Opera/Psiphon Clean Exit (no WARP IR IP leak),
+			// while allowing all VoIP/WebRTC/Telegram Voice Call/Gaming UDP ports through MASQUE.
+			if _, portStr, err := net.SplitHostPort(addr); err == nil && portStr == "443" {
+				if (cleanPool != nil || strictCleanAddr != "") &&
+					(*globalCleanExit || smartRouter.IsExplicitCleanExit(addr) || smartRouter.IsStrictCleanExit(addr)) {
+					return nil, fmt.Errorf("udp/443 quic blocked to preserve clean foreign tcp exit")
+				}
+			}
+			if *nativeMasque {
+				if mt := nativeMasquePtr.Load(); mt != nil {
+					conn, err := mt.DialContext(dctx, "udp", addr)
+					if err == nil {
+						udpCount.Add(1)
+						return conn, nil
+					}
+					return nil, err
+				}
+			}
+			if tunnelRequired {
+				return nil, fmt.Errorf("udp tunnel unavailable (fail-closed, no direct IP leak)")
+			}
+			d := &net.Dialer{Timeout: 5 * time.Second}
+			return d.DialContext(dctx, "udp", addr)
 		}
 
 		var spEngine *serviceprobe.Engine
@@ -567,11 +605,16 @@ func main() {
 
 				// 1. Geo-strict services (Gemini / Google AI) and raw IPs when Opera is primary
 				//    always route through dedicated non-Opera Clean Exit (Psiphon) — NEVER leak to WARP IR IP.
-				if strictCleanAddr != "" && (smartRouter.IsStrictCleanExit(addr) || (operaIsPrimary && isRawIPTarget)) {
+				isStrictTarget := smartRouter.IsStrictCleanExit(addr)
+				if strictCleanAddr != "" && (isStrictTarget || (operaIsPrimary && isRawIPTarget)) {
 					deadline := time.Now().Add(6 * time.Second)
+					attemptTimeout := 4 * time.Second
+					if !isStrictTarget {
+						attemptTimeout = 1500 * time.Millisecond
+					}
 					var lastErr error
 					for {
-						attemptCtx, cancel := context.WithTimeout(dctx, 4*time.Second)
+						attemptCtx, cancel := context.WithTimeout(dctx, attemptTimeout)
 						conn, err := socks.DialViaUpstream(attemptCtx, strictCleanAddr, addr)
 						cancel()
 						if err == nil && conn != nil {
@@ -579,7 +622,7 @@ func main() {
 							return conn, nil
 						}
 						lastErr = err
-						if !isConnRefused(err) || time.Now().After(deadline) || dctx.Err() != nil {
+						if !isStrictTarget || !isConnRefused(err) || time.Now().After(deadline) || dctx.Err() != nil {
 							break
 						}
 						select {
@@ -588,29 +631,52 @@ func main() {
 						case <-time.After(350 * time.Millisecond):
 						}
 					}
-					return nil, fmt.Errorf("strict clean exit failed (fail-closed, no WARP IR leak): %w", lastErr)
+					if isStrictTarget {
+						return nil, fmt.Errorf("strict clean exit failed (fail-closed, no WARP IR leak): %w", lastErr)
+					}
+					// Raw IP (e.g. Telegram DC) when CleanExit is still warming up or stalled:
+					// fall back immediately to Fast Lane (Native MASQUE) instead of blocking connectivity.
+					fastCount.Add(1)
+					return dialFast(dctx, addr)
 				}
 
 				if cleanPool != nil {
 					// 2. General Clean Exit (Opera primary in AUTO/OPERA, Psiphon in PSIPHON).
-					//    In single-upstream mode (OPERA-only or PSIPHON-only), wait cleanly during
-					//    the 3-5s startup warmup rather than leaking to WARP IR IP (104.28).
+					//    Wait up to 6s during startup warmup ONLY for explicitly sanctioned domains;
+					//    general web traffic falls back immediately (<1ms on ECONNREFUSED) to Fast Lane.
+					isExplicitClean := smartRouter.IsExplicitCleanExit(addr)
 					warmupDeadline := time.Now().Add(6 * time.Second)
+					cleanAttemptTimeout := 7 * time.Second
+					primaryTimeout := 3500 * time.Millisecond
+					fallbackTimeout := 3 * time.Second
+					if !isExplicitClean {
+						if *globalCleanExit {
+							// When Global Clean Exit is enabled, ensure primary + fallback budget
+							// never starves Psiphon fallback and leaks a WARP IR IP.
+							cleanAttemptTimeout = 6 * time.Second
+							primaryTimeout = 2 * time.Second
+							fallbackTimeout = 3500 * time.Millisecond
+						} else {
+							cleanAttemptTimeout = 4 * time.Second
+							primaryTimeout = 1500 * time.Millisecond
+							fallbackTimeout = 2 * time.Second
+						}
+					}
 					var lastErr error
 					for {
-						cleanCtx, cancel := context.WithTimeout(dctx, 7*time.Second)
+						cleanCtx, cancel := context.WithTimeout(dctx, cleanAttemptTimeout)
 						conn, winner, err := cleanPool.PriorityDialForHost(
 							cleanCtx,
 							ctx,
 							addr,
-							3500*time.Millisecond,
-							3*time.Second,
+							primaryTimeout,
+							fallbackTimeout,
 							isConnRefused,
 							func(rctx context.Context, proxyAddr string) (net.Conn, error) {
 								return socks.DialViaUpstream(rctx, proxyAddr, addr)
 							},
 							func(pctx context.Context, primaryAddr string) error {
-								pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "1.1.1.1:443")
+								pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "cloudflare.com:443")
 								if perr == nil && pc != nil {
 									_ = pc.Close()
 								}
@@ -629,7 +695,7 @@ func main() {
 							return conn, nil
 						}
 						lastErr = err
-						if len(cleanList) == 1 && isConnRefused(err) && time.Now().Before(warmupDeadline) && dctx.Err() == nil {
+						if isExplicitClean && len(cleanList) == 1 && isConnRefused(err) && time.Now().Before(warmupDeadline) && dctx.Err() == nil {
 							select {
 							case <-dctx.Done():
 								return nil, dctx.Err()
@@ -639,8 +705,14 @@ func main() {
 						}
 						break
 					}
-					// Fail closed on Clean Exit rather than leaking WARP IR (104.28) IP to sanctioned services.
-					return nil, fmt.Errorf("clean exit unavailable (fail-closed, no WARP IR leak): %w", lastErr)
+					// Fail closed ONLY for explicitly sanctioned/IP-sensitive services (AI, banking, leak checkers).
+					// For general web traffic routed here solely by GlobalCleanExit, fall back to Fast Lane
+					// (Native MASQUE) so internet works immediately while Clean Exit warms up or recovers.
+					if isExplicitClean {
+						return nil, fmt.Errorf("clean exit unavailable (fail-closed, no WARP IR leak): %w", lastErr)
+					}
+					fastCount.Add(1)
+					return dialFast(dctx, addr)
 				}
 				fastCount.Add(1)
 				return dialFast(dctx, addr)
@@ -713,6 +785,7 @@ func main() {
 		srv := &socks.Server{
 			BindAddr:   *bindAddr,
 			Dial:       smartDial,
+			DialUDP:    dialFastUDP,
 			SniffRawIP: true,
 			AuthUser:   socksUser,
 			AuthPass:   socksPass,
@@ -726,14 +799,14 @@ func main() {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					log.Printf("[stats] lanes: fast=%d clean_exit=%d direct_ir=%d",
-						fastCount.Load(), cleanCount.Load(), directCount.Load())
+					log.Printf("[stats] lanes: fast=%d clean_exit=%d direct_ir=%d udp=%d",
+						fastCount.Load(), cleanCount.Load(), directCount.Load(), udpCount.Load())
 				}
 			}
 		}()
 
 		err := srv.ListenAndServe(ctx, func(addr string) {
-			log.Printf("[+] socks5 3-lane smart server listening on %s", addr)
+			log.Printf("[+] socks5 3-lane smart server listening on %s (TCP + UDP ASSOCIATE)", addr)
 		})
 		if err != nil {
 			log.Fatalf("[-] socks5 server stopped: %v", err)

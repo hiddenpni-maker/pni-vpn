@@ -166,7 +166,7 @@ data class DesktopUiState(
     val pnifoxCoreStatus: ControlStatusSnapshot? = null,
     val pnifoxCoreStatusBusy: Boolean = false,
     val pnifoxCoreOverrideFeedback: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.26",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "2.9.27",
 )
 
 private data class RuntimeUiFlags(
@@ -1228,29 +1228,29 @@ class DesktopStateHolder {
 
     fun selectSpeedTestMode(mode: ir.pnifox.core.vpn.SpeedTestMode) {
         if (flags.value.speedTest.isRunning) return
-        flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(mode = mode))
+        flags.update { it.copy(speedTest = it.speedTest.copy(mode = mode)) }
     }
 
     fun selectSpeedTestServer(server: ir.pnifox.core.vpn.SpeedTestServer) {
         if (flags.value.speedTest.isRunning) return
-        flags.value = flags.value.copy(speedTest = flags.value.speedTest.copy(server = server))
+        flags.update { it.copy(speedTest = it.speedTest.copy(server = server)) }
     }
 
     fun viewSpeedTestHistorySnapshot(snapshot: ir.pnifox.core.vpn.SpeedTestSnapshot) {
         if (flags.value.speedTest.isRunning) return
-        flags.value = flags.value.copy(speedTest = snapshot)
+        flags.update { it.copy(speedTest = snapshot) }
     }
 
     fun clearSpeedTestHistory() {
-        flags.value = flags.value.copy(speedTestHistory = emptyList())
+        flags.update { it.copy(speedTestHistory = emptyList()) }
     }
 
     fun startOrStopSpeedTest() {
         if (flags.value.speedTest.isRunning) {
             speedTestJob?.cancel()
-            flags.value = flags.value.copy(
-                speedTest = flags.value.speedTest.copy(isRunning = false, phase = ir.pnifox.core.vpn.SpeedTestPhase.IDLE),
-            )
+            flags.update {
+                it.copy(speedTest = it.speedTest.copy(isRunning = false, phase = ir.pnifox.core.vpn.SpeedTestPhase.IDLE))
+            }
             return
         }
         val mode = flags.value.speedTest.mode
@@ -1276,19 +1276,29 @@ class DesktopStateHolder {
             socksPort != null -> ir.pnifox.core.vpn.SpeedTestRouteMode.TUNNEL_SOCKS5
             else -> ir.pnifox.core.vpn.SpeedTestRouteMode.DIRECT_ISP
         }
+        // Mark running synchronously before launching to prevent duplicate concurrent speed tests on double-click.
+        flags.update { it.copy(speedTest = it.speedTest.copy(isRunning = true)) }
         speedTestJob = scope.launch {
-            val result = ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
-                mode = mode,
-                activeSocksPort = socksPort,
-                server = server,
-                viaSystemVpn = false,
-                routeMode = routeMode,
-                onProgress = { snap -> flags.value = flags.value.copy(speedTest = snap) },
-            )
-            if (result.phase == ir.pnifox.core.vpn.SpeedTestPhase.DONE) {
-                flags.value = flags.value.copy(
-                    speedTestHistory = (listOf(result) + flags.value.speedTestHistory).take(5),
+            try {
+                val result = ir.pnifox.core.vpn.RealSpeedTestEngine.runSpeedTest(
+                    mode = mode,
+                    activeSocksPort = socksPort,
+                    server = server,
+                    viaSystemVpn = false,
+                    routeMode = routeMode,
+                    onProgress = { snap ->
+                        if (isActive) flags.update { it.copy(speedTest = snap) }
+                    },
                 )
+                if (isActive && result.phase == ir.pnifox.core.vpn.SpeedTestPhase.DONE) {
+                    flags.update {
+                        it.copy(speedTestHistory = (listOf(result) + it.speedTestHistory).take(5))
+                    }
+                }
+            } finally {
+                flags.update {
+                    if (it.speedTest.isRunning) it.copy(speedTest = it.speedTest.copy(isRunning = false)) else it
+                }
             }
         }
     }
@@ -2101,7 +2111,7 @@ class DesktopStateHolder {
     }
 
     private fun updateFirefox(transform: (DesktopFirefoxState) -> DesktopFirefoxState) {
-        flags.value = flags.value.copy(firefox = transform(flags.value.firefox))
+        flags.update { it.copy(firefox = transform(it.firefox)) }
     }
 
     fun initFirefoxPanel() {
@@ -2109,11 +2119,18 @@ class DesktopStateHolder {
             updateFirefox { it.copy(isLoading = true) }
             val ok = controller.ensureFirefoxPanelRunning()
             if (!ok) {
+                val otherConnected = controller.tunnelState.value is TunnelState.Connected ||
+                    controller.tunnelState.value is TunnelState.Connecting
+                val msg = if (otherConnected) {
+                    "پورت 10820 در اختیار اتصال فعال دیگر است؛ برای مدیریت حساب فایرفاکس ابتدا اتصال فعلی را قطع کنید."
+                } else {
+                    "هسته ${if (WindowsPrivilegeHelper.isWindows()) "firefox-vpn-core.exe" else "firefox-vpn-core"} در پوشه باینری‌ها پیدا نشد."
+                }
                 updateFirefox {
                     it.copy(
                         daemonReady = false,
                         isLoading = false,
-                        bannerMessage = "هسته ${if (WindowsPrivilegeHelper.isWindows()) "firefox-vpn-core.exe" else "firefox-vpn-core"} در پوشه باینری‌ها پیدا نشد.",
+                        bannerMessage = msg,
                         bannerIsError = true,
                     )
                 }
@@ -2171,7 +2188,17 @@ class DesktopStateHolder {
         }
         scope.launch(Dispatchers.IO) {
             updateFirefox { it.copy(isSubmittingSignIn = true, bannerMessage = "", bannerIsError = false) }
-            controller.ensureFirefoxPanelRunning()
+            val panelOk = controller.ensureFirefoxPanelRunning()
+            if (!panelOk) {
+                updateFirefox {
+                    it.copy(
+                        isSubmittingSignIn = false,
+                        bannerMessage = "پنل داخلی فایرفاکس آماده نیست (اگر به هسته دیگری وصل هستید ابتدا آن را قطع کنید).",
+                        bannerIsError = true,
+                    )
+                }
+                return@launch
+            }
             firefoxClient.startSignIn(email, password).onSuccess { session ->
                 updateFirefox { it.copy(isSubmittingSignIn = false, signIn = session) }
                 pollFirefoxSignIn(session.id)
@@ -2219,9 +2246,26 @@ class DesktopStateHolder {
     private fun pollFirefoxSignIn(id: String) {
         firefoxSignInPollJob?.cancel()
         firefoxSignInPollJob = scope.launch(Dispatchers.IO) {
+            var consecutiveErrors = 0
             repeat(180) {
                 kotlinx.coroutines.delay(900L)
-                val next = firefoxClient.getSignIn(id).getOrNull() ?: return@launch
+                val next = firefoxClient.getSignIn(id).getOrNull()
+                if (next == null) {
+                    consecutiveErrors++
+                    if (consecutiveErrors >= 3) {
+                        updateFirefox {
+                            it.copy(
+                                signIn = null,
+                                isSubmittingSignIn = false,
+                                bannerMessage = "ارتباط با هسته داخلی فایرفاکس قطع شد؛ دوباره تلاش کنید.",
+                                bannerIsError = true,
+                            )
+                        }
+                        return@launch
+                    }
+                    return@repeat
+                }
+                consecutiveErrors = 0
                 updateFirefox { it.copy(signIn = next) }
                 when (next.step) {
                     "done" -> {

@@ -1682,8 +1682,10 @@ class NativeProcessManager @Inject constructor(
 
             val includePsiphonCleanExit = cleanExitEngine != "OPERA" || !operaExe.exists()
 
-            // Lane 2B (Automatic Fallback Clean Exit): WARP->Psiphon warmed up in background
-            val cleanDir = File(context.filesDir, "pnifox-clean-lane").apply { mkdirs() }
+            // Lane 2B (Clean Exit): WARP->Psiphon sharing warm aetherWorkDir (psiphon-cache + verified MASQUE gateway)
+            // Safe because stopAll() already terminated any standalone Aether/Psiphon session before PNIFOX Core starts.
+            killOrphanedProcesses("libpsiphon.so")
+            val cleanDir = aetherWorkDir
             val serversDat = ensurePsiphonServersAsset()
             val cleanApp = appSettings.copy(
                 allowLan = false,
@@ -1695,11 +1697,9 @@ class NativeProcessManager @Inject constructor(
                 innerAetherBindPort = 10827,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP2,
-                // Never inherit a stale manual/cached peer or custom SNI from the Aether tab;
-                // otherwise a forced peer returning h2 connect-ip 400 on mobile data traps CleanExit forever.
+                // Keep endpointIp blank so Aether v2.5.0 verifies its cached gateway in aether-masque.toml
+                // (<500ms) and auto-rescans only if dead, while preserving user's working SNI (e.g. grok.com).
                 endpointIp = "",
-                lastScannedEndpointIp = "",
-                sni = "",
                 scanForEndpoint = true,
                 psiphonEnabled = true,
                 psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
@@ -1728,12 +1728,16 @@ class NativeProcessManager @Inject constructor(
                 if (includePsiphonCleanExit) {
                     cleanUpstreams.add("127.0.0.1:$cleanLanePort")
                 }
-                if (appSettings.pnifoxCoreGlobalForeignIp && cleanUpstreams.size == 1) {
+                // Always warm-wait for Psiphon when Global Foreign IP is ON (even in Auto Opera+Psiphon mode)
+                // or when Opera VPN needs Psiphon (:10826) as its -api-proxy to bypass IR code=801 registration block.
+                val shouldAwaitCleanExit = appSettings.pnifoxCoreGlobalForeignIp || useOperaCleanExit
+                if (shouldAwaitCleanExit) {
                     onStageUpdate(
                         "Waiting for Clean Foreign IP (${appSettings.pnifoxCoreExitCountry})...",
                         "در حال دریافت آی‌پی خارجی تمیز (${appSettings.pnifoxCoreExitCountry})...",
                     )
-                    val cleanDeadline = System.currentTimeMillis() + 6_000L
+                    val waitMs = if (appSettings.pnifoxCoreGlobalForeignIp) 8_000L else 4_000L
+                    val cleanDeadline = System.currentTimeMillis() + waitMs
                     var cleanReady = false
                     while (System.currentTimeMillis() < cleanDeadline && isProcessAlive(cleanProc)) {
                         val ok = runCatching {

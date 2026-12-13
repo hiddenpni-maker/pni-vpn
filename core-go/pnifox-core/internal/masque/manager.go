@@ -21,9 +21,11 @@ type ManagedTunnel struct {
 	mu     sync.RWMutex
 	active        LiveTunnel
 	mode          string
-	closed        bool
-	probing       atomic.Bool
-	lastProbeUnix atomic.Int64
+	closed            bool
+	probing           atomic.Bool
+	lastProbeUnix     atomic.Int64
+	consecH3Timeouts  atomic.Int32
+	h3DemoteUntilUnix atomic.Int64
 }
 
 // NewManagedTunnel creates and connects an initial native MASQUE tunnel.
@@ -58,7 +60,11 @@ func (m *ManagedTunnel) connectBest(ctx context.Context) error {
 		return m.connectH2Best(ctx)
 	case "h3":
 		return m.connectH3Best(ctx)
-	default: // "auto": try H3 (QUIC + STUN multi-port) first, then fallback to H2 (TCP + Fragment)
+	default: // "auto": try H3 (QUIC + STUN multi-port) first, unless recently demoted for post-handshake UDP stall
+		if time.Now().Unix() < m.h3DemoteUntilUnix.Load() {
+			m.cfg.Logf("[masque] H3 temporarily demoted after post-handshake UDP throttle; connecting via native H2 (TCP+Fragment)...")
+			return m.connectH2Best(ctx)
+		}
 		if err := m.connectH3Best(ctx); err == nil {
 			return nil
 		} else {
@@ -179,7 +185,16 @@ func (m *ManagedTunnel) watchLoop(ctx context.Context) {
 			}
 			m.cfg.Logf("[masque] tunnel disconnected; reconnecting...")
 			if err := m.connectBest(ctx); err == nil {
-				break
+				m.mu.RLock()
+				newTun := m.active
+				m.mu.RUnlock()
+				if newTun != nil && verifyTunnelDataPlane(ctx, newTun) {
+					break
+				}
+				m.cfg.Logf("[masque] reconnected tunnel failed data-plane verification; closing and retrying in %s", backoff)
+				if newTun != nil {
+					_ = newTun.Close()
+				}
 			} else {
 				m.cfg.Logf("[masque] reconnect failed: %v (retrying in %s)", err, backoff)
 			}
@@ -251,18 +266,35 @@ func (m *ManagedTunnel) maybeProbeAndHeal(t LiveTunnel) {
 	}()
 }
 
+func isUnroutableMapDNSFakeIP(addr string) bool {
+	return strings.HasPrefix(addr, "198.18.") || strings.HasPrefix(addr, "198.19.")
+}
+
 func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	m.mu.RLock()
 	t := m.active
+	activeMode := m.mode
 	m.mu.RUnlock()
 	if t == nil || !t.IsAlive() {
 		return nil, net.ErrClosed
 	}
 	conn, err := t.DialContext(ctx, network, addr)
 	if err == nil {
+		if activeMode == "h3" {
+			m.consecH3Timeouts.Store(0)
+		}
 		return conn, nil
 	}
-	if ctx.Err() == nil && isLikelyTunnelTimeout(err) {
+	if ctx.Err() != context.Canceled && !isUnroutableMapDNSFakeIP(addr) && isLikelyTunnelTimeout(err) {
+		if activeMode == "h3" && (strings.EqualFold(strings.TrimSpace(m.cfg.Transport), "auto") || strings.TrimSpace(m.cfg.Transport) == "") {
+			if hits := m.consecH3Timeouts.Add(1); hits >= 2 {
+				m.consecH3Timeouts.Store(0)
+				m.h3DemoteUntilUnix.Store(time.Now().Add(10 * time.Minute).Unix())
+				m.cfg.Logf("[masque] H3 (UDP) stalled post-handshake (2 consecutive timeouts); demoting H3 for 10m and switching to H2 (TCP+Fragment)...")
+				go func(dead LiveTunnel) { _ = dead.Close() }(t)
+				return nil, err
+			}
+		}
 		m.maybeProbeAndHeal(t)
 	}
 	return nil, err

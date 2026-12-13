@@ -264,7 +264,7 @@ func main() {
 			log.Fatalf("[-] MASQUE enrollment failed: %v", err)
 		}
 		log.Printf("[+] identity ready: device=%s ipv4=%s masqueEndpoint=%s", id.DeviceID, id.IPv4, id.MasqueEndpoint)
-		mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
+		mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, effectiveMasqueTransport, *stunPreamble, fragCfg, log.Printf)
 		mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
 		mt, err := masque.NewManagedTunnel(ctx, mCfg)
 		if err != nil {
@@ -281,6 +281,10 @@ func main() {
 			traceRes.Warp, traceRes.IP, traceRes.Colo, traceRes.Loc, traceRes.RTT.Milliseconds())
 
 	default:
+		effectiveMasqueTransport := strings.TrimSpace(*masqueTransport)
+		if effectiveMasqueTransport == "" {
+			effectiveMasqueTransport = "auto"
+		}
 		if *autoPilotOnStart {
 			diag := autopilot.ProbeNetwork(ctx, "162.159.198.1:443", *sni)
 			log.Printf("[+] Auto-Pilot Strategy: %s", diag.Strategy)
@@ -428,6 +432,9 @@ func main() {
 		var lastMasqueErrLog atomic.Int64
 		tunnelRequired := !*allowDirectFallback
 		dialFast := func(dctx context.Context, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "198.18.") || strings.HasPrefix(addr, "198.19.") {
+				return nil, fmt.Errorf("unroutable mapdns fake-ip target: %s", addr)
+			}
 			var lastErr error
 			if *nativeMasque {
 				mt := nativeMasquePtr.Load()
@@ -474,6 +481,9 @@ func main() {
 		}
 
 		dialFastUDP := func(dctx context.Context, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "198.18.") || strings.HasPrefix(addr, "198.19.") {
+				return nil, fmt.Errorf("unroutable mapdns fake-ip udp target: %s", addr)
+			}
 			if smartRouter.Classify(addr) == router.LaneDirectIR {
 				directCount.Add(1)
 				d := &net.Dialer{Timeout: 5 * time.Second}
@@ -489,19 +499,7 @@ func main() {
 				}
 			}
 			if *nativeMasque {
-				mt := nativeMasquePtr.Load()
-				if mt == nil {
-					waitDeadline := time.Now().Add(2 * time.Second)
-					for mt == nil && time.Now().Before(waitDeadline) && dctx.Err() == nil {
-						select {
-						case <-dctx.Done():
-							return nil, dctx.Err()
-						case <-time.After(100 * time.Millisecond):
-							mt = nativeMasquePtr.Load()
-						}
-					}
-				}
-				if mt != nil {
+				if mt := nativeMasquePtr.Load(); mt != nil {
 					conn, err := mt.DialContext(dctx, "udp", addr)
 					if err == nil {
 						udpCount.Add(1)

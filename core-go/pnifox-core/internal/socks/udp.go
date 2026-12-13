@@ -246,7 +246,7 @@ func buildSOCKS5AddrReply(rep byte, ip net.IP, port int) []byte {
 // parseSOCKS5UDPDatagram parses an RFC 1928 UDP request header:
 // RSV(2) | FRAG(1) | ATYP(1) | DST.ADDR | DST.PORT(2) | DATA.
 func parseSOCKS5UDPDatagram(pkt []byte) (target string, payload []byte, ok bool) {
-	if len(pkt) < 10 {
+	if len(pkt) < 7 {
 		return "", nil, false
 	}
 	// Drop fragmented SOCKS5 UDP datagrams (FRAG != 0) per RFC 1928.

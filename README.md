@@ -5,15 +5,17 @@
 <h1>pnifox — Persian Network Intelligence</h1>
 
 <p>
-<strong>کلاینت بومی و جعبه‌ابزار جامع اندروید و ویندوز برای عبور از محدودیت‌های شبکه، بهینه‌سازی گیمینگ و اسکن IP تمیز</strong><br/>
-<em>All-in-One Native Android &amp; Windows Multi-Core Anti-Censorship Client, Gaming DNS Optimizer &amp; Clean-IP Scanner</em>
+<strong>کلاینت بومی و جعبه‌ابزار جامع اندروید، ویندوز و لینوکس برای عبور از محدودیت‌های شبکه، بهینه‌سازی گیمینگ و اسکن IP تمیز</strong><br/>
+<em>All-in-One Native Android, Windows &amp; Linux Multi-Core Anti-Censorship Client, Pure-Go <code>pnifox-core</code>, Gaming DNS Optimizer &amp; Clean-IP Scanner</em>
 </p>
 
 <p>
-<a href="#downloads"><strong>⬇️ دانلود (Android &amp; Windows)</strong></a> •
+<a href="#screenshots"><strong>🖥️ پیش‌نمایش برنامه</strong></a> •
+<a href="#downloads"><strong>⬇️ دانلود (Android · Windows · Linux)</strong></a> •
 <a href="#features-fa"><strong>🇮🇷 معرفی فارسی</strong></a> •
 <a href="#features-en"><strong>🇬🇧 English Guide</strong></a> •
 <a href="#architecture"><strong>🏗️ معماری</strong></a> •
+<a href="https://hiddenpni-maker.github.io/pni-vpn/"><strong>🌐 وب‌سایت راهنما</strong></a> •
 <a href="https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"><strong>🐛 گزارش باگ</strong></a> •
 <a href="https://t.me/otaqe_pni"><strong>📢 تلگرام @otaqe_pni</strong></a> •
 <a href="#donate"><strong>💛 حمایت مالی / Donate</strong></a>
@@ -21,7 +23,7 @@
 
 <p>
 <a href="https://github.com/hiddenpni-maker/pni-vpn/actions/workflows/build-pni.yml">
-  <img alt="Build &amp; Release pnifox (Android + Windows)" src="https://github.com/hiddenpni-maker/pni-vpn/actions/workflows/build-pni.yml/badge.svg" />
+  <img alt="Build &amp; Release pnifox (Android + Windows + Linux)" src="https://github.com/hiddenpni-maker/pni-vpn/actions/workflows/build-pni.yml/badge.svg" />
 </a>
 <a href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest">
   <img alt="Latest Release" src="https://img.shields.io/github/v/release/hiddenpni-maker/pni-vpn?style=flat-square&color=10b981&label=Release" />
@@ -40,7 +42,9 @@
 <p>
 <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-34d399?style=flat-square&logo=android&logoColor=white" />
 <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0078D6?style=flat-square&logo=windows&logoColor=white" />
+<img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64%20(.deb%20%2F%20tar.gz)-FCC624?style=flat-square&logo=linux&logoColor=black" />
 <img alt="Kotlin & Compose" src="https://img.shields.io/badge/Kotlin%20%2B%20Compose-Material%203-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+<img alt="Go 1.26 pnifox-core" src="https://img.shields.io/badge/Go-1.26%20pnifox--core-00ADD8?style=flat-square&logo=go&logoColor=white" />
 <a href="https://t.me/otaqe_pni">
   <img alt="Telegram Channel" src="https://img.shields.io/badge/Telegram-@otaqe__pni-26A5E4?style=flat-square&logo=telegram&logoColor=white" />
 </a>
@@ -50,11 +54,25 @@
 
 ---
 
+<a name="screenshots"></a>
+
+## 🖥️ نمای برنامه / Desktop Preview
+
+<div align="center">
+
+<img src="docs/assets/pnifox-desktop.png" alt="pnifox Windows Desktop Client — Spatial OS" width="920" />
+
+<sub>نمای واقعی کلاینت دسکتاپ ویندوز <strong>pnifox</strong> (رابط Spatial OS، حالت WinTUN کامل، Firefox VPN، انتخاب کشور با پرچم‌های وکتوری، کارت‌های اتصال سریع و بایپس سایت‌های ایرانی)</sub>
+
+</div>
+
+---
+
 <a name="downloads"></a>
 
 ## ⬇️ دانلود آخرین نسخه / Download Latest Release
 
-تمام فایل‌های نصبی مستقیماً از طریق GitHub Actions بیلد و همراه با فایل‌های هش `SHA-256` منتشر می‌شوند (و از داخل خود برنامه نیز به‌صورت درون‌برنامه‌ای با بررسی خودکار ABI و SHA-256 قابل دریافت و نصب هستند):
+تمام فایل‌های نصبی مستقیماً از طریق GitHub Actions بیلد و همراه با فایل‌های هش `SHA-256` منتشر می‌شوند (و از داخل خود برنامه نیز به‌صورت درون‌برنامه‌ای با دانلود قابل ادامه `HTTP Range 206` و بررسی خودکار ABI و SHA-256 قابل دریافت و نصب هستند):
 
 | پلتفرم / Platform | معماری / Variant | فایل ریلیز / Release Asset | لینک دانلود مستقیم / Direct Download |
 | :--- | :--- | :--- | :--- |
@@ -64,12 +82,15 @@
 | **Android (شبیه‌ساز / x64)** | `x86_64` | `pnifox-x86_64.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-x86_64.apk) |
 | **Windows 10 / 11 (نصاب)** | `x64 Installer` | `pnifox-windows-x64-setup.exe` | [**⬇️ دانلود نصاب EXE**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-windows-x64-setup.exe) |
 | **Windows 10 / 11 (پرتابل)** | `x64 Portable` | `pnifox-windows-x64-portable.zip` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-windows-x64-portable.zip) |
+| **Linux x64 (نصاب)** | `Debian / Ubuntu (.deb)` | `pnifox-linux-x64.deb` | [**⬇️ دانلود بسته DEB**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-linux-x64.deb) |
+| **Linux x64 (پرتابل)** | `x64 Portable (.tar.gz)` | `pnifox-linux-x64-portable.tar.gz` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-linux-x64-portable.tar.gz) |
 
 <details>
 <summary><strong>🔐 بررسی صحت فایل‌ها با SHA-256 / Verify Release Checksums</strong></summary>
 
 * Android checksums: [`SHA256SUMS.txt`](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/SHA256SUMS.txt)
 * Windows checksums: [`SHA256SUMS-windows.txt`](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/SHA256SUMS-windows.txt)
+* Linux checksums: [`SHA256SUMS-linux.txt`](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/SHA256SUMS-linux.txt)
 
 ```powershell
 # Windows PowerShell
@@ -78,7 +99,7 @@ Get-FileHash .\pnifox-windows-x64-setup.exe -Algorithm SHA256
 
 ```bash
 # Linux / macOS / Termux
-sha256sum -c SHA256SUMS.txt
+sha256sum -c SHA256SUMS-linux.txt
 ```
 
 </details>
@@ -89,12 +110,13 @@ sha256sum -c SHA256SUMS.txt
 
 | بخش / Section | هسته زیرین / Backend Engine | بدون سرور؟ (Zero-Server) | پلتفرم‌ها / Platforms | توضیح کاربرد / Best Use Case |
 | :--- | :--- | :---: | :---: | :--- |
-| **Unblock (AETHER)** | MASQUE (HTTP/2 & H3) · WARP · Psiphon · Tor | ✅ بله | Android · Windows | رابط ساده هدف‌محور + پرچم ۳۶ کشور + ذخیره هوشمند Endpoint |
-| **Firefox VPN** | Mozilla IP Protection (Fastly HTTP/2-3 + پل ایرانسل) | ✅ با اکانت رایگان موزیلا | Android · Windows | ۵۰ گیگ سهمیه ماهانه رایگان + مدیریت چند اکانت |
-| **Custom Servers** | Xray-core & sing-box 1.14+ | ❌ کانفیگ شخصی/ساب | Android · Windows | `VLESS`، `Reality`، `Hy2`، `TUIC v5`، `WG` + بکاپ QR + تست ۲۰۴ |
-| **DNS & Blackout** | `dnstt-client` · اسکن نشتی ۵۳ · `tg://socks` · پروکسی `ee` | ✅ / لینک `slipnet://` | Android · Windows | نجات در قطعی شدید، تست FakeTLS، اسکن پورت ۵۳ و هات‌اسپات QR |
-| **MasterHttpRelay** | `mhrv-rs` (Apps Script / SNI Front) | رله شخصی گوگل | Android · Windows | رله امن روی زیرساخت Google Apps Script و SNI Front |
-| **Gaming & DPI** | Local TLS Desync + DNS Spy + Game Catalog | ✅ بله | Android · Windows | کاهش پینگ، تشخیص جعل DNS (`10.10.34.x`) و رفع تحریم بازی |
+| **PNIFOX Core (`v1.0.1`)** | Pure-Go MASQUE (H3+STUN / H2) · Gateway Cache · Opera VPN &amp; Psiphon CleanExit · Native TUN | ✅ بله | Android · Windows · Linux | روتر ۳مسیره (بایپس ایران، خروج خارجی AI/تحریمی، تانل پرسرعت) + تماس صوتی تلگرام (`UDP`) |
+| **Unblock (Aether `v2.5`)** | MASQUE (HTTP/2 &amp; H3) · WARP · Psiphon CDN · Tor | ✅ بله | Android · Windows · Linux | رابط ساده هدف‌محور + پرچم ۳۶ کشور + Akamai TLS Cascade + ذخیره هوشمند Endpoint |
+| **Firefox VPN** | Mozilla IP Protection (Fastly HTTP/2-3 + پل ایرانسل + ECH) | ✅ با اکانت رایگان موزیلا | Android · Windows · Linux | ۵۰ گیگ سهمیه ماهانه رایگان + مدیریت چند اکانت + سوییچ خودکار سریع‌ترین کشور |
+| **Custom Servers** | Xray-core &amp; `sing-box 1.14+` | ❌ کانفیگ شخصی/ساب | Android · Windows · Linux | `VLESS`، `Reality`، `Hy2`، `TUIC v5`، `AnyTLS`، `WG` + ورکر یک‌کلیکی + بکاپ QR + تست ۲۰۴ |
+| **SlipNet DNS Pro** | اسکن نشتی ۵۳ (بدون ICMP) · `DoT (:853)` · `DoH` · اسکنر CIDR + `tg://socks` / پروکسی `ee` | ✅ / لینک `slipnet://` | Android · Windows · Linux | تشخیص مسمومیت DNS، تست رنج‌های آماده، تست FakeTLS پروکسی تلگرام و هات‌اسپات QR |
+| **MasterHttpRelay** | `mhrv-rs` (Apps Script / SNI Front) | رله شخصی گوگل | Android · Windows · Linux | رله امن روی زیرساخت Google Apps Script و SNI Front |
+| **Gaming &amp; DPI** | Local TLS Desync (Pure TCP SNI Split) + DNS Spy + STUN NAT | ✅ بله | Android · Windows · Linux | کاهش پینگ واقعی TLS، تشخیص جعل DNS (`10.10.34.x`) و رفع تحریم بازی |
 
 ---
 
@@ -102,28 +124,26 @@ sha256sum -c SHA256SUMS.txt
 
 ## 🇮🇷 معرفی امکانات کلیدی (فارسی)
 
-**pnifox** یک کلاینت بومی و یکپارچه برای **اندروید** (Jetpack Compose Material 3) و **ویندوز** (Compose Multiplatform + WinTUN / System Proxy) است که ابزارهای عبور از فیلترینگ، بهینه‌سازی گیمینگ، تونل DNS و اسکن چندشبکه‌ای IP تمیز را در یک رابط کاربری دوزبانه (فارسی/انگلیسی) گرد هم آورده است:
+**pnifox** یک کلاینت بومی و چندسکویی برای **اندروید** (Jetpack Compose Material 3)، **ویندوز** (`WinTUN` / System Proxy) و **لینوکس** (`.deb` / `.tar.gz` با `Linux TUN` و پروکسی GNOME/KDE) است که موتور اختصاصی Go (`pnifox-core`)، تونل‌های پرسرعت، اسکن IP/DNS و بهینه‌ساز گیمینگ را در یک رابط کاربری دوزبانه (فارسی/انگلیسی) گرد هم آورده است:
 
-* **🛡️ رفع فیلتر ساده و مدرن برای همه (`Unblock v2.8`):**
-  * **طراحی هدف‌محور بدون سردرگمی** (۴ کارت روشن برای اتصال سریع، رفع تحریم + کشور، آی‌پی ثابت و ضدفیلتر شدید) همراه با مسکات روباه نارنجی انیمیشنی، دکمه قرمز/سبز راداری و **پرچم‌های وکتوری ۳۶+ کشور** (و جمع‌شدن ابزارهای حرفه‌ای و کنسول لاگ).
-  * ذخیره هوشمند آخرین IP اسکن‌شده (**Endpoint Cache**) برای اتصال‌های بعدی بدون انتظار + نمایش **Exit IP** و پینگ واقعی HTTP 204.
-* **🆘 بسته نجات قطعی و تلگرام (`DNS & Blackout Rescue`):**
-  * **اسکنر نشتی پورت ۵۳ بدون ICMP** برای DNSهای داخلی (مخابرات، شاتل، رادار، الکترو...) با تشخیص وضعیت مسمومیت (`10.10.34.x`) و نشتی واقعی `NS/TXT`.
-  * واردکننده لینک‌های **`slipnet://`** و **`dnstt://`**، دکمه یک‌کلیکی **`tg://socks`**، **تستر واقعی FakeTLS پروکسی‌های `ee`**، اشتراک هات‌اسپات **`Allow LAN (0.0.0.0)` با کد QR** و راهنمای قدم‌به‌قدم فارسی.
-* **🦊 بخش اختصاصی Firefox VPN:**
-  * پشتیبانی از زیرساخت Fastly HTTP/2 و HTTP/3 با ۵۰ گیگابایت ترافیک رایگان ماهانه، مدیریت چند اکانت و سهمیه زنده، رله شخصی Cloudflare Worker/PHP، تنظیم دستی Edge IP و **پل داخلی Aether/WARP برای ایرانسل**.
-* **🎮 گیمینگ و بهینه‌ساز DNS Spy:**
-  * **تشخیص مسموم‌سازی DNS (`10.10.34.x`)** و تست هم‌زمان DNSهای ضدتحریم (شکن، الکترو، رادار، ۴۰۳، بگذر، کلودفلر، گوگل، ادگارد).
-  * **تست پینگ واقعی TLS سرورهای بازی** (COD Mobile، Valorant، Steam، PUBG، Fortnite، EA/FC) + حالت **ضدDPI محلی (بدون سرور)**.
-* **🌐 پشتیبانی کامل از سرورها، بکاپ و تست ۲۰۴ (`Servers`):**
-  * پشتیبانی از `VLESS`، `VMess`، `Trojan`، `Shadowsocks`، `Hysteria2`، `TUIC v5`، `AnyTLS`، `WireGuard` (`endpoints` استاندارد sing-box 1.14+)، `Reality`، `XHTTP/SplitHTTP`، `WS`، `gRPC` و `HTTPUpgrade`.
-  * **انتقال بین اندروید و ویندوز** با بکاپ کامل **JSON / QR** (`pnifox://backup/v1/...`)، **تست گروهی Real HTTP Delay 204**، مرتب‌سازی خودکار سریع‌ترین‌ها و **حذف یک‌کلیکی سرورهای خراب**.
-  * **TLS Fragment**، **UDP Noise**، موتور **SNI Spoof (`127.0.0.1:40443`)**، ویرایشگر بصری/JSON و همگام‌سازی اشتراک با **دور زدن مسمومیت DNS از طریق DoH**.
-* **🛰️ اسکنر حرفه‌ای چندشبکه‌ای IP تمیز (`Scanner`):**
-  * اسکن **Cloudflare**، **Akamai**، **Fastly**، **Gcore**، **WARP/MASQUE** و رنج‌های دلخواه (IP/CIDR/`start-end`) با حالت ملایم **Gentle ISP Mode**، محاسبه پینگ، جیتر، پکت‌لاس، سرعت دانلود و خروجی `TXT / CSV`.
-* **🔒 امنیت، آپدیت درون‌برنامه‌ای و امکانات سیستمی:**
-  * دریافت خودکار آپدیت متناسب با معماری پردازنده (ABI) همراه با **راستی‌آزمایی اجباری هش SHA-256**.
-  * قوانین بایپس سایت‌های ایرانی (`.ir` + دامنه و DNS مستقیم)، مسدودسازی تبلیغات (AdBlock)، تفکیک برنامه‌ها (**Per-App Proxy**)، اشتراک‌گذاری VPN روی هات‌اسپات/LAN و **کپی گزارش عیب‌یابی سانسورشده** (بدون کلید و توکن) برای گزارش باگ در گیتهاب.
+* **🦊 هسته اختصاصی Pure-Go `pnifox-core` (`v1.0.1`):**
+  * **اتصال فوق‌سریع MASQUE + Gateway Cache:** پشتیبانی از Cloudflare WARP MASQUE روی `HTTP/3 (QUIC) + STUN` با اتصال مجدد زیر ۱ ثانیه، سوییچ خودکار **H3 به H2 + TLS Fragment** روی وای‌فای/شبکه‌های محدودکننده UDP، و **Layer-3 Psiphon Fallback** در صورت مسدودی رنج‌های MASQUE.
+  * **روتر هوشمند ۳مسیره و انتخاب‌گر خروج سرویس (`Service Exit Switcher`):** تفکیک خودکار ترافیک ایران (`.ir` و بانک‌ها/سرویس‌های داخلی بدون `.ir`)، خروج خارجی تمیز (**Opera VPN over WARP** و **Embedded Psiphon**) ویژه سرویس‌های هوش مصنوعی (`ChatGPT`، `Gemini`، `Claude`) بدون نشت IP ایران، و تانل سریع برای دانلود و استریم.
+  * **تماس صوتی/تصویری تلگرام و امنیت محلی:** پشتیبانی کامل از `RFC 1928 SOCKS5 UDP ASSOCIATE` برای تماس‌های تلگرام و VoIP، مسدودسازی هوشمند `UDP/443 (QUIC)` جهت جلوگیری از نشت آی‌پی در مرورگر، حالت بومی **Go Layer-3 TUN**، احراز هویت `RFC 1929` روی لوکال‌هاست، SPKI Pinning و اسنیف بومی TLS SNI / HTTP Host.
+* **🛡️ رفع فیلتر ساده برای همه (`Spatial OS` + `Aether v2.5`):**
+  * طراحی هدف‌محور (۴ کارت روشن)، مسکات روباه نارنجی انیمیشنی، نوار شیشه‌ای پایین و سوایپ نرم صفحات، پرچم‌های وکتوری ۳۶+ کشور، اسکن عمیق مودم (`Akamai TLS Cascade`) و کش خودکار Endpoint با نمایش Exit IP و پینگ ۲۰۴.
+* **📡 اسکنر پیشرفته `SlipNet DNS Pro` و بسته نجات تلگرام:**
+  * اسکنر CIDR و بازه IP برای `Iran ISP Leak`، `Gaming`، `Global Anycast` و `Cloudflare Subnet`، تست واقعی `DoT (:853)` و `DoH` با راهنمای ساده دوزبانه، واردکننده لینک `slipnet://`، دکمه یک‌کلیکی `tg://socks`، تستر FakeTLS پروکسی‌های `ee` و اشتراک هات‌اسپات `Allow LAN (0.0.0.0)` با QR (بدون وابستگی به `dnstt` منسوخ).
+* **🦊 بخش اختصاصی `Firefox VPN`:**
+  * اتصال Fastly HTTP/2 و HTTP/3 با ۵۰ گیگابایت سهمیه ماهانه رایگان، مدیریت چند اکانت و سهمیه زنده، پشتیبانی از رله شخصی و ECH، تنظیم دستی Edge IP و **پل داخلی Aether برای ایرانسل**.
+* **🎮 گیمینگ، ضدDPI محلی و تست سرعت واقعی (`Ookla + Cloudflare`):**
+  * تشخیص مسموم‌سازی DNS (`10.10.34.x`)، تست واقعی `TLS Handshake` سرورهای بازی روی TUN (بدون اعداد فیک `1ms`)، ضدDPI محلی با **Pure TCP SNI Split**، تشخیص نوع NAT با STUN و تست سرعت حرفه‌ای همراه با **سنجش Bufferbloat (A+..F)**، پینگ ۱-RTT و مقایسه ۵ تست اخیر.
+* **🌐 سرورهای شخصی، دیپلوی ورکر کلودفلر و انتقال بین دستگاه‌ها (`Servers`):**
+  * پشتیبانی از `VLESS`، `VMess`، `Trojan`، `Shadowsocks`، `Hysteria2`، `TUIC v5`، `AnyTLS`، `WireGuard` (`endpoints` استاندارد `sing-box 1.14+`)، `Reality` و `XHTTP/SplitHTTP`.
+  * **ساخت و دیپلوی یک‌کلیکی Cloudflare Worker**، بکاپ و اشتراک‌گذاری با **QR / JSON / URI** (`pnifox://backup/v1/...`) بین اندروید، ویندوز و لینوکس، تست گروهی Real HTTP Delay 204 و حذف یک‌کلیکی سرورهای خراب.
+* **♿ دسترس‌پذیری (`TalkBack`)، پایداری پس‌زمینه و امنیت:**
+  * بهینه‌سازی اختصاصی برای کاربران نابینا (**TalkBack** با دسته‌بندی آپدیت‌های ترافیک `TrafficTelemetryBatcher` بدون لگ پیمایش).
+  * پایداری سرویس پروکسی در پس‌زمینه اندروید (`PARTIAL_WAKE_LOCK`)، بایپس خودکار Captive Portal، جلوگیری از نشت IPv6 (`strict_route` و سرکوب `AAAA`)، **آپدیت درون‌برنامه‌ای قابل ادامه (`HTTP Range 206` + `SHA-256`)** و خروجی گزارش عیب‌یابی سانسورشده.
 
 ---
 
@@ -131,17 +151,14 @@ sha256sum -c SHA256SUMS.txt
 
 ## 🇬🇧 Key Features (English)
 
-**pnifox** is a native **Android & Windows** multi-core censorship circumvention client built with **Kotlin & Jetpack Compose (Material 3)**:
+**pnifox** (`v3.0.0`) is a native cross-platform anti-censorship client for **Android**, **Windows**, and **Linux x64** built with **Kotlin & Jetpack Compose (Material 3)** plus an embedded pure-Go engine (**`pnifox-core v1.0.1`**):
 
-* **Beginner-Friendly Spatial UI (v2.8):** 4 plain-language goal cards, animated orange fox mascot, red/blue/green radar power orb, 36+ crisp Canvas vector country flags, and progressive disclosure with collapsible advanced tools & live log console.
-* **Blackout & Telegram Rescue Toolkit:** Zero-ICMP Port-53 DNS leak scanner (domestic Iranian ISPs + Global + NS/TXT forwarding check), `slipnet://` & `dnstt://` config importer, 1-tap `tg://socks`, real MTProto `ee` FakeTLS proxy prober, and `Allow LAN (0.0.0.0)` Hotspot sharing with scannable QR code.
-* **Zero-Server Connectivity Hub:** One-tap **MASQUE over HTTP/2 + Psiphon Chain**, Akamai/CDN fronting, **WireGuard-over-MASQUE**, **Tor**, smart endpoint IP caching, live Exit IP lookup, and automated connection recovery actions.
-* **Cross-Device Sync & Batch Probing:** Full JSON/QR backup & restore between Windows and Android (`pnifox://backup/v1/...`), concurrent Real HTTP Delay 204 batch tests, fastest-first sorting, and 1-click dead-server pruning.
-* **Firefox VPN Integration:** Native `libfirefoxvpn.so` / `firefox-vpn-core.exe` integration with multi-account switching, live quota refresh, personal/shared relay + ECH support, and an internal **Irancell Aether Bridge**.
-* **Gaming & DNS Hijacking Guard:** Simultaneous Port-53 DNS poisoning detector (`10.10.34.x`), private anti-sanction DNS switching, real TLS latency catalog for major games, and server-less Local TLS Desync.
-* **Full Modern Protocol Suite:** `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`, `TUIC v5`, `AnyTLS`, `WireGuard` (`sing-box` 1.14+ `endpoints`), `Reality`, `XHTTP`, `WS`, `gRPC`, **TLS Fragment**, **UDP Noise**, local **SNI Spoof (`40443`)**, and DoH-resilient subscription fetching.
-* **Multi-CDN Clean IP Scanner:** Probes **Cloudflare**, **Akamai**, **Fastly**, **Gcore**, **WARP**, and custom IP/CIDR ranges with latency, jitter, loss, TLS handshake, throughput measurement, and TXT/CSV export.
-* **Security-First Engineering:** ABI-aware SHA-256 verified in-app updates, strict localhost bindings (unless LAN sharing is enabled), per-session random Clash API secrets on Windows, user-only `%APPDATA%` NTFS ACLs, zero-byte temp file cleanup on disconnect, Iran DNS/route bypass, Per-App Proxy, and redacted GitHub diagnostic export.
+* **Pure-Go `pnifox-core` (`v1.0.1`) Engine:** Native Cloudflare WARP **MASQUE (`HTTP/3 + RFC 5389 STUN`)** with persistent **Gateway Cache** (sub-second reconnects), adaptive **H3 -> H2 TCP + TLS ClientHello Fragmentation** fallback, **Layer-3 Psiphon fallback**, **Opera VPN & Embedded Psiphon CleanExit**, native Go Layer-3 TUN, TLS SNI / HTTP Host sniffing, and a **3-Lane Smart Router** (`DIRECT_IR`, `CLEAN_EXIT`, `FAST_TUNNEL`).
+* **Telegram Voice/Video Calls (`SOCKS5 UDP ASSOCIATE`) & Service Exit Switcher:** Full RFC 1928 UDP forwarding over MASQUE with `UDP/443` QUIC suppression for zero AI/browser WARP leaks, per-session localhost RFC 1929 auth, SPKI pinning, and 1-tap routing overrides for AI platforms (`ChatGPT`, `Gemini`, `Claude`) and messaging.
+* **Official Linux x64 Support + Resumable Updates:** First-class `.deb` and portable `.tar.gz` Linux packages with `Linux TUN` (`pkexec`/`root`), GNOME & KDE Plasma proxy integration, and ABI-aware **resumable (`HTTP Range 206`) SHA-256 verified** in-app updates across Android, Windows, and Linux.
+* **SlipNet DNS Pro & Blackout Toolkit:** CIDR & custom range scanning (`Iran ISP Leak`, `Gaming`, `Cloudflare Subnet`, `Global Anycast`), real `DoT (:853)` & `DoH` checks, zero-ICMP Port-53 poisoning scanner (`10.10.34.x`), `slipnet://` importer, 1-tap `tg://socks`, real MTProto `ee` FakeTLS prober, and QR Hotspot sharing (`0.0.0.0`).
+* **Spatial OS UI & Connectivity Suite:** Aether v2.5.0 with Akamai TLS ClientHello cascade, Mozilla **Firefox VPN** (`Fastly HTTP/2-3` + 50 GB monthly quota + Irancell Aether Bridge), Local TCP SNI DPI Desync, STUN NAT Detector, multi-CDN Clean-IP scanner, real **Ookla + Cloudflare Bufferbloat Speedtest**, and 1-click **Cloudflare Worker Deployer**.
+* **Modern Protocols, Cross-Device Sync & Accessibility:** `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`, `TUIC v5`, `AnyTLS`, `WireGuard` (`sing-box 1.14+` `endpoints`), `Reality`, `XHTTP`, JSON/QR/URI export (`pnifox://backup/v1/...`), TalkBack accessibility telemetry batching, `PARTIAL_WAKE_LOCK` proxy hardening, automatic Android Captive Portal bypass, and strict leak-free `WinTUN` (`strict_route` + IPv6 suppression).
 
 ---
 
@@ -151,11 +168,11 @@ sha256sum -c SHA256SUMS.txt
 
 ```mermaid
 flowchart TB
-    UI["app (Android Jetpack Compose)  |  desktop (Compose Multiplatform Win)"]
-    Features["feature/*: home · servers · dns · mhr · scanner · stats · settings"]
-    Shared["core:model & core:shared (ConfigBuilders, AetherArgBuilder, Parsers, Updater, Diagnostics)"]
-    Platform["core:vpn / core:database / core:network (Android VpnService & TUN)  |  desktop.core (WinTUN & SysProxy)"]
-    Cores["Native Engines: Aether · Xray-core · sing-box 1.14+ · mhrv-rs · dnstt · Psiphon · Tor · Firefox VPN · hev-socks5-tunnel"]
+    UI["app (Android Jetpack Compose)  |  desktop (Compose Multiplatform Win & Linux)"]
+    Features["feature/*: home (pnifox-core / Aether) · servers · dns · mhr · scanner · stats · settings"]
+    Shared["core:model & core:shared (ConfigBuilders, AetherArgBuilder, WorkerDeployer, Updater, Diagnostics)"]
+    Platform["core:vpn / core:database / core:network (Android VpnService & PniProxyService)  |  desktop.core (WinTUN / Linux TUN & SysProxy)"]
+    Cores["Native Engines: pnifox-core (Go v1.0.1) · Aether · Xray-core · sing-box 1.14+ · mhrv-rs · Psiphon · Opera VPN · Tor · Firefox VPN · hev-socks5-tunnel"]
 
     UI --> Features
     Features --> Shared
@@ -170,18 +187,22 @@ flowchart TB
 ```text
 pni-vpn/
 ├── app/                   # Android Jetpack Compose client, QS Tile, deep-link schemes, FileProvider updater
-├── desktop/               # Windows Compose Desktop client, WinTUN TUN bridge, System Proxy & unit tests
+├── desktop/               # Windows & Linux Compose Desktop client, WinTUN/Linux TUN, GNOME/KDE & Win SysProxy
 ├── core/
-│   ├── model/             # Shared Kotlin data models & enums
-│   ├── shared/            # Config builders, Aether CLI builder, ShareLinkParser, Updater, DiagnosticReportBuilder
+│   ├── model/             # Shared Kotlin data models, SlipNet DNS presets & connection enums
+│   ├── shared/            # Config builders, PnifoxCoreControlClient, CloudflareWorkerDeployer, Updater, Diagnostics
 │   ├── database/          # Android Room DB + DataStore repositories
-│   ├── network/           # Network utilities & tests
-│   ├── ui/                # Shared Compose theme, Vazirmatn fonts, mascot, log & telemetry widgets
-│   └── vpn/               # Android VpnService, TProxyService (hev-socks5-tunnel), NativeProcessManager
-├── feature/               # Modular UI & ViewModels (home, servers, mhr, dns, scanner, stats, settings)
-├── core-go/               # Go sidecar cores (singbox-lantern, xray-scanner)
-├── scripts/               # Core asset fetchers & cross-compile scripts (Android NDK & Windows)
-└── .github/               # Issue/PR forms, release notes & CI/CD build workflows
+│   ├── network/           # Network utilities, ConfigShareExporter & tests
+│   ├── ui/                # Shared Compose theme, Spatial OS components, Vazirmatn fonts, mascot, log & telemetry
+│   └── vpn/               # Android VpnService, PniProxyService, TProxyService (hev-socks5-tunnel), NativeProcessManager
+├── feature/               # Modular UI & ViewModels (home / PnifoxCoreScreen, servers, mhr, dns, scanner, stats, settings)
+├── core-go/
+│   ├── pnifox-core/       # Pure-Go v1.0.1 anti-censorship core (MASQUE H3/H2, Gateway Cache, CleanExit, Native TUN, UDP)
+│   ├── singbox-lantern/   # sing-box sidecar wrapper
+│   └── xray-scanner/      # Xray scanner & SNI spoof core
+├── docs/                  # GitHub Pages website, interactive guides & assets
+├── scripts/               # Core asset fetchers & cross-compile scripts (Android NDK, Windows & Linux x64)
+└── .github/               # Issue/PR forms, bilingual release notes & CI/CD build workflows
 ```
 
 </details>
@@ -195,14 +216,21 @@ pni-vpn/
 <details>
 <summary><strong>پیش‌نیازها و دستورات بیلد و تست / Prerequisites, Build &amp; Test Commands</strong></summary>
 
-* **JDK 17** · **Android SDK (API 35)** + NDK (for native Android binaries) · **Go 1.22+** (optional for `core-go`)
+* **JDK 17** · **Android SDK (API 35)** + NDK (for native Android binaries) · **Go 1.26+** (for `core-go/pnifox-core` and sidecar cores)
 
 ```bash
+# Run Go core tests (pnifox-core)
+(cd core-go/pnifox-core && go test ./...)
+
 # Run JVM shared & desktop unit tests
 ./gradlew :core:model:test :core:shared:test :desktop:test
 
 # Run Android module unit tests & compile debug APK
 ./gradlew :core:network:testDebugUnitTest :core:vpn:testDebugUnitTest :app:compileDebugKotlin
+
+# Linux x64: fetch native cores & package distributable
+bash scripts/fetch-linux-cores.sh
+./gradlew :desktop:packageReleaseDeb :desktop:createReleaseDistributable
 ```
 
 ```powershell

@@ -650,9 +650,17 @@ func main() {
 					primaryTimeout := 3500 * time.Millisecond
 					fallbackTimeout := 3 * time.Second
 					if !isExplicitClean {
-						cleanAttemptTimeout = 2500 * time.Millisecond
-						primaryTimeout = 1500 * time.Millisecond
-						fallbackTimeout = 1500 * time.Millisecond
+						if *globalCleanExit {
+							// When Global Clean Exit is enabled, ensure primary + fallback budget
+							// never starves Psiphon fallback and leaks a WARP IR IP.
+							cleanAttemptTimeout = 6 * time.Second
+							primaryTimeout = 2 * time.Second
+							fallbackTimeout = 3500 * time.Millisecond
+						} else {
+							cleanAttemptTimeout = 4 * time.Second
+							primaryTimeout = 1500 * time.Millisecond
+							fallbackTimeout = 2 * time.Second
+						}
 					}
 					var lastErr error
 					for {
@@ -668,7 +676,7 @@ func main() {
 								return socks.DialViaUpstream(rctx, proxyAddr, addr)
 							},
 							func(pctx context.Context, primaryAddr string) error {
-								pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "1.1.1.1:443")
+								pc, perr := socks.DialViaUpstream(pctx, primaryAddr, "cloudflare.com:443")
 								if perr == nil && pc != nil {
 									_ = pc.Close()
 								}

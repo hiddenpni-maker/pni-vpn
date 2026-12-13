@@ -20,6 +20,7 @@ import ir.pnifox.core.vpn.SpeedTestSnapshot
 import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.core.vpn.VpnStateHolder
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -146,7 +147,7 @@ class StatsViewModel @Inject constructor(
                     server = server,
                     viaSystemVpn = false,
                     routeMode = routeMode,
-                    onProgress = { snap -> speedTestFlow.value = snap },
+                    onProgress = { snap -> if (isActive) speedTestFlow.value = snap },
                 )
                 if (result.phase == SpeedTestPhase.DONE) {
                     speedTestHistoryFlow.value = (listOf(result) + speedTestHistoryFlow.value).take(5)

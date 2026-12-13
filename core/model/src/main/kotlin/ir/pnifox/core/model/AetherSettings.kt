@@ -31,7 +31,7 @@ enum class AetherScanMode(val cliValue: String, val label: String) {
     TURBO("turbo", "Turbo"),
     BALANCED("balanced", "Balanced"),
     THOROUGH("thorough", "Thorough"),
-    VERIFIED("verified", "Verified"),
+    STEALTH("stealth", "Stealth"),
     IRONCLAD("ironclad", "Ironclad"),
 }
 

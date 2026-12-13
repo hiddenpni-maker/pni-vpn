@@ -104,13 +104,19 @@ fun DesktopSpeedTestCard(
     val normSpeed = if (snap.liveMbps <= 0.0) 0f else (ln(1.0 + snap.liveMbps) / ln(251.0)).toFloat().coerceIn(0f, 1f)
     val animatedSweep by animateFloatAsState(targetValue = normSpeed, animationSpec = tween(180))
 
-    val pulseTransition = rememberInfiniteTransition()
-    val pulsePhase by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-    )
-    val glowAlpha = 0.35f + 0.45f * (0.5f + 0.5f * sin(pulsePhase * 2.0 * PI).toFloat())
+    val pulsePhaseState = if (isIdle) {
+        val pulseTransition = rememberInfiniteTransition()
+        pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        )
+    } else {
+        null
+    }
+    val glowAlpha = pulsePhaseState?.let {
+        0.35f + 0.45f * (0.5f + 0.5f * sin(it.value * 2.0 * PI).toFloat())
+    } ?: 0.5f
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(

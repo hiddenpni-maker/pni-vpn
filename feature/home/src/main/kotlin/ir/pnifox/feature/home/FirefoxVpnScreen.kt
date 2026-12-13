@@ -226,11 +226,18 @@ class FirefoxVpnViewModel @Inject constructor(
             panelStateFlow.update { it.copy(isLoading = true) }
             val ok = processManager.ensureFirefoxPanelDaemon()
             if (!ok) {
+                val otherConnected = vpnController.tunnelState.value is TunnelState.Connected ||
+                    vpnController.tunnelState.value is TunnelState.Connecting
+                val msg = if (otherConnected) {
+                    "پورت 10820 در اختیار اتصال فعال دیگر است؛ برای مدیریت حساب فایرفاکس ابتدا اتصال فعلی را قطع کنید."
+                } else {
+                    "هسته فایرفاکس وی‌پی‌ان (libfirefoxvpn.so) در این بیلد پیدا نشد."
+                }
                 panelStateFlow.update {
                     it.copy(
                         daemonReady = false,
                         isLoading = false,
-                        bannerMessage = "هسته فایرفاکس وی‌پی‌ان (libfirefoxvpn.so) در این بیلد پیدا نشد.",
+                        bannerMessage = msg,
                         bannerIsError = true,
                     )
                 }
@@ -290,7 +297,17 @@ class FirefoxVpnViewModel @Inject constructor(
         }
         viewModelScope.launch {
             panelStateFlow.update { it.copy(isSubmittingSignIn = true, bannerMessage = "", bannerIsError = false) }
-            processManager.ensureFirefoxPanelDaemon()
+            val panelOk = processManager.ensureFirefoxPanelDaemon()
+            if (!panelOk) {
+                panelStateFlow.update {
+                    it.copy(
+                        isSubmittingSignIn = false,
+                        bannerMessage = "پنل داخلی فایرفاکس آماده نیست (اگر به هسته دیگری وصل هستید ابتدا آن را قطع کنید).",
+                        bannerIsError = true,
+                    )
+                }
+                return@launch
+            }
             val res = panelClient.startSignIn(email, password)
             res.onSuccess { session ->
                 panelStateFlow.update { it.copy(isSubmittingSignIn = false, signIn = session) }
@@ -316,7 +333,17 @@ class FirefoxVpnViewModel @Inject constructor(
                     bannerIsError = false,
                 )
             }
-            processManager.ensureFirefoxPanelDaemon()
+            val panelOk = processManager.ensureFirefoxPanelDaemon()
+            if (!panelOk) {
+                panelStateFlow.update {
+                    it.copy(
+                        isSubmittingSignIn = false,
+                        bannerMessage = "پنل داخلی فایرفاکس آماده نیست (اگر به هسته دیگری وصل هستید ابتدا آن را قطع کنید).",
+                        bannerIsError = true,
+                    )
+                }
+                return@launch
+            }
             panelClient.startBrowserSignIn(email, sessionToken).onSuccess { session ->
                 panelStateFlow.update { it.copy(isSubmittingSignIn = false, signIn = session) }
                 pollSignInUntilPausedOrDone(session.id)
@@ -365,9 +392,26 @@ class FirefoxVpnViewModel @Inject constructor(
     private fun pollSignInUntilPausedOrDone(id: String) {
         signInPollJob?.cancel()
         signInPollJob = viewModelScope.launch {
+            var consecutiveErrors = 0
             repeat(180) {
                 delay(900L)
-                val next = panelClient.getSignIn(id).getOrNull() ?: return@launch
+                val next = panelClient.getSignIn(id).getOrNull()
+                if (next == null) {
+                    consecutiveErrors++
+                    if (consecutiveErrors >= 3) {
+                        panelStateFlow.update {
+                            it.copy(
+                                signIn = null,
+                                isSubmittingSignIn = false,
+                                bannerMessage = "ارتباط با هسته داخلی فایرفاکس قطع شد؛ دوباره تلاش کنید.",
+                                bannerIsError = true,
+                            )
+                        }
+                        return@launch
+                    }
+                    return@repeat
+                }
+                consecutiveErrors = 0
                 panelStateFlow.update { it.copy(signIn = next) }
                 when (next.step) {
                     "done" -> {

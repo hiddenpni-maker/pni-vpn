@@ -57,7 +57,7 @@ build_pnifox_core() {
   local abi="$1" goarch="$2" clang_target="$3" goarm="${4:-}"
   mkdir -p "$JNI_OUT/$abi"
   echo "  -> libpnifoxcore.so for $abi"
-  CGO_ENABLED=1 GOOS=android GOARCH="$goarch" GOARM="$goarm" CC="$BIN/${clang_target}24-clang$EXT"     go build -tags PSIPHON_DISABLE_QUIC -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$JNI_OUT/$abi/libpnifoxcore.so" ./cmd/pnifox-core
+  CGO_ENABLED=1 GOOS=android GOARCH="$goarch" GOARM="$goarm" CC="$BIN/${clang_target}24-clang$EXT"     go build -tags PSIPHON_DISABLE_QUIC -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" -o "$JNI_OUT/$abi/libpnifoxcore.so" ./cmd/pnifox-core
 }
 
 build_pnifox_core arm64-v8a arm64 aarch64-linux-android

@@ -115,7 +115,9 @@ jobs:
 
       - name: Run Shared & Android Tests and Build Release APKs
         shell: bash
-        run: gradle --no-daemon --stacktrace :core:model:test :core:shared:test testDebugUnitTest assembleRelease
+        run: |
+          gradle --no-daemon --stacktrace :core:model:test :core:shared:test testDebugUnitTest
+          gradle --no-daemon --stacktrace assembleRelease
 
       - name: Prepare Release APKs & SHA-256 Checksums
         shell: bash

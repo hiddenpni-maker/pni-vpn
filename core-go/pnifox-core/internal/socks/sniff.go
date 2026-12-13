@@ -146,3 +146,8 @@ func extractHTTPHost(data []byte) string {
 	}
 	return ""
 }
+
+// ExtractHostFromPayload exports TLS SNI / HTTP Host sniffing for Layer-3 TUN engines.
+func ExtractHostFromPayload(data []byte) string {
+	return extractHostFromPayload(data)
+}

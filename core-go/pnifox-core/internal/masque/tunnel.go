@@ -58,6 +58,12 @@ type Config struct {
 	STUNPreamble   antidpi.STUNPreambleConfig
 	FragConfig     antidpi.FragmentConfig
 	ConnectTimeout time.Duration
+	// CustomTCPDial optionally overrides the TCP dialer for MASQUE HTTP/2 (used by MASQUE-in-MASQUE).
+	CustomTCPDial  func(ctx context.Context, network, addr string) (net.Conn, error)
+	// CustomPacketConn optionally overrides the UDP PacketConn for MASQUE HTTP/3 (used by MASQUE-in-MASQUE).
+	CustomPacketConn func(ctx context.Context, remoteAddr *net.UDPAddr) (net.PacketConn, error)
+	// GatewayCachePath optionally caches the last fast-working outer MASQUE edge+port for <500ms reconnect.
+	GatewayCachePath string
 	Logf           func(format string, args ...any)
 }
 
@@ -154,7 +160,16 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 	var rawPktConn net.PacketConn
 	var pktConn net.PacketConn
 	usingHandshakeVia := strings.TrimSpace(cfg.HandshakeVia) != ""
-	if usingHandshakeVia {
+	if cfg.CustomPacketConn != nil {
+		usingHandshakeVia = false
+		logf("[masque/h3-mim] dialing inner QUIC %s via outer tunnel (sni=%s)", endpoint, sni)
+		cPkt, cErr := cfg.CustomPacketConn(ctx, remoteUDP)
+		if cErr != nil {
+			return nil, fmt.Errorf("masque: custom packet conn %s: %w", endpoint, cErr)
+		}
+		rawPktConn = cPkt
+		pktConn = cPkt
+	} else if usingHandshakeVia {
 		logf("[masque/h3] initiating QUIC handshake via SOCKS5 UDP proxy %s (for foreign-IP migration)...", cfg.HandshakeVia)
 		s5Conn, sErr := dialSOCKS5UDP(ctx, cfg.HandshakeVia)
 		if sErr != nil {
@@ -165,7 +180,7 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 			pktConn = s5Conn
 		}
 	}
-	if !usingHandshakeVia {
+	if rawPktConn == nil {
 		uConn, lErr := net.ListenUDP(udpNetwork, nil)
 		if lErr != nil {
 			return nil, fmt.Errorf("masque: listen udp: %w", lErr)
@@ -195,10 +210,16 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 		CurvePreferences:   []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
 	}
 
+	initPktSize := uint16(DefaultQUICInitialPacketSize)
+	disablePMTUD := false
+	if cfg.CustomPacketConn != nil {
+		initPktSize = 1200
+		disablePMTUD = true
+	}
 	quicCfg := &quic.Config{
 		EnableDatagrams:             true,
-		InitialPacketSize:           DefaultQUICInitialPacketSize,
-		DisablePathMTUDiscovery:     false,
+		InitialPacketSize:           initPktSize,
+		DisablePathMTUDiscovery:     disablePMTUD,
 		KeepAlivePeriod:             8 * time.Second,
 		MaxIdleTimeout:              20 * time.Second,
 		HandshakeIdleTimeout:        timeout,

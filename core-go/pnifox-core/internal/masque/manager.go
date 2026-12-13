@@ -60,15 +60,20 @@ func (m *ManagedTunnel) connectBest(ctx context.Context) error {
 		return m.connectH2Best(ctx)
 	case "h3":
 		return m.connectH3Best(ctx)
-	default: // "auto": try H3 (QUIC + STUN multi-port) first, unless recently demoted for post-handshake UDP stall
+	default: // "auto": try H3 (QUIC + STUN multi-port) first; if temporarily demoted, try H2 and immediately recover to H3 if H2 fails
 		if time.Now().Unix() < m.h3DemoteUntilUnix.Load() {
-			m.cfg.Logf("[masque] H3 temporarily demoted after post-handshake UDP throttle; connecting via native H2 (TCP+Fragment)...")
-			return m.connectH2Best(ctx)
+			m.cfg.Logf("[masque] H3 temporarily demoted after verified UDP stall; trying native H2...")
+			if err := m.connectH2Best(ctx); err == nil {
+				return nil
+			} else {
+				m.cfg.Logf("[masque] native H2 unavailable (%v); clearing H3 demotion and reconnecting via H3+STUN...", err)
+				m.h3DemoteUntilUnix.Store(0)
+			}
 		}
 		if err := m.connectH3Best(ctx); err == nil {
 			return nil
 		} else {
-			m.cfg.Logf("[masque] H3 (QUIC+STUN) unavailable (%v); falling back to native H2 (TCP+Fragment)...", err)
+			m.cfg.Logf("[masque] H3 (QUIC+STUN) unavailable (%v); falling back to native H2...", err)
 		}
 		return m.connectH2Best(ctx)
 	}
@@ -76,13 +81,56 @@ func (m *ManagedTunnel) connectBest(ctx context.Context) error {
 
 func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 	cfg := m.cfg
+	if cfg.CustomPacketConn == nil && strings.TrimSpace(cfg.Endpoint) == "" && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+		if cached, ok := LoadGatewayCache(cfg.GatewayCachePath, DefaultGatewayCacheTTL); ok && (cached.Transport == "" || cached.Transport == "h3") {
+			tryCfg := cfg
+			tryCfg.Endpoint = cached.Endpoint
+			cfg.Logf("[masque/cache] fast-connecting cached gateway %s...", cached.Endpoint)
+			cacheCtx, cacheCancel := context.WithTimeout(ctx, 4*time.Second)
+			t, err := Connect(cacheCtx, tryCfg)
+			cacheCancel()
+			if err == nil {
+				m.cfg.Endpoint = cached.Endpoint
+				m.setActive(t, "h3")
+				_ = SaveGatewayCache(cfg.GatewayCachePath, cached.Endpoint, "h3")
+				return nil
+			} else {
+				cfg.Logf("[masque/cache] cached gateway %s unavailable (%v); scanning fresh edges...", cached.Endpoint, err)
+			}
+		}
+	}
 	if strings.TrimSpace(cfg.Endpoint) != "" {
 		if t, err := Connect(ctx, cfg); err == nil {
 			m.setActive(t, "h3")
+			if cfg.CustomPacketConn == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+				_ = SaveGatewayCache(cfg.GatewayCachePath, cfg.Endpoint, "h3")
+			}
 			return nil
 		} else {
 			cfg.Logf("[masque/h3] direct endpoint %s failed (%v); scanning multi-port QUIC+STUN edges...", cfg.Endpoint, err)
 		}
+	}
+
+	if cfg.CustomPacketConn != nil {
+		fallbackEdges := []string{
+			"162.159.198.2:443",
+			"162.159.199.2:443",
+			"162.159.198.1:443",
+			"162.159.199.1:443",
+		}
+		var lastErr error
+		for _, ep := range fallbackEdges {
+			tryCfg := cfg
+			tryCfg.Endpoint = ep
+			t, err := Connect(ctx, tryCfg)
+			if err == nil {
+				m.cfg.Endpoint = ep
+				m.setActive(t, "h3")
+				return nil
+			}
+			lastErr = err
+		}
+		return fmt.Errorf("all inner MiM H3 edges failed: %w", lastErr)
 	}
 
 	cands := ScanH3Endpoints(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, 24, 3, 8, 3000*time.Millisecond)
@@ -98,6 +146,9 @@ func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 		if err == nil {
 			m.cfg.Endpoint = c.Endpoint
 			m.setActive(t, "h3")
+			if cfg.CustomPacketConn == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+				_ = SaveGatewayCache(cfg.GatewayCachePath, c.Endpoint, "h3")
+			}
 			return nil
 		}
 		lastErr = err
@@ -133,6 +184,9 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 		if err == nil {
 			m.cfg.Endpoint = ep
 			m.setActive(t, "h2")
+			if cfg.CustomTCPDial == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+				_ = SaveGatewayCache(cfg.GatewayCachePath, ep, "h2")
+			}
 			return nil
 		}
 		lastErr = err
@@ -287,11 +341,17 @@ func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (
 	}
 	if ctx.Err() != context.Canceled && !isUnroutableMapDNSFakeIP(addr) && isLikelyTunnelTimeout(err) {
 		if activeMode == "h3" && (strings.EqualFold(strings.TrimSpace(m.cfg.Transport), "auto") || strings.TrimSpace(m.cfg.Transport) == "") {
-			if hits := m.consecH3Timeouts.Add(1); hits >= 2 {
+			if hits := m.consecH3Timeouts.Add(1); hits >= 4 {
 				m.consecH3Timeouts.Store(0)
-				m.h3DemoteUntilUnix.Store(time.Now().Add(10 * time.Minute).Unix())
-				m.cfg.Logf("[masque] H3 (UDP) stalled post-handshake (2 consecutive timeouts); demoting H3 for 10m and switching to H2 (TCP+Fragment)...")
-				go func(dead LiveTunnel) { _ = dead.Close() }(t)
+				go func(cand LiveTunnel) {
+					if verifyTunnelDataPlane(context.Background(), cand) {
+						// Tunnel itself is healthy (1.1.1.1/8.8.8.8 reachable); timeouts were unreachable target hosts.
+						return
+					}
+					m.h3DemoteUntilUnix.Store(time.Now().Add(2 * time.Minute).Unix())
+					m.cfg.Logf("[masque] H3 (UDP) data-plane verified dead after 4 timeouts; reconnecting...")
+					_ = cand.Close()
+				}(t)
 				return nil, err
 			}
 		}

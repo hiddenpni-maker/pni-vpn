@@ -41,8 +41,8 @@ func ProbeNetwork(ctx context.Context, targetHostPort, sni string) Diagnosis {
 	if targetHostPort == "" {
 		targetHostPort = "162.159.198.1:443"
 	}
-	if sni == "" {
-		sni = "cloudflareaccess.com"
+	if sni == "" || sni == "cloudflareaccess.com" {
+		sni = "cdnjs.cloudflare.com"
 	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -107,6 +107,19 @@ func SelectStrategy(directOK, splitOK, udpOK bool, directRTT, splitRTT time.Dura
 			PreWarmTTL:  9 * time.Second,
 			SummaryEn:   fmt.Sprintf("UDP restricted on this ISP -> TLS Record Split + 9s Proactive Pre-Freeze Rotation (RTT %s)", splitRTT.Round(time.Millisecond)),
 			SummaryFa:   fmt.Sprintf("روی این اپراتور UDP محدود است ← شکست رکورد TLS + چرخش پیش‌گیرانه ۹ ثانیه‌ای (پینگ %s)", splitRTT.Round(time.Millisecond)),
+		}
+	case directOK && !splitOK:
+		return Diagnosis{
+			Strategy:    StrategyDirectFast,
+			DirectTLSOK: directOK,
+			SplitTLSOK:  splitOK,
+			UDPOpen:     udpOK,
+			DirectRTT:   directRTT,
+			SplitRTT:    splitRTT,
+			FragConfig:  antidpi.FragmentConfig{Enabled: false},
+			PreWarmTTL:  12 * time.Second,
+			SummaryEn:   fmt.Sprintf("Plain TLS OK (%s) while fragmented ClientHello dropped -> Direct unfragmented TLS", directRTT.Round(time.Millisecond)),
+			SummaryFa:   fmt.Sprintf("TLS عادی سالم (%s) و فرگمنت دراپ می‌شود ← استفاده از TLS مستقیم بدون فرگمنت", directRTT.Round(time.Millisecond)),
 		}
 	case directOK && splitOK:
 		return Diagnosis{

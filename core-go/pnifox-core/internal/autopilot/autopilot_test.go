@@ -28,3 +28,13 @@ func TestSelectStrategyHealthyNetwork(t *testing.T) {
 		t.Fatalf("expected %s, got %s", StrategyRecordSplitLight, diag.Strategy)
 	}
 }
+
+func TestSelectStrategyDirectOnlyDisablesFragmentation(t *testing.T) {
+	d := SelectStrategy(true, false, true, 120*time.Millisecond, 0)
+	if d.Strategy != StrategyDirectFast {
+		t.Fatalf("expected StrategyDirectFast, got %s", d.Strategy)
+	}
+	if d.FragConfig.Enabled {
+		t.Fatalf("expected FragConfig.Enabled=false when direct TLS succeeds and split fails")
+	}
+}

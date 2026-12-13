@@ -3,7 +3,6 @@ package identity
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -14,16 +13,18 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 
 	"ir.pnifox/pnifox-core/internal/antidpi"
 )
 
 const (
-	// DefaultMasqueAPIBase is the Cloudflare WARP API version supporting secp256r1 MASQUE enrollment.
-	DefaultMasqueAPIBase = "https://api.cloudflareclient.com/v0a4471"
-	// DefaultMasqueSNI is the official Cloudflare consumer MASQUE SNI.
-	DefaultMasqueSNI = "consumer-masque.cloudflareclient.com"
+	// DefaultMasqueAPIBase is Cloudflare's current WARP API hostname (since 2026.6.0),
+	// reachable on Cloudflare edges (104.24.4.6 / 104.18.0.6) even when api.cloudflareclient.com is SNI-blocked.
+	DefaultMasqueAPIBase = "https://api.devices.cloudflare.com/v0a4471"
+	// LegacyMasqueAPIBase is the fallback Cloudflare WARP API hostname.
+	LegacyMasqueAPIBase = "https://api.cloudflareclient.com/v0a4471"
+	// DefaultMasqueSNI uses www.cloudflare.com to avoid SNI blocks on consumer-masque.cloudflareclient.com.
+	DefaultMasqueSNI = "www.cloudflare.com"
 )
 
 // ExtractECDSAPublicKeySPKIB64 derives the base64-encoded PKIX (SPKI) DER public key
@@ -72,17 +73,7 @@ func EnrollMasqueWithDialer(ctx context.Context, apiBase string, id *Identity, f
 	}
 	bodyBytes, _ := json.Marshal(payload)
 
-	dialFn := func(dctx context.Context, network, addr string) (net.Conn, error) {
-		if customDial != nil {
-			return customDial(dctx, network, addr)
-		}
-		return dialCloudflareAPI(dctx, addr, fragCfg)
-	}
-	tr := &http.Transport{
-		DialContext:     dialFn,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-	}
-	client := &http.Client{Transport: tr, Timeout: 12 * time.Second}
+	client := newCloudflareAPIClient(fragCfg, customDial)
 
 	endpointURL := fmt.Sprintf("%s/reg/%s", strings.TrimRight(apiBase, "/"), id.DeviceID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, endpointURL, bytes.NewReader(bodyBytes))
@@ -206,21 +197,81 @@ func EnsureMasqueEnrolledWithProxy(ctx context.Context, path, zeroTrustJWT strin
 		}
 	}
 
-	tryFull := func(d DialContextFunc) (*Identity, error) {
-		fresh, err := RegisterFreshWithDialer(ctx, DefaultMasqueAPIBase, zeroTrustJWT, fragCfg, d)
+	tryFullBase := func(apiBase string, d DialContextFunc) (*Identity, error) {
+		fresh, err := RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, fragCfg, d)
 		if err != nil {
 			return nil, err
 		}
 		// Persist Step-1 identity immediately so retries resume at Step-2 PATCH
 		// instead of creating duplicate accounts and hitting Cloudflare rate limits.
 		_ = Save(path, fresh)
-		return EnrollMasqueWithDialer(ctx, DefaultMasqueAPIBase, fresh, fragCfg, d)
+		return EnrollMasqueWithDialer(ctx, apiBase, fresh, fragCfg, d)
 	}
 
-	enrolled, err := tryFull(nil)
+	enrolled, err := tryFullBase(DefaultMasqueAPIBase, nil)
+	if err != nil {
+		if legEnrolled, legErr := tryFullBase(LegacyMasqueAPIBase, nil); legErr == nil {
+			enrolled = legEnrolled
+			err = nil
+		}
+	}
 	if err != nil && proxyDial != nil {
-		if pEnrolled, pErr := tryFull(proxyDial); pErr == nil {
+		if pEnrolled, pErr := tryFullBase(DefaultMasqueAPIBase, proxyDial); pErr == nil {
 			enrolled = pEnrolled
+			err = nil
+		} else if pLeg, pLegErr := tryFullBase(LegacyMasqueAPIBase, proxyDial); pLegErr == nil {
+			enrolled = pLeg
+			err = nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := Save(path, enrolled); err != nil {
+		return nil, fmt.Errorf("save masque identity: %w", err)
+	}
+	return enrolled, nil
+}
+
+// EnsureMasqueEnrolledViaDialer loads an existing MASQUE identity from path, or registers and
+// enrolls a fresh device exclusively through customDial (used by MASQUE-in-MASQUE to enroll the
+// inner identity via the outer MASQUE tunnel).
+func EnsureMasqueEnrolledViaDialer(ctx context.Context, path, zeroTrustJWT string, customDial DialContextFunc) (*Identity, error) {
+	if customDial == nil {
+		return nil, errors.New("ensure masque via dialer: nil customDial")
+	}
+	noFrag := antidpi.FragmentConfig{Enabled: false}
+	if existing, err := Load(path); err == nil && existing != nil {
+		if existing.MasqueEnrolled && existing.IPv4 != "" && existing.MasqueKeyPEM != "" {
+			return existing, nil
+		}
+		if existing.DeviceID != "" && existing.Token != "" {
+			enrolled, enrollErr := EnrollMasqueWithDialer(ctx, DefaultMasqueAPIBase, existing, noFrag, customDial)
+			if enrollErr == nil {
+				_ = Save(path, enrolled)
+				return enrolled, nil
+			}
+			if isPermanentAuthOrNotFound(enrollErr) {
+				_ = Reset(path)
+			} else {
+				return nil, enrollErr
+			}
+		}
+	}
+
+	tryFullBase := func(apiBase string) (*Identity, error) {
+		fresh, err := RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, noFrag, customDial)
+		if err != nil {
+			return nil, err
+		}
+		_ = Save(path, fresh)
+		return EnrollMasqueWithDialer(ctx, apiBase, fresh, noFrag, customDial)
+	}
+
+	enrolled, err := tryFullBase(DefaultMasqueAPIBase)
+	if err != nil {
+		if legEnrolled, legErr := tryFullBase(LegacyMasqueAPIBase); legErr == nil {
+			enrolled = legEnrolled
 			err = nil
 		}
 	}

@@ -162,46 +162,118 @@ func GenerateLocalKeyMaterial() (wgPrivB64, wgPubB64, masqueKeyPEM, masqueCertPE
 type DialContextFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 var cloudflareAPIFallbackIPs = []string{
+	"104.24.4.6:443",
+	"104.18.0.6:443",
+	"162.159.137.105:443",
+	"162.159.192.1:443",
+	"162.159.193.1:443",
+	"162.159.195.1:443",
 	"104.16.80.230:443",
 	"104.17.143.163:443",
-	"162.159.192.1:443",
 }
 
-// dialCloudflareAPI races system DNS against Cloudflare's known consumer API anycast IPs
-// with TLS ClientHello fragmentation, bypassing Iran ISP DNS poisoning and blocked IPs.
-func dialCloudflareAPI(ctx context.Context, addr string, fragCfg antidpi.FragmentConfig) (net.Conn, error) {
-	host, _, _ := net.SplitHostPort(addr)
-	targets := []string{addr}
-	if strings.EqualFold(strings.TrimSpace(host), "api.cloudflareclient.com") {
+// effectiveEnrollFragmentConfig enforces true TLS ClientHello Record Splitting for direct
+// Cloudflare WARP/MASQUE enrollment so Iran stateful DPI cannot blackhole ServerHello
+// even when the caller started with --tls-record-split=false.
+func effectiveEnrollFragmentConfig(cfg antidpi.FragmentConfig) antidpi.FragmentConfig {
+	out := cfg
+	out.Enabled = true
+	out.TLSRecordSplit = true
+	if out.MinBytes <= 0 || out.MinBytes > 12 {
+		out.MinBytes = 8
+	}
+	if out.MaxBytes < out.MinBytes || out.MaxBytes > 24 {
+		out.MaxBytes = 20
+	}
+	if out.DelayMin <= 0 || out.DelayMin > 5*time.Millisecond {
+		out.DelayMin = 2 * time.Millisecond
+	}
+	if out.DelayMax < out.DelayMin || out.DelayMax > 10*time.Millisecond {
+		out.DelayMax = 6 * time.Millisecond
+	}
+	return out
+}
+
+// dialCloudflareAPITLS races FULL TCP + fragmented TLS handshakes across Cloudflare's
+// consumer API anycast IPs (zero system DNS for api.cloudflareclient.com to avoid WinTUN
+// svchost DNS deadlocks). Racing the full TLS handshake instead of TCP SYN/ACK guarantees
+// that an IP whose TLS ClientHello is blackholed by DPI never wins the race.
+func dialCloudflareAPITLS(ctx context.Context, network, addr string, fragCfg antidpi.FragmentConfig) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	cleanHost := strings.TrimSpace(host)
+	isCloudflareAPI := strings.EqualFold(cleanHost, "api.devices.cloudflare.com") || strings.EqualFold(cleanHost, "api.cloudflareclient.com")
+
+	var targets []string
+	if isCloudflareAPI {
 		targets = append(targets, cloudflareAPIFallbackIPs...)
+	} else {
+		targets = []string{addr}
 	}
 
-	raceCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	effFrag := effectiveEnrollFragmentConfig(fragCfg)
+	raceCtx, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
+
+	type dialAttempt struct {
+		target   string
+		fragment bool
+	}
+	var attempts []dialAttempt
+	if isCloudflareAPI {
+		// Race BOTH plain TLS and TLS Record Split in parallel:
+		// - On ISPs that drop fragmented ClientHello (like Auto-Pilot DIRECT_FAST), plain TLS wins in ~180ms.
+		// - On ISPs that DPI-block plain api.cloudflareclient.com SNI, fragmented TLS Record Split wins.
+		for _, t := range targets {
+			attempts = append(attempts, dialAttempt{target: t, fragment: false})
+			attempts = append(attempts, dialAttempt{target: t, fragment: true})
+		}
+	} else {
+		for _, t := range targets {
+			attempts = append(attempts, dialAttempt{target: t, fragment: false})
+		}
+	}
 
 	type res struct {
 		conn net.Conn
 		err  error
 	}
-	ch := make(chan res, len(targets))
-	for _, t := range targets {
-		target := t
+	ch := make(chan res, len(attempts))
+	for _, a := range attempts {
+		att := a
 		go func() {
-			d := &net.Dialer{Timeout: 6 * time.Second}
-			c, err := d.DialContext(raceCtx, "tcp", target)
-			if err == nil {
-				c = antidpi.WrapFragmentConn(c, fragCfg)
+			d := &net.Dialer{Timeout: 5 * time.Second}
+			rawConn, dialErr := d.DialContext(raceCtx, "tcp", att.target)
+			if dialErr != nil {
+				ch <- res{err: dialErr}
+				return
 			}
-			ch <- res{conn: c, err: err}
+			wrapped := rawConn
+			if att.fragment {
+				wrapped = antidpi.WrapFragmentConn(rawConn, effFrag)
+			}
+			tlsConn := tls.Client(wrapped, &tls.Config{
+				ServerName: cleanHost,
+				MinVersion: tls.VersionTLS12,
+				NextProtos: []string{"http/1.1"},
+			})
+			if hsErr := tlsConn.HandshakeContext(raceCtx); hsErr != nil {
+				_ = tlsConn.Close()
+				ch <- res{err: hsErr}
+				return
+			}
+			ch <- res{conn: tlsConn}
 		}()
 	}
 
 	var lastErr error
-	for i := 0; i < len(targets); i++ {
+	for i := 0; i < len(attempts); i++ {
 		r := <-ch
 		if r.err == nil && r.conn != nil {
 			cancel()
-			remaining := len(targets) - 1 - i
+			remaining := len(attempts) - 1 - i
 			if remaining > 0 {
 				go func(rem int) {
 					for j := 0; j < rem; j++ {
@@ -218,9 +290,29 @@ func dialCloudflareAPI(ctx context.Context, addr string, fragCfg antidpi.Fragmen
 		}
 	}
 	if lastErr == nil {
-		lastErr = errors.New("all Cloudflare API targets failed")
+		lastErr = errors.New("all Cloudflare API TLS targets failed")
 	}
 	return nil, lastErr
+}
+
+// newCloudflareAPIClient returns an HTTP client for Cloudflare WARP/MASQUE enrollment.
+// When customDial is nil, HTTPS calls use dialCloudflareAPITLS (full TLS race + TLS Record Split).
+func newCloudflareAPIClient(fragCfg antidpi.FragmentConfig, customDial DialContextFunc) *http.Client {
+	tr := &http.Transport{
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		ForceAttemptHTTP2: false,
+	}
+	if customDial != nil {
+		tr.DialContext = func(dctx context.Context, network, addr string) (net.Conn, error) {
+			return customDial(dctx, network, addr)
+		}
+	} else {
+		tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+		tr.DialTLSContext = func(dctx context.Context, network, addr string) (net.Conn, error) {
+			return dialCloudflareAPITLS(dctx, network, addr, fragCfg)
+		}
+	}
+	return &http.Client{Transport: tr, Timeout: 14 * time.Second}
 }
 
 // RegisterFresh registers a new WARP or Cloudflare Zero Trust (Teams) device via Cloudflare API.
@@ -249,17 +341,7 @@ func RegisterFreshWithDialer(ctx context.Context, apiBase, zeroTrustJWT string, 
 	}
 	bodyBytes, _ := json.Marshal(payload)
 
-	dialFn := func(dctx context.Context, network, addr string) (net.Conn, error) {
-		if customDial != nil {
-			return customDial(dctx, network, addr)
-		}
-		return dialCloudflareAPI(dctx, addr, fragCfg)
-	}
-	tr := &http.Transport{
-		DialContext:     dialFn,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-	}
-	client := &http.Client{Transport: tr, Timeout: 12 * time.Second}
+	client := newCloudflareAPIClient(fragCfg, customDial)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(apiBase, "/")+"/reg", bytes.NewReader(bodyBytes))
 	if err != nil {

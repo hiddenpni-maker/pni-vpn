@@ -149,6 +149,8 @@ func ensurePort(host, defaultPort string) string {
 func tuneTCP(conn net.Conn) {
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
+		_ = tc.SetReadBuffer(256 * 1024)
+		_ = tc.SetWriteBuffer(256 * 1024)
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)
 	}
@@ -162,18 +164,14 @@ func relayBidirectional(c net.Conn, br *bufio.Reader, up net.Conn) {
 		bufPtr := relayBufPool.Get().(*[]byte)
 		defer relayBufPool.Put(bufPtr)
 		_, _ = io.CopyBuffer(up, br, *bufPtr)
-		if tc, ok := up.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
-		}
+		closeWriteOrDeadline(up)
 	}()
 	go func() {
 		defer wg.Done()
 		bufPtr := relayBufPool.Get().(*[]byte)
 		defer relayBufPool.Put(bufPtr)
 		_, _ = io.CopyBuffer(c, up, *bufPtr)
-		if tc, ok := c.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
-		}
+		closeWriteOrDeadline(c)
 	}()
 	wg.Wait()
 }

@@ -2255,6 +2255,9 @@ class WindowsVpnController(
                 add("--masque-transport"); add("auto")
                 add("--stun-preamble=true")
                 add("--identity"); add(File(store.dataDir, "pnifox-masque-id.json").absolutePath)
+                add("--gateway-cache"); add(File(store.dataDir, "pnifox-gateway-cache.json").absolutePath)
+                add("--psiphon-fallback=true")
+                add("--psiphon-cache"); add(File(store.dataDir, "pnifox-psiphon-cache").absolutePath)
             }
             val effectiveFastUpstreams = buildList {
                 if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)

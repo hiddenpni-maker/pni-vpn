@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -19,14 +20,17 @@ import (
 	"ir.pnifox/pnifox-core/internal/autopilot"
 	"ir.pnifox/pnifox-core/internal/identity"
 	"ir.pnifox/pnifox-core/internal/masque"
+	"ir.pnifox/pnifox-core/internal/psiphonexit"
 	"ir.pnifox/pnifox-core/internal/router"
 	"ir.pnifox/pnifox-core/internal/scanner"
 	"ir.pnifox/pnifox-core/internal/serviceprobe"
 	"ir.pnifox/pnifox-core/internal/socks"
+	"ir.pnifox/pnifox-core/internal/sysproxy"
+	"ir.pnifox/pnifox-core/internal/tun"
 	"ir.pnifox/pnifox-core/internal/tunnel"
 )
 
-const CoreVersion = "pnifox-core v0.7.0"
+const CoreVersion = "pnifox-core v1.0.1"
 
 type exitFlagList []string
 
@@ -52,12 +56,22 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	showVersion := flag.Bool("version", false, "Print pnifox-core version and exit")
-	mode := flag.String("mode", "proxy", "Run mode: autopilot | register | scan | proxy | check | why | masque-test")
+	mode := flag.String("mode", "proxy", "Run mode: interactive | autopilot | register | scan | proxy | check | why | masque-test")
 	allowDirectFallback := flag.Bool("allow-direct-fallback", false, "Allow direct anti-DPI fallback when no tunnel is active (off by default: fail-closed)")
 	nativeMasque := flag.Bool("native-masque", false, "Enable native Go Cloudflare WARP MASQUE HTTP/3 + STUN engine (zero Aether dependency)")
 	masqueEndpoint := flag.String("masque-endpoint", "", "Optional manual Cloudflare MASQUE UDP endpoint (e.g. 162.159.198.1:443)")
 	masqueSNI := flag.String("masque-sni", identity.DefaultMasqueSNI, "SNI host for native MASQUE handshake")
 	masqueTransport := flag.String("masque-transport", "auto", "Native MASQUE transport: auto (H3->H2 fallback) | h3 | h2")
+	enableMiM := flag.Bool("mim", false, "Enable native Go MASQUE-in-MASQUE (double-hop) for standalone clean foreign IP without Opera/Psiphon")
+	mimEndpoint := flag.String("mim-endpoint", "", "Optional Cloudflare MASQUE TCP/443 endpoint for inner MiM hop (e.g. 162.159.199.2:443)")
+	mimIdentityPath := flag.String("mim-identity", "", "Optional separate identity JSON path for inner MiM hop (defaults to <identity>-mim.json)")
+	foreignIP := flag.Bool("foreign-ip", false, "Enable embedded Psiphon-over-MASQUE clean foreign-IP exit (loc != IR, zero external binaries)")
+	countryCode := flag.String("country", "", "Optional ISO-2 country code for --foreign-ip exit (e.g. DE, NL, US, GB; empty = auto fastest)")
+	psiphonCacheDir := flag.String("psiphon-cache", "pnifox-psiphon-cache", "Directory to cache embedded Psiphon server list & datastore")
+	gatewayCachePath := flag.String("gateway-cache", masque.DefaultGatewayCachePath, "Path to persistent MASQUE gateway cache JSON for <500ms reconnect (empty disables)")
+	interactiveFlag := flag.Bool("interactive", false, "Launch interactive CLI menu")
+	systemProxy := flag.Bool("system-proxy", false, "Automatically configure OS system HTTP/HTTPS proxy (zero-admin on Windows) and restore on exit")
+	psiphonFallback := flag.Bool("psiphon-fallback", true, "Automatically fall back to direct embedded Psiphon CDN-fronting if an ISP blocks all Cloudflare MASQUE edges")
 	stunPreamble := flag.Bool("stun-preamble", true, "Send RFC 5389 STUN Binding Requests before QUIC Initial packets to bypass UDP DPI")
 	handshakeVia := flag.String("handshake-via", "", "Optional SOCKS5 UDP proxy (host:port) for initial QUIC handshake before migrating to direct internet")
 	bindAddr := flag.String("bind", "127.0.0.1:10820", "Local SOCKS5 bind address")
@@ -89,7 +103,94 @@ func main() {
 	controlNegative := flag.String("control-negative", "", "Exit name used as negative control (e.g. Iran IP) in --mode check")
 	whyDomain := flag.String("domain", "", "Target domain or IP to inspect in --mode why")
 	controlBind := flag.String("control-bind", "", "Optional localhost authenticated HTTP control API (e.g. 127.0.0.1:10830) for /status and /override")
+	enableTUN := flag.Bool("tun", false, "Enable native Go Layer-3 TUN mode (captures all system TCP+UDP: games, Discord, Telegram; requires Admin/root)")
+	tunName := flag.String("tun-name", tun.DefaultName, "Virtual TUN network interface name")
+	tunMTU := flag.Int("tun-mtu", tun.DefaultMTU, "Virtual TUN network interface MTU")
 	flag.Parse()
+	if *interactiveFlag || strings.EqualFold(strings.TrimSpace(*mode), "interactive") {
+		fmt.Printf("\n=== %s — Interactive Menu ===\n", CoreVersion)
+		fmt.Println("  1) Fast Native MASQUE Proxy (127.0.0.1:10820, max speed + Iran bypass)")
+		fmt.Println("  2) Smart Clean Foreign-IP Proxy (MASQUE fast + Psiphon foreign IP for AI/sanctioned sites)")
+		fmt.Println("  3) Global Foreign-IP Proxy (ALL non-Iran traffic via foreign IP)")
+		fmt.Println("  4) Full-System TUN Mode (Games, Discord, Telegram, All Apps — requires Admin)")
+		fmt.Println("  5) Quick Connection & Foreign-IP Test (masque-test --foreign-ip)")
+		fmt.Println("  6) ISP DPI Auto-Pilot Diagnostic (autopilot)")
+		fmt.Println("  7) Exit")
+		fmt.Print("\nSelect option [1-7]: ")
+		sc := bufio.NewScanner(os.Stdin)
+		choice := ""
+		if sc.Scan() {
+			choice = strings.TrimSpace(sc.Text())
+		}
+		askSysProxy := func() {
+			fmt.Print("Auto-enable Windows System Proxy? [Y/n]: ")
+			if sc.Scan() {
+				ans := strings.ToLower(strings.TrimSpace(sc.Text()))
+				if ans == "" || ans == "y" || ans == "yes" {
+					*systemProxy = true
+				}
+			}
+		}
+		switch choice {
+		case "1":
+			*mode = "proxy"
+			*nativeMasque = true
+			*autoPilotOnStart = true
+			askSysProxy()
+		case "2":
+			*mode = "proxy"
+			*nativeMasque = true
+			*foreignIP = true
+			*autoPilotOnStart = true
+			fmt.Print("Country code (e.g. DE, NL, US, GB — Enter for Auto): ")
+			if sc.Scan() {
+				*countryCode = strings.ToUpper(strings.TrimSpace(sc.Text()))
+			}
+			askSysProxy()
+		case "3":
+			*mode = "proxy"
+			*nativeMasque = true
+			*foreignIP = true
+			*globalCleanExit = true
+			*autoPilotOnStart = true
+			fmt.Print("Country code (e.g. DE, NL, US, GB — Enter for Auto): ")
+			if sc.Scan() {
+				*countryCode = strings.ToUpper(strings.TrimSpace(sc.Text()))
+			}
+			askSysProxy()
+		case "4":
+			*mode = "proxy"
+			*nativeMasque = true
+			*enableTUN = true
+			*autoPilotOnStart = true
+			fmt.Print("Enable Foreign-IP exit for AI/sanctioned sites too? [Y/n]: ")
+			if sc.Scan() {
+				ans := strings.ToLower(strings.TrimSpace(sc.Text()))
+				if ans == "" || ans == "y" || ans == "yes" {
+					*foreignIP = true
+					fmt.Print("Country code (e.g. DE, NL, US, GB — Enter for Auto): ")
+					if sc.Scan() {
+						*countryCode = strings.ToUpper(strings.TrimSpace(sc.Text()))
+					}
+				}
+			}
+		case "5":
+			*mode = "masque-test"
+			*nativeMasque = true
+			*foreignIP = true
+			fmt.Print("Country code (e.g. DE, NL, US, GB — Enter for Auto): ")
+			if sc.Scan() {
+				*countryCode = strings.ToUpper(strings.TrimSpace(sc.Text()))
+			}
+		case "6":
+			*mode = "autopilot"
+		default:
+			return
+		}
+	}
+	if (*enableMiM || *foreignIP || *enableTUN) && !*nativeMasque {
+		*nativeMasque = true
+	}
 
 	if *showVersion {
 		fmt.Println(CoreVersion)
@@ -266,6 +367,7 @@ func main() {
 		log.Printf("[+] identity ready: device=%s ipv4=%s masqueEndpoint=%s", id.DeviceID, id.IPv4, id.MasqueEndpoint)
 		mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
 		mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
+		mCfg.GatewayCachePath = strings.TrimSpace(*gatewayCachePath)
 		mt, err := masque.NewManagedTunnel(ctx, mCfg)
 		if err != nil {
 			log.Fatalf("[-] native MASQUE H3 connect failed: %v", err)
@@ -279,6 +381,49 @@ func main() {
 		fmt.Printf("=== NATIVE PNIFOX MASQUE (%s) RESULT ===\n", strings.ToUpper(mt.ActiveTransport()))
 		fmt.Printf("  warp=%s  ip=%s  colo=%s  loc=%s  rtt=%dms\n",
 			traceRes.Warp, traceRes.IP, traceRes.Colo, traceRes.Loc, traceRes.RTT.Milliseconds())
+		if *enableMiM {
+			innerPath := strings.TrimSpace(*mimIdentityPath)
+			if innerPath == "" {
+				innerPath = masque.DefaultMiMIdentityPath(*identityPath)
+			}
+			if *resetIdentity {
+				_ = identity.Reset(innerPath)
+			}
+			log.Printf("[*] connecting native MASQUE-in-MASQUE (inner H3 via outer %s)...", strings.ToUpper(mt.ActiveTransport()))
+			mimMT, mimErr := masque.ConnectMiM(ctx, mt, innerPath, *zeroTrustJWT, *mimEndpoint, *masqueSNI, log.Printf)
+			if mimErr != nil {
+				log.Fatalf("[-] native MASQUE-in-MASQUE connect failed: %v", mimErr)
+			}
+			defer mimMT.Close()
+			log.Printf("[*] probing https://1.1.1.1/cdn-cgi/trace through inner MASQUE-in-MASQUE tunnel...")
+			mimTrace, tErr := mimMT.ProbeTrace(ctx)
+			if tErr != nil {
+				log.Fatalf("[-] MiM trace probe failed: %v", tErr)
+			}
+			fmt.Printf("=== NATIVE PNIFOX MASQUE-IN-MASQUE (DOUBLE-HOP) RESULT ===\n")
+			fmt.Printf("  warp=%s  ip=%s  colo=%s  loc=%s  rtt=%dms\n",
+				mimTrace.Warp, mimTrace.IP, mimTrace.Colo, mimTrace.Loc, mimTrace.RTT.Milliseconds())
+		}
+		if *foreignIP {
+			pe, pErr := psiphonexit.Start(ctx, psiphonexit.Config{
+				DataDir:        *psiphonCacheDir,
+				Country:        *countryCode,
+				UpstreamDial:   mt.DialContext,
+				ConnectTimeout: 45 * time.Second,
+				Logf:           log.Printf,
+			})
+			if pErr != nil {
+				log.Fatalf("[-] embedded Psiphon foreign-IP exit failed: %v", pErr)
+			}
+			defer pe.Close()
+			log.Printf("[*] probing https://cloudflare.com/cdn-cgi/trace through embedded Psiphon-over-MASQUE...")
+			fIP, fLoc, fColo, fRTT, fErr := pe.ProbeTrace(ctx)
+			if fErr != nil {
+				log.Fatalf("[-] foreign-IP trace probe failed: %v", fErr)
+			}
+			fmt.Printf("=== NATIVE PNIFOX FOREIGN-IP (PSIPHON OVER MASQUE) RESULT ===\n")
+			fmt.Printf("  ip=%s  colo=%s  loc=%s  rtt=%dms\n", fIP, fColo, fLoc, fRTT.Milliseconds())
+		}
 
 	default:
 		if *autoPilotOnStart {
@@ -286,11 +431,9 @@ func main() {
 			log.Printf("[+] Auto-Pilot Strategy: %s", diag.Strategy)
 			log.Printf("[+] EN: %s", diag.SummaryEn)
 			log.Printf("[+] FA: %s", diag.SummaryFa)
-			if diag.FragConfig.Enabled {
-				fragCfg = diag.FragConfig
-				if !*tlsRecordSplit {
-					fragCfg.TLSRecordSplit = false
-				}
+			fragCfg = diag.FragConfig
+			if !*tlsRecordSplit {
+				fragCfg.TLSRecordSplit = false
 			}
 		}
 
@@ -317,7 +460,7 @@ func main() {
 
 		smartRouter := &router.SmartRouter{
 			BypassIran:            *bypassIran,
-			HasCleanExit:          cleanPool != nil || strictCleanAddr != "",
+			HasCleanExit:          cleanPool != nil || strictCleanAddr != "" || *enableMiM || *foreignIP,
 			GlobalCleanExit:       *globalCleanExit,
 			ExtraCleanHosts:       extraStrictDomains,
 			ExtraStrictCleanHosts: extraStrictDomains,
@@ -343,7 +486,20 @@ func main() {
 		}
 
 		var nativeMasquePtr atomic.Pointer[masque.ManagedTunnel]
+		var nativeMiMPtr atomic.Pointer[masque.ManagedTunnel]
+		var embeddedForeignPtr atomic.Pointer[psiphonexit.Exit]
+		var directFallbackPtr atomic.Pointer[psiphonexit.Exit]
+		var fallbackStarted atomic.Bool
 		defer func() {
+			if fb := directFallbackPtr.Load(); fb != nil {
+				_ = fb.Close()
+			}
+			if pe := embeddedForeignPtr.Load(); pe != nil {
+				_ = pe.Close()
+			}
+			if mimMT := nativeMiMPtr.Load(); mimMT != nil {
+				_ = mimMT.Close()
+			}
 			if mt := nativeMasquePtr.Load(); mt != nil {
 				_ = mt.Close()
 			}
@@ -388,14 +544,90 @@ func main() {
 					} else {
 						mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
 						mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
+						mCfg.GatewayCachePath = strings.TrimSpace(*gatewayCachePath)
 						mt, mErr := masque.NewManagedTunnel(ctx, mCfg)
 						if mErr == nil {
 							nativeMasquePtr.Store(mt)
 							log.Printf("[+] native Go MASQUE (%s) + STUN engine ACTIVE (zero Aether dependency)", strings.ToUpper(mt.ActiveTransport()))
+							if *foreignIP {
+								go func(outer *masque.ManagedTunnel) {
+									pBackoff := 5 * time.Second
+									for pAttempt := 1; ctx.Err() == nil; pAttempt++ {
+										pe, pErr := psiphonexit.Start(ctx, psiphonexit.Config{
+											DataDir:        *psiphonCacheDir,
+											Country:        *countryCode,
+											UpstreamDial:   outer.DialContext,
+											ConnectTimeout: 45 * time.Second,
+											Logf:           log.Printf,
+										})
+										if pErr == nil {
+											embeddedForeignPtr.Store(pe)
+											return
+										}
+										log.Printf("[-] embedded Psiphon foreign-IP start failed (attempt %d): %v (retrying in %s)", pAttempt, pErr, pBackoff)
+										select {
+										case <-ctx.Done():
+											return
+										case <-time.After(pBackoff):
+										}
+										if pBackoff < 60*time.Second {
+											pBackoff *= 2
+										}
+									}
+								}(mt)
+							}
+							if *enableMiM {
+								go func(outer *masque.ManagedTunnel) {
+									innerPath := strings.TrimSpace(*mimIdentityPath)
+									if innerPath == "" {
+										innerPath = masque.DefaultMiMIdentityPath(*identityPath)
+									}
+									if *resetIdentity {
+										_ = identity.Reset(innerPath)
+									}
+									mimBackoff := 3 * time.Second
+									for mimAttempt := 1; ctx.Err() == nil; mimAttempt++ {
+										mimMT, mimErr := masque.ConnectMiM(ctx, outer, innerPath, *zeroTrustJWT, *mimEndpoint, *masqueSNI, log.Printf)
+										if mimErr == nil {
+											nativeMiMPtr.Store(mimMT)
+											log.Printf("[+] native Go MASQUE-in-MASQUE (H3-over-%s) Clean Foreign-IP Exit ACTIVE (standalone)", strings.ToUpper(outer.ActiveTransport()))
+											return
+										}
+										log.Printf("[-] native MASQUE-in-MASQUE connect failed (attempt %d): %v (retrying in %s)", mimAttempt, mimErr, mimBackoff)
+										select {
+										case <-ctx.Done():
+											return
+										case <-time.After(mimBackoff):
+										}
+										if mimBackoff < 60*time.Second {
+											mimBackoff *= 2
+										}
+									}
+								}(mt)
+							}
 							return
 						}
 						log.Printf("[-] native MASQUE connect failed (attempt %d): %v (retrying in %s)", attempt, mErr, backoff)
 						signalReady()
+						if *psiphonFallback && attempt >= 2 && fallbackStarted.CompareAndSwap(false, true) {
+							log.Printf("[!] ISP appears to block Cloudflare MASQUE; activating Layer-3 direct Psiphon CDN-fronting fallback...")
+							go func() {
+								fb, fbErr := psiphonexit.Start(ctx, psiphonexit.Config{
+									DataDir:        *psiphonCacheDir,
+									Country:        *countryCode,
+									UpstreamDial:   nil,
+									ConnectTimeout: 60 * time.Second,
+									Logf:           log.Printf,
+								})
+								if fbErr == nil {
+									directFallbackPtr.Store(fb)
+									log.Printf("[+] Layer-3 Direct Psiphon CDN-fronting fallback ACTIVE (ISP MASQUE block bypassed)")
+								} else {
+									log.Printf("[-] Layer-3 Direct Psiphon fallback failed: %v", fbErr)
+									fallbackStarted.Store(false)
+								}
+							}()
+						}
 					}
 					// Exponential backoff with deterministic ±20% jitter up to 3 minutes.
 					jitterFrac := float64(time.Now().UnixNano()%400-200) / 1000.0
@@ -469,6 +701,13 @@ func main() {
 				}
 				lastErr = err
 			}
+			if fb := directFallbackPtr.Load(); fb != nil {
+				if conn, err := fb.DialContext(dctx, "tcp", addr); err == nil {
+					return conn, nil
+				} else {
+					lastErr = err
+				}
+			}
 			if tunnelRequired {
 				// FAIL CLOSED: Never leak real user IP via direct dial when a VPN tunnel is configured.
 				return nil, fmt.Errorf("fast tunnel unavailable (fail-closed, no direct IP leak): %w", lastErr)
@@ -482,14 +721,13 @@ func main() {
 			}
 			if smartRouter.Classify(addr) == router.LaneDirectIR {
 				directCount.Add(1)
-				d := &net.Dialer{Timeout: 5 * time.Second}
-				return d.DialContext(dctx, "udp", addr)
+				return dialer.DialContext(dctx, "udp", addr)
 			}
 			// Reject browser QUIC (UDP/443) when Clean Foreign Exit is active so Chrome/YouTube/AI
 			// fall back to TCP/443 over Opera/Psiphon Clean Exit (no WARP IR IP leak),
 			// while allowing all VoIP/WebRTC/Telegram Voice Call/Gaming UDP ports through MASQUE.
 			if _, portStr, err := net.SplitHostPort(addr); err == nil && portStr == "443" {
-				if (cleanPool != nil || strictCleanAddr != "") &&
+				if (cleanPool != nil || strictCleanAddr != "" || *enableMiM || *foreignIP) &&
 					(*globalCleanExit || smartRouter.IsExplicitCleanExit(addr) || smartRouter.IsStrictCleanExit(addr)) {
 					return nil, fmt.Errorf("udp/443 quic blocked to preserve clean foreign tcp exit")
 				}
@@ -714,6 +952,58 @@ func main() {
 					fastCount.Add(1)
 					return dialFast(dctx, addr)
 				}
+				if *foreignIP {
+					pe := embeddedForeignPtr.Load()
+					if pe == nil {
+						waitDeadline := time.Now().Add(12 * time.Second)
+						for pe == nil && time.Now().Before(waitDeadline) && dctx.Err() == nil {
+							select {
+							case <-dctx.Done():
+								return nil, dctx.Err()
+							case <-time.After(200 * time.Millisecond):
+								pe = embeddedForeignPtr.Load()
+							}
+						}
+					}
+					if pe != nil {
+						conn, err := pe.DialContext(dctx, "tcp", addr)
+						if err == nil {
+							cleanCount.Add(1)
+							return conn, nil
+						}
+						if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
+							return nil, fmt.Errorf("embedded foreign-IP exit failed (fail-closed, no WARP IR leak): %w", err)
+						}
+					} else if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
+						return nil, fmt.Errorf("embedded foreign-IP exit warming up (fail-closed, no WARP IR leak)")
+					}
+				}
+				if *enableMiM {
+					mimMT := nativeMiMPtr.Load()
+					if mimMT == nil {
+						waitDeadline := time.Now().Add(6 * time.Second)
+						for mimMT == nil && time.Now().Before(waitDeadline) && dctx.Err() == nil {
+							select {
+							case <-dctx.Done():
+								return nil, dctx.Err()
+							case <-time.After(150 * time.Millisecond):
+								mimMT = nativeMiMPtr.Load()
+							}
+						}
+					}
+					if mimMT != nil {
+						conn, err := mimMT.DialContext(dctx, "tcp", addr)
+						if err == nil {
+							cleanCount.Add(1)
+							return conn, nil
+						}
+						if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
+							return nil, fmt.Errorf("native MiM clean exit failed (fail-closed, no WARP IR leak): %w", err)
+						}
+					} else if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
+						return nil, fmt.Errorf("native MiM clean exit not ready yet (fail-closed, no WARP IR leak)")
+					}
+				}
 				fastCount.Add(1)
 				return dialFast(dctx, addr)
 
@@ -749,6 +1039,24 @@ func main() {
 			}()
 		}
 
+		if *systemProxy && strings.TrimSpace(*httpBindAddr) == "" {
+			*httpBindAddr = "127.0.0.1:10821"
+		}
+		if *systemProxy {
+			spSnap, spErr := sysproxy.Enable(strings.TrimSpace(*httpBindAddr), *bypassIran)
+			if spErr != nil {
+				log.Printf("[!] failed to enable OS system proxy: %v", spErr)
+			} else {
+				log.Printf("[+] OS System Proxy ENABLED (%s, bypassIran=%v) — press Ctrl+C to disconnect & restore cleanly", strings.TrimSpace(*httpBindAddr), *bypassIran)
+				defer func() {
+					if rErr := spSnap.Restore(); rErr != nil {
+						log.Printf("[!] failed to restore OS system proxy: %v", rErr)
+					} else {
+						log.Printf("[+] OS System Proxy cleanly restored")
+					}
+				}()
+			}
+		}
 		if hb := strings.TrimSpace(*httpBindAddr); hb != "" {
 			httpSrv := &socks.HTTPProxyServer{
 				BindAddr: hb,
@@ -782,6 +1090,28 @@ func main() {
 			}()
 		}
 
+		var tunEng *tun.Engine
+		if *enableTUN {
+			eng, tunErr := tun.Start(ctx, tun.Config{
+				Name:      strings.TrimSpace(*tunName),
+				MTU:       *tunMTU,
+				DialTCP:   smartDial,
+				DialUDP:   dialFastUDP,
+				SniffHost: true,
+				Logf:      log.Printf,
+			})
+			if tunErr != nil {
+				log.Fatalf("[-] TUN mode failed: %v", tunErr)
+			}
+			tunEng = eng
+			if ctrl := tunEng.DirectControl(); ctrl != nil {
+				dialer.Control = ctrl
+			}
+			defer func() {
+				_ = tunEng.Close()
+			}()
+		}
+
 		srv := &socks.Server{
 			BindAddr:   *bindAddr,
 			Dial:       smartDial,
@@ -799,8 +1129,14 @@ func main() {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					log.Printf("[stats] lanes: fast=%d clean_exit=%d direct_ir=%d udp=%d",
-						fastCount.Load(), cleanCount.Load(), directCount.Load(), udpCount.Load())
+					if tunEng != nil {
+						tTCP, tUDP := tunEng.Stats()
+						log.Printf("[stats] lanes: fast=%d clean_exit=%d direct_ir=%d udp=%d | tun: tcp=%d udp=%d",
+							fastCount.Load(), cleanCount.Load(), directCount.Load(), udpCount.Load(), tTCP, tUDP)
+					} else {
+						log.Printf("[stats] lanes: fast=%d clean_exit=%d direct_ir=%d udp=%d",
+							fastCount.Load(), cleanCount.Load(), directCount.Load(), udpCount.Load())
+					}
 				}
 			}
 		}()

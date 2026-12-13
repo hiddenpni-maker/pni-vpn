@@ -90,9 +90,15 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 	dialCtx, dialCancel := context.WithTimeout(ctx, timeout)
 	defer dialCancel()
 
-	logf("[masque/h2] dialing tcp %s (sni=%q, fragment=%v)", endpoint, cfg.SNI, cfg.FragConfig.Enabled)
-	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 25 * time.Second}
-	rawConn, err := dialer.DialContext(dialCtx, "tcp", endpoint)
+	var rawConn net.Conn
+	if cfg.CustomTCPDial != nil {
+		logf("[masque/h2-mim] dialing inner tcp %s via outer tunnel (sni=%q)", endpoint, cfg.SNI)
+		rawConn, err = cfg.CustomTCPDial(dialCtx, "tcp", endpoint)
+	} else {
+		logf("[masque/h2] dialing tcp %s (sni=%q, fragment=%v)", endpoint, cfg.SNI, cfg.FragConfig.Enabled)
+		dialer := &net.Dialer{Timeout: timeout, KeepAlive: 25 * time.Second}
+		rawConn, err = dialer.DialContext(dialCtx, "tcp", endpoint)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("masque/h2: tcp dial %s: %w", endpoint, err)
 	}
@@ -100,7 +106,10 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		_ = tc.SetNoDelay(true)
 	}
 
-	wrappedConn := antidpi.WrapFragmentConn(rawConn, cfg.FragConfig)
+	wrappedConn := rawConn
+	if cfg.CustomTCPDial == nil {
+		wrappedConn = antidpi.WrapFragmentConn(rawConn, cfg.FragConfig)
+	}
 	tlsCfg := &tls.Config{
 		ServerName:         strings.TrimSpace(cfg.SNI), // empty string omits SNI extension cleanly
 		Certificates:       []tls.Certificate{clientCert},
@@ -176,7 +185,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 	hEnc := hpack.NewEncoder(&hdrBuf)
 	for _, hf := range []hpack.HeaderField{
 		{Name: ":method", Value: "CONNECT"},
-		{Name: ":protocol", Value: "cf-connect-ip"},
+		{Name: ":protocol", Value: "connect-ip"},
 		{Name: ":scheme", Value: "https"},
 		{Name: ":authority", Value: DefaultConnectIPHost},
 		{Name: ":path", Value: "/"},

@@ -94,7 +94,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DesktopBadgePill(dtr("pnifox-core v0.7.0 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v0.7.0 • توربو ۳-مسیره"))
+                            DesktopBadgePill(dtr("pnifox-core v1.0.1 • Turbo 3-Lane", "هسته اختصاصی pnifox-core v1.0.1 • توربو ۳-مسیره"))
                             DesktopBadgePill(
                                 text = if (coreReady) dtr("Binary Ready", "هسته آماده است") else dtr("Binary Missing", "فایل هسته موجود نیست"),
                                 containerColor = if (coreReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,

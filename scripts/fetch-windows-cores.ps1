@@ -153,9 +153,9 @@ if (Test-Path $pnifoxCoreDir) {
     $env:CGO_ENABLED = "0"
     $env:GOOS = "windows"
     $env:GOARCH = "amd64"
-    & $goBin test ./...
+    & $goBin test -tags PSIPHON_DISABLE_QUIC ./...
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "pnifox-core Go tests failed" }
-    & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "pnifox-core.exe") ./cmd/pnifox-core
+    & $goBin build -tags PSIPHON_DISABLE_QUIC -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "pnifox-core.exe") ./cmd/pnifox-core
     Pop-Location
 }
 

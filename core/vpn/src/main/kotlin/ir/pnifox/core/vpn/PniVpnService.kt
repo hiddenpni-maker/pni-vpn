@@ -691,6 +691,8 @@ class PniVpnService : VpnService() {
         }
 
         // CRITICAL: Always disallow our own app so native engines never loop back into TUN.
+        // Also auto-bypass Android/OEM Captive Portal & NetworkStack packages in default/blacklist mode
+        // so hotel/airport/campus Wi-Fi login pages work without disconnecting the VPN.
         if (perAppEnabled && packages.isNotEmpty() && perAppWhitelist) {
             var addedAny = false
             packages.filter { it != packageName }.forEach { pkg ->
@@ -700,9 +702,11 @@ class PniVpnService : VpnService() {
             }
             if (!addedAny) {
                 runCatching { builder.addDisallowedApplication(packageName) }
+                bypassCaptivePortalPackages(builder)
             }
         } else {
             runCatching { builder.addDisallowedApplication(packageName) }
+            bypassCaptivePortalPackages(builder)
             if (perAppEnabled && packages.isNotEmpty()) {
                 packages.filter { it != packageName }.forEach { pkg ->
                     runCatching { builder.addDisallowedApplication(pkg) }
@@ -712,6 +716,40 @@ class PniVpnService : VpnService() {
 
         builder.establish()
     }.getOrNull()
+
+    private fun resolveCaptivePortalPackages(): Set<String> {
+        val pkgs = linkedSetOf(
+            "com.android.captiveportallogin",
+            "com.google.android.captiveportallogin",
+            "com.samsung.android.captiveportallogin",
+            "com.miui.captiveportallogin",
+            "com.huawei.captiveportallogin",
+            "com.android.networkstack",
+            "com.google.android.networkstack",
+            "com.android.networkstack.inprocess",
+        )
+        runCatching {
+            val intent = Intent("android.net.conn.CAPTIVE_PORTAL")
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, 0).forEach { ri ->
+                ri.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let(pkgs::add)
+            }
+        }
+        pkgs.remove(packageName)
+        return pkgs
+    }
+
+    private fun bypassCaptivePortalPackages(builder: Builder) {
+        var bypassed = 0
+        resolveCaptivePortalPackages().forEach { pkg ->
+            if (runCatching { builder.addDisallowedApplication(pkg) }.isSuccess) {
+                bypassed++
+            }
+        }
+        if (bypassed > 0 && ::logs.isInitialized) {
+            logs.append("VPN", LogLevel.INFO, "Captive Portal auto-bypass active ($bypassed system packages)")
+        }
+    }
 
     private fun startStatsLoop(proxy: TProxyService, pauseOnScreenOff: Boolean) {
         statsJob?.cancel()

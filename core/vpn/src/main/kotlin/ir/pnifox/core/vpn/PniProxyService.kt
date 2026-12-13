@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.AndroidEntryPoint
 import ir.pnifox.core.database.PnifoxDataRepository
@@ -55,6 +56,7 @@ class PniProxyService : Service() {
     @Inject lateinit var logs: LogRingBuffer
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var proxyWakeLock: PowerManager.WakeLock? = null
     @Volatile private var lastNotifUpdateMs: Long = 0L
     @Volatile private var statsBatcher: TrafficTelemetryBatcher? = null
     @Volatile private var userRequestedStop = false
@@ -110,6 +112,7 @@ class PniProxyService : Service() {
             ?.let { runCatching { ActiveSectionEngine.valueOf(it) }.getOrNull() }
         isRunning = true
         userRequestedStop = false
+        acquireProxyWakeLock()
 
         updateForegroundNotification(
             title = getString(R.string.pnifox_notif_title),
@@ -524,6 +527,7 @@ class PniProxyService : Service() {
         connectJob?.cancel()
         statsJob?.cancel()
         flushPendingStatsAsync()
+        releaseProxyWakeLock()
         if (::processManager.isInitialized) {
             runCatching { processManager.stopAll() }
         }
@@ -541,8 +545,37 @@ class PniProxyService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (::logs.isInitialized) {
+            logs.append("ProxyService", LogLevel.INFO, "App swiped from recents; keeping background proxy alive.")
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun acquireProxyWakeLock() {
+        runCatching {
+            val existing = proxyWakeLock
+            if (existing != null && existing.isHeld) return
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pnifox:ProxyWakeLock").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            proxyWakeLock = wl
+        }
+    }
+
+    private fun releaseProxyWakeLock() {
+        runCatching {
+            val wl = proxyWakeLock
+            proxyWakeLock = null
+            if (wl != null && wl.isHeld) wl.release()
+        }
+    }
+
     override fun onDestroy() {
         isRunning = false
+        releaseProxyWakeLock()
         postConnectProbeJob?.cancel()
         connectJob?.cancel()
         statsJob?.cancel()

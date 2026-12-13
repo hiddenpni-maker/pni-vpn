@@ -56,13 +56,36 @@
 
 <a name="screenshots"></a>
 
-## 🖥️ نمای برنامه / Desktop Preview
+## 🖥️ نمای برنامه / App Preview (Desktop & Android)
 
 <div align="center">
 
+### 💻 نمای دسکتاپ / Windows &amp; Linux Desktop
+
 <img src="docs/assets/pnifox-desktop.png" alt="pnifox Windows Desktop Client — Spatial OS" width="920" />
 
-<sub>نمای واقعی کلاینت دسکتاپ ویندوز <strong>pnifox</strong> (رابط Spatial OS، حالت WinTUN کامل، Firefox VPN، انتخاب کشور با پرچم‌های وکتوری، کارت‌های اتصال سریع و بایپس سایت‌های ایرانی)</sub>
+<sub>نمای واقعی کلاینت دسکتاپ <strong>pnifox</strong> (رابط Spatial OS، حالت WinTUN کامل، Firefox VPN، انتخاب کشور با پرچم‌های وکتوری، کارت‌های اتصال سریع و بایپس سایت‌های ایرانی)</sub>
+
+<br/><br/>
+
+### 📱 نمای اندروید / Android Mobile UI
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/pnifox-android-home.png" alt="pnifox Android Home — Unblock & Quick Connect Cards" width="255" /><br/>
+      <sub><strong>رفع فیلتر و کارت‌های هدف‌محور</strong><br/>Quick-Connect &amp; Smart Routing</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/pnifox-android-speedtest.png" alt="pnifox Android Speedtest & Traffic Stats" width="255" /><br/>
+      <sub><strong>تست سرعت واقعی و آمار مصرف</strong><br/>Ookla/Cloudflare Speedtest &amp; Stats</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/pnifox-android-scanner.png" alt="pnifox Android Pro Multi-CDN IP Scanner" width="255" /><br/>
+      <sub><strong>اسکنر حرفه‌ای چندمعیاره IP</strong><br/>Multi-CDN Clean-IP &amp; TLS Scanner</sub>
+    </td>
+  </tr>
+</table>
 
 </div>
 

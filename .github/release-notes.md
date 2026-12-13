@@ -1,3 +1,8 @@
+## pnifox v3.0.0 (نسخه ۳.۰.۰)
+
+- **pnifox-core v1.0.1 Integration**: Upgraded embedded Go engine with Gateway Cache (sub-second reconnect), Layer-3 Psiphon Fallback (--psiphon-fallback=true), and Native Go TUN support.
+- **Stability & CI**: Upgraded Go toolchain to 1.26 with -tags PSIPHON_DISABLE_QUIC across Android, Windows, and Linux builds.
+
 ## pnifox v2.9.27 — Telegram Voice/UDP over PNIFOX Core, Fast CleanExit (Opera + Psiphon) & Background Stability
 
 ### تغییرات نسخه ۲.۹.۲۷ (فارسی)

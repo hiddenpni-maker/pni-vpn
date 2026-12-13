@@ -264,7 +264,7 @@ func main() {
 			log.Fatalf("[-] MASQUE enrollment failed: %v", err)
 		}
 		log.Printf("[+] identity ready: device=%s ipv4=%s masqueEndpoint=%s", id.DeviceID, id.IPv4, id.MasqueEndpoint)
-		mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, effectiveMasqueTransport, *stunPreamble, fragCfg, log.Printf)
+		mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
 		mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
 		mt, err := masque.NewManagedTunnel(ctx, mCfg)
 		if err != nil {
@@ -281,10 +281,6 @@ func main() {
 			traceRes.Warp, traceRes.IP, traceRes.Colo, traceRes.Loc, traceRes.RTT.Milliseconds())
 
 	default:
-		effectiveMasqueTransport := strings.TrimSpace(*masqueTransport)
-		if effectiveMasqueTransport == "" {
-			effectiveMasqueTransport = "auto"
-		}
 		if *autoPilotOnStart {
 			diag := autopilot.ProbeNetwork(ctx, "162.159.198.1:443", *sni)
 			log.Printf("[+] Auto-Pilot Strategy: %s", diag.Strategy)

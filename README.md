@@ -70,22 +70,9 @@
 
 ### 📱 نمای اندروید / Android Mobile UI
 
-<table>
-  <tr>
-    <td align="center">
-      <img src="docs/assets/pnifox-android-home.png" alt="pnifox Android Home — Unblock & Quick Connect Cards" width="255" /><br/>
-      <sub><strong>رفع فیلتر و کارت‌های هدف‌محور</strong><br/>Quick-Connect &amp; Smart Routing</sub>
-    </td>
-    <td align="center">
-      <img src="docs/assets/pnifox-android-speedtest.png" alt="pnifox Android Speedtest & Traffic Stats" width="255" /><br/>
-      <sub><strong>تست سرعت واقعی و آمار مصرف</strong><br/>Ookla/Cloudflare Speedtest &amp; Stats</sub>
-    </td>
-    <td align="center">
-      <img src="docs/assets/pnifox-android-scanner.png" alt="pnifox Android Pro Multi-CDN IP Scanner" width="255" /><br/>
-      <sub><strong>اسکنر حرفه‌ای چندمعیاره IP</strong><br/>Multi-CDN Clean-IP &amp; TLS Scanner</sub>
-    </td>
-  </tr>
-</table>
+<img src="docs/assets/pnifox-android-showcase.png" alt="pnifox Android UI Showcase — Unblock Home, Speedtest GO &amp; Pro Multi-CDN IP Scanner" width="920" />
+
+<sub>نمای نسخه اندروید <strong>pnifox</strong> — صفحه اصلی با کارت‌های هدف‌محور و روباه نارنجی · تست سرعت واقعی Ookla/Cloudflare و آمار مصرف · اسکنر حرفه‌ای چندمعیاره IP و TLS</sub>
 
 </div>
 

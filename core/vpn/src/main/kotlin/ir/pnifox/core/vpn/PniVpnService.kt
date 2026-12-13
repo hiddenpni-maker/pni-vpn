@@ -424,7 +424,7 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_PSIPHON ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.PSIPHON_AKAMAI_CDN ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
-                )) || section == ActiveSectionEngine.MHR || section == ActiveSectionEngine.PNIFOX_CORE ||
+                )) || section == ActiveSectionEngine.MHR ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)

@@ -137,6 +137,8 @@ import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.feature.dns.DnsRoute
 import ir.pnifox.feature.home.FirefoxVpnRoute
 import ir.pnifox.feature.home.PnifoxCoreRoute
+import ir.pnifox.feature.home.OpenRungRoute
+import ir.pnifox.feature.home.ProtonRoute
 import ir.pnifox.feature.home.GamingRoute
 import ir.pnifox.feature.home.HomeRoute
 import ir.pnifox.feature.mhr.MhrRoute
@@ -171,9 +173,11 @@ private enum class HubSubSection(
 ) {
     UNBLOCK("Unblock", "رفع فیلتر", Icons.Rounded.Bolt),
     PNIFOX_CORE("PNIFOX", "هسته PNIFOX", Icons.Rounded.AutoAwesome),
+    OPENRUNG("OpenRung", "OpenRung", Icons.Rounded.Public),
+    FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
+    PROTON("Proton", "پروتون VPN", Icons.Rounded.Shield),
     GAMING("Gaming", "گیمینگ", Icons.Rounded.SportsEsports),
     MHR("MHR", "MHR", Icons.Rounded.Shield),
-    FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
 }
 
 @AndroidEntryPoint
@@ -456,6 +460,14 @@ private fun PnifoxRootScreen(
                 activeHubSection = HubSubSection.FIREFOX_VPN
                 navigateToTab(BottomTab.HUB)
             }
+            ActiveSectionEngine.PROTON -> {
+                activeHubSection = HubSubSection.PROTON
+                navigateToTab(BottomTab.HUB)
+            }
+            ActiveSectionEngine.OPENRUNG -> {
+                activeHubSection = HubSubSection.OPENRUNG
+                navigateToTab(BottomTab.HUB)
+            }
             ActiveSectionEngine.PNIFOX_CORE -> {
                 activeHubSection = HubSubSection.PNIFOX_CORE
                 navigateToTab(BottomTab.HUB)
@@ -612,6 +624,8 @@ private fun PnifoxRootScreen(
                                 HubSubSection.MHR -> MhrRoute()
                                 HubSubSection.FIREFOX_VPN -> FirefoxVpnRoute()
                                 HubSubSection.PNIFOX_CORE -> PnifoxCoreRoute()
+                                HubSubSection.OPENRUNG -> OpenRungRoute()
+                                HubSubSection.PROTON -> ProtonRoute()
                             }
                         }
                     }

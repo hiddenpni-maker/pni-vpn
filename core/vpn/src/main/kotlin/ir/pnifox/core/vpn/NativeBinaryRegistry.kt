@@ -105,6 +105,8 @@ class NativeBinaryRegistry @Inject constructor(
         ActiveSectionEngine.MHR -> CoreEngine.MHR
         ActiveSectionEngine.FIREFOX_VPN -> CoreEngine.FIREFOX_VPN
         ActiveSectionEngine.PNIFOX_CORE -> CoreEngine.PNIFOX_CORE
+        ActiveSectionEngine.OPENRUNG -> CoreEngine.OPENRUNG
+        ActiveSectionEngine.PROTON -> CoreEngine.PROTON
     }
 
     fun verifyRequiredBinaries(
@@ -181,6 +183,15 @@ class NativeBinaryRegistry @Inject constructor(
                 ActiveSectionEngine.MHR -> add(NativeBinaryId.MHR)
                 ActiveSectionEngine.FIREFOX_VPN -> add(NativeBinaryId.FIREFOX_VPN)
                 ActiveSectionEngine.PNIFOX_CORE -> add(NativeBinaryId.PNIFOX_CORE)
+                ActiveSectionEngine.PROTON -> {
+                    add(NativeBinaryId.PROTON)
+                    add(NativeBinaryId.PNIFOX_CORE)
+                    add(NativeBinaryId.SING_BOX)
+                }
+                ActiveSectionEngine.OPENRUNG -> {
+                    add(NativeBinaryId.OPENRUNG)
+                    add(NativeBinaryId.XRAY)
+                }
             }
         }
 

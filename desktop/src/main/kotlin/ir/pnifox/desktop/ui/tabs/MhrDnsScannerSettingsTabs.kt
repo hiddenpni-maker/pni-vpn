@@ -2233,6 +2233,58 @@ fun FirefoxVpnDesktopTab(
             }
         }
 
+        // 1B. Step-by-Step Firefox VPN Setup Guide
+        item {
+            DesktopCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = dtr("Step-by-Step Firefox VPN Guide", "راهنمای مرحله‌به‌مرحله اتصال به فایرفاکس VPN"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = dtr(
+                            "1. Create or Sign In: If you don't have a Mozilla account, click \"Create Account\" below (or register free at accounts.firefox.com). Otherwise enter your Mozilla email & password below and click Sign In.",
+                            "۱. ساخت یا ورود به حساب موزیلا: اگر حساب ندارید روی «ساخت حساب» بزنید (یا رایگان در accounts.firefox.com بسازید). در غیر این صورت ایمیل و رمز موزیلا را پایین وارد کنید و دکمه ورود را بزنید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = dtr(
+                            "2. Verify Email Code (if asked): If Mozilla sends a 6-digit verification code to your email, enter it in the verification box right here. Each free account gives 50 GB/month and you can add multiple accounts.",
+                            "۲. تأیید کد ایمیل (در صورت نیاز): اگر موزیلا کد ۶ رقمی به ایمیلتان فرستاد، همان کد را در کادر پایین وارد کنید. هر حساب رایگان ۵۰ گیگ ماهانه دارد و می‌توانید چند حساب اضافه کنید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = dtr(
+                            "3. Choose Location & Connect: Select Auto (Fastest) or your preferred country below, then click Connect at the top to tunnel over Mozilla's Fastly servers.",
+                            "۳. انتخاب کشور و اتصال: از بخش کشورها گزینه خودکار (سریع‌ترین) یا کشور دلخواه را انتخاب کنید و سپس دکمه «اتصال» در بالای صفحه را بزنید.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = dtr(
+                            "Tip: If Mozilla sign-in is blocked on your ISP, briefly connect via Unblock or PNIFOX Core first, sign in here, then disconnect and connect to Firefox VPN.",
+                            "نکته: اگر سایت ورود موزیلا روی اینترنت شما باز نمی‌شود، ابتدا لحظه‌ای «رفع فیلتر» یا «هسته PNIFOX» را روشن کنید، اینجا وارد حساب شوید، بعد آن را قطع کنید و به فایرفاکس VPN وصل شوید.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
         // 2. Native In-App Mozilla Accounts & Login Card
         item {
             DesktopCard {

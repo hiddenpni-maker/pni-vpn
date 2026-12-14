@@ -116,6 +116,16 @@ if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/pnifox-core" ]; then
   (cd "$ROOT_DIR/core-go/pnifox-core" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -tags PSIPHON_DISABLE_QUIC ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags PSIPHON_DISABLE_QUIC -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/pnifox-core" ./cmd/pnifox-core)
 fi
 
+if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/openrung-bridge" ]; then
+  echo "[6c/7] Building openrung-bridge for Linux amd64..."
+  (cd "$ROOT_DIR/core-go/openrung-bridge" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/openrung-bridge" ./cmd/openrung-bridge)
+fi
+
+if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/proton-bridge" ]; then
+  echo "[6d/7] Building proton-bridge for Linux amd64..."
+  (cd "$ROOT_DIR/core-go/proton-bridge" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/proton-bridge" ./cmd/proton-bridge)
+fi
+
 echo "[7/7] Copying shared geo/scanner/MHR assets..."
 APP_ASSETS="$ROOT_DIR/app/src/main/assets"
 cp -rf "$APP_ASSETS"/geo/* "$ASSETS_OUT"/ 2>/dev/null || true

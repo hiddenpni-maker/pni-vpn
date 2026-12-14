@@ -166,7 +166,14 @@ data class DesktopUiState(
     val pnifoxCoreStatus: ControlStatusSnapshot? = null,
     val pnifoxCoreStatusBusy: Boolean = false,
     val pnifoxCoreOverrideFeedback: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.0.0",
+    val openRungRelays: List<ir.pnifox.core.model.OpenRungRelayInfo> = emptyList(),
+    val isProbingOpenRung: Boolean = false,
+    val openRungProbeError: String = "",
+    val protonStatus: ir.pnifox.core.model.ProtonAccountStatus = ir.pnifox.core.model.ProtonAccountStatus(),
+    val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
+    val isLoggingInProton: Boolean = false,
+    val protonLoginError: String = "",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.1.0",
 )
 
 private data class RuntimeUiFlags(
@@ -220,6 +227,13 @@ private data class RuntimeUiFlags(
     val pnifoxCoreStatus: ControlStatusSnapshot? = null,
     val pnifoxCoreStatusBusy: Boolean = false,
     val pnifoxCoreOverrideFeedback: String = "",
+    val openRungRelays: List<ir.pnifox.core.model.OpenRungRelayInfo> = emptyList(),
+    val isProbingOpenRung: Boolean = false,
+    val openRungProbeError: String = "",
+    val protonStatus: ir.pnifox.core.model.ProtonAccountStatus = ir.pnifox.core.model.ProtonAccountStatus(),
+    val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
+    val isLoggingInProton: Boolean = false,
+    val protonLoginError: String = "",
 )
 
 class DesktopStateHolder {
@@ -331,6 +345,13 @@ class DesktopStateHolder {
             pnifoxCoreStatus = f.pnifoxCoreStatus,
             pnifoxCoreStatusBusy = f.pnifoxCoreStatusBusy,
             pnifoxCoreOverrideFeedback = f.pnifoxCoreOverrideFeedback,
+            openRungRelays = f.openRungRelays,
+            isProbingOpenRung = f.isProbingOpenRung,
+            openRungProbeError = f.openRungProbeError,
+            protonStatus = f.protonStatus,
+            protonServers = f.protonServers,
+            isLoggingInProton = f.isLoggingInProton,
+            protonLoginError = f.protonLoginError,
         )
     }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
 
@@ -526,6 +547,8 @@ class DesktopStateHolder {
             ActiveSectionEngine.MHR -> DesktopTab.MHR
             ActiveSectionEngine.FIREFOX_VPN -> DesktopTab.FIREFOX_VPN
             ActiveSectionEngine.PNIFOX_CORE -> DesktopTab.PNIFOX_CORE
+            ActiveSectionEngine.OPENRUNG -> DesktopTab.OPENRUNG
+            ActiveSectionEngine.PROTON -> DesktopTab.PROTON
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)
@@ -1114,6 +1137,15 @@ class DesktopStateHolder {
     }
 
     fun selectProfile(p: ProxyProfile) = store.updateAppSettings { it.copy(activeProfileId = p.id) }
+    fun saveCurrentAetherToServers(customName: String = ""): Boolean {
+        val snap = store.stateFlow.value
+        val uri = ShareLinkParser.encodeAetherShareUri(snap.aetherSettings, snap.appSettings, customName)
+        val parsed = ShareLinkParser.parseBatch(uri)
+        if (parsed.isEmpty()) return false
+        store.saveProfiles(parsed)
+        return true
+    }
+
     fun togglePin(p: ProxyProfile) = store.saveProfiles(listOf(p.copy(isPinned = !p.isPinned)))
     fun toggleSpoof(p: ProxyProfile) = store.saveProfiles(listOf(ShareLinkParser.toggleSoldierSniSpoof(p)))
     fun deleteAllProfiles() {
@@ -1464,6 +1496,7 @@ class DesktopStateHolder {
         hardTimeoutMs: Long = 5_000L,
         cancelled: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
     ): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (profile.protocol == ProxyProtocol.AETHER) return@withContext null
         val freePort = runCatching { java.net.ServerSocket(0).use { it.localPort } }.getOrDefault(10845)
         val app = store.stateFlow.value.appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false)
         val tmpCfg = File(store.runtimeDir, "ping-${System.nanoTime()}.json")
@@ -2512,6 +2545,90 @@ class DesktopStateHolder {
                 openExternal("http://127.0.0.1:10820/app/")
             } else {
                 setBanner("هسته firefox-vpn-core.exe در پوشه باینری‌ها پیدا نشد")
+            }
+        }
+    }
+
+    fun refreshProtonStatus() {
+        scope.launch {
+            val st = controller.getProtonAccountStatus()
+            val srvs = if (st.loggedIn) {
+                controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            flags.update { it.copy(protonStatus = st, protonServers = srvs) }
+        }
+    }
+
+    fun loginProton(username: String, password: String, totp: String = "") {
+        if (flags.value.isLoggingInProton) return
+        scope.launch {
+            flags.update { it.copy(isLoggingInProton = true, protonLoginError = "") }
+            val res = controller.loginProtonAccount(username, password, totp)
+            res.fold(
+                onSuccess = { st ->
+                    val srvs = controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
+                    flags.update { it.copy(isLoggingInProton = false, protonStatus = st, protonServers = srvs, protonLoginError = "") }
+                },
+                onFailure = { err ->
+                    flags.update { it.copy(isLoggingInProton = false, protonLoginError = err.message ?: "Login failed") }
+                },
+            )
+        }
+    }
+
+    fun logoutProton() {
+        scope.launch {
+            controller.logoutProtonAccount()
+            flags.update {
+                it.copy(
+                    protonStatus = ir.pnifox.core.model.ProtonAccountStatus(),
+                    protonServers = emptyList(),
+                    protonLoginError = "",
+                )
+            }
+        }
+    }
+
+    fun setProtonCountry(code: String) {
+        val cc = code.trim().uppercase().ifBlank { "NL" }
+        store.updateAppSettings { it.copy(protonCountry = cc, protonServerName = "") }
+        if (flags.value.protonStatus.loggedIn) {
+            scope.launch {
+                val srvs = controller.fetchProtonServers(cc).getOrDefault(emptyList())
+                flags.update { it.copy(protonServers = srvs) }
+            }
+        }
+    }
+
+    fun setProtonServerName(name: String) {
+        store.updateAppSettings { it.copy(protonServerName = name.trim()) }
+    }
+
+    fun setOpenRungCountry(code: String) {
+        store.updateAppSettings { it.copy(openRungCountry = code.trim().uppercase().ifBlank { "AUTO" }, openRungRelayId = "") }
+    }
+
+    fun setOpenRungRelayId(relayId: String) {
+        store.updateAppSettings { it.copy(openRungRelayId = relayId.trim()) }
+    }
+
+    fun setOpenRungTransportMode(mode: String) {
+        store.updateAppSettings { it.copy(openRungTransportMode = mode.trim().lowercase().ifBlank { "auto" }) }
+    }
+
+    fun refreshOpenRungRelays() {
+        if (flags.value.isProbingOpenRung) return
+        val country = store.stateFlow.value.appSettings.openRungCountry
+        scope.launch {
+            flags.update { it.copy(isProbingOpenRung = true, openRungProbeError = "") }
+            val res = controller.fetchOpenRungRelays(country)
+            flags.update { cur ->
+                res.fold(
+                    onSuccess = { list -> cur.copy(isProbingOpenRung = false, openRungRelays = list, openRungProbeError = "") },
+                    onFailure = { err -> cur.copy(isProbingOpenRung = false, openRungProbeError = err.message ?: "Probe failed") },
+                )
             }
         }
     }

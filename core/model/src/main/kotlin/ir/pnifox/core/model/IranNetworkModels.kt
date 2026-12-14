@@ -60,6 +60,16 @@ enum class NativeBinaryId(
         displayTitle = "PNIFOX Core v1.0.1 (libpnifoxcore.so)",
         requiredFor = "Proprietary Auto-Pilot Anti-DPI + Multi-Record TLS Split + Pre-Freeze Pool",
     ),
+    OPENRUNG(
+        fileName = "libopenrung.so",
+        displayTitle = "OpenRung Bridge (libopenrung.so)",
+        requiredFor = "Free Zero-Account VLESS Reality + WSS/CDN Relay Discovery",
+    ),
+    PROTON(
+        fileName = "libprotonbridge.so",
+        displayTitle = "Proton VPN Bridge (libprotonbridge.so)",
+        requiredFor = "Proton VPN Free Account SRP Auth & WARP-UDP WireGuard Tunnel",
+    ),
 }
 
 data class NativeBinaryStatus(

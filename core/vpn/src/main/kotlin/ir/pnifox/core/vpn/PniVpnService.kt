@@ -377,6 +377,17 @@ class PniVpnService : VpnService() {
                     localSocksPort = 10810,
                     onStageUpdate = onStageUpdate,
                 )
+                ActiveSectionEngine.PROTON -> processManager.startProtonDaemon(
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStageUpdate,
+                )
+                ActiveSectionEngine.OPENRUNG -> processManager.startOpenRungDaemon(
+                ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStageUpdate,
+                )
                 ActiveSectionEngine.PNIFOX_CORE -> processManager.startPnifoxCoreDaemon(
                     appSettings = appSettings,
                     aetherSettings = effectiveAether,
@@ -425,6 +436,8 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.PSIPHON_AKAMAI_CDN ||
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
                 )) || section == ActiveSectionEngine.MHR ||
+                section == ActiveSectionEngine.OPENRUNG ||
+                section == ActiveSectionEngine.PROTON ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
@@ -530,6 +543,7 @@ class PniVpnService : VpnService() {
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                 ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.3 (Turbo 3-Lane)" else "PNIFOX Core v0.4.3 (Auto-Pilot)"
+                ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn

@@ -63,7 +63,7 @@ fun DesktopCountryFlag(
 
     val knownCodes = setOf(
         "DE", "NL", "GB", "US", "FR", "AT", "CH", "FI", "SE", "NO", "DK", "BE",
-        "CA", "AU", "JP", "SG", "IT", "ES", "PL", "CZ", "RO", "BG", "EE", "LT",
+        "CA", "AU", "JP", "SG", "IT", "ES", "PL", "CZ", "RO", "BG", "EE", "LT", "MX",
         "IE", "BR", "IN", "ID", "RS", "TR", "IR", "AE", "UA", "RU", "KR", "HK",
     )
     if (code !in knownCodes) {
@@ -151,6 +151,12 @@ fun DesktopCountryFlag(
                 drawRect(Color(0xFF169B62), Offset(0f, 0f), Size(w / 3f, h))
                 drawRect(Color.White, Offset(w / 3f, 0f), Size(w / 3f, h))
                 drawRect(Color(0xFFFF883E), Offset(w * 2f / 3f, 0f), Size(w / 3f, h))
+            }
+            "MX" -> {
+                drawRect(Color(0xFF006847), Offset.Zero, Size(w / 3f, h))
+                drawRect(Color.White, Offset(w / 3f, 0f), Size(w / 3f, h))
+                drawRect(Color(0xFFCE1126), Offset(2f * w / 3f, 0f), Size(w / 3f, h))
+                drawCircle(Color(0xFF8B5A2B), radius = h * 0.16f, center = Offset(w / 2f, h / 2f))
             }
             "RO" -> {
                 drawRect(Color(0xFF002B7F), Offset(0f, 0f), Size(w / 3f, h))

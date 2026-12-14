@@ -408,22 +408,55 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val isOperaOnly = app.pnifoxCoreCleanExitEngine.equals("OPERA", ignoreCase = true)
+                if (isOperaOnly) {
+                    Text(
+                        text = dtr(
+                            "Opera VPN supports 3 regions (Europe/Sweden, Americas/US, Asia/Singapore). Switch engine to Auto or Psiphon Only for exact countries like Germany or France.",
+                            "موتور اپرا فقط ۳ منطقه (اروپا/سوئد، آمریکا، آسیا/سنگاپور) دارد. برای انتخاب کشور دقیق مثل آلمان، فرانسه یا انگلیس، موتور را روی «خودکار» یا «فقط سایفون» بگذارید.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                val regionItems = if (isOperaOnly) {
                     listOf(
-                        "AUTO" to dtr("Auto (EU)", "خودکار (EU)"),
-                        "DE" to "DE (آلمان)",
-                        "NL" to "NL (هلند)",
-                        "US" to "US (آمریکا)",
-                        "CA" to "CA (کانادا)",
-                        "GB" to "UK (انگلیس)",
-                        "FR" to "FR (فرانسه)",
-                        "FI" to "FI (فنلاند)",
-                        "JP" to "JP (ژاپن)",
-                        "SG" to "SG (سنگاپور)",
-                    ).forEach { (code, label) ->
+                        Triple("SE", "EU", dtr("Europe (Sweden/EU)", "اروپا (سوئد / EU)")),
+                        Triple("US", "US", dtr("Americas (US)", "آمریکا (AM)")),
+                        Triple("SG", "SG", dtr("Asia (Singapore)", "آسیا — سنگاپور (AS)")),
+                    )
+                } else {
+                    listOf(
+                        Triple("AUTO", "AUTO", dtr("Auto", "خودکار")),
+                        Triple("DE", "DE", dtr("Germany", "آلمان")),
+                        Triple("NL", "NL", dtr("Netherlands", "هلند")),
+                        Triple("US", "US", dtr("United States", "آمریکا")),
+                        Triple("CA", "CA", dtr("Canada", "کانادا")),
+                        Triple("GB", "GB", dtr("UK", "انگلیس")),
+                        Triple("FR", "FR", dtr("France", "فرانسه")),
+                        Triple("FI", "FI", dtr("Finland", "فنلاند")),
+                        Triple("JP", "JP", dtr("Japan", "ژاپن")),
+                        Triple("SG", "SG", dtr("Singapore", "سنگاپور")),
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    regionItems.forEach { (flagCode, code, label) ->
+                        val isSelected = if (isOperaOnly && code == "EU") {
+                            app.pnifoxCoreExitCountry.uppercase() in setOf("", "AUTO", "EU", "SE", "DE", "NL", "FR", "GB", "FI")
+                        } else {
+                            app.pnifoxCoreExitCountry.equals(code, ignoreCase = true)
+                        }
                         FilterChip(
-                            selected = app.pnifoxCoreExitCountry.equals(code, ignoreCase = true),
+                            selected = isSelected,
                             onClick = { holder.updateApp { it.copy(pnifoxCoreExitCountry = code) } },
+                            leadingIcon = {
+                                ir.pnifox.desktop.ui.DesktopCountryFlag(
+                                    locationOrCode = flagCode,
+                                    width = 20.dp,
+                                    height = 14.dp,
+                                )
+                            },
                             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }

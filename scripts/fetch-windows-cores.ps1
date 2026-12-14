@@ -159,6 +159,32 @@ if (Test-Path $pnifoxCoreDir) {
     Pop-Location
 }
 
+Write-Host "Building openrung-bridge.exe (OpenRung VLESS Reality + WSS/CDN relay bridge)..."
+$openRungDir = Join-Path $RootDir "core-go\openrung-bridge"
+if (Test-Path $openRungDir) {
+    Push-Location $openRungDir
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    & $goBin test ./...
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "openrung-bridge Go tests failed" }
+    & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "openrung-bridge.exe") ./cmd/openrung-bridge
+    Pop-Location
+}
+
+Write-Host "Building proton-bridge.exe (Proton VPN SRP + WARP-UDP WireGuard bridge)..."
+$protonDir = Join-Path $RootDir "core-go\proton-bridge"
+if (Test-Path $protonDir) {
+    Push-Location $protonDir
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    & $goBin test ./...
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "proton-bridge Go tests failed" }
+    & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "proton-bridge.exe") ./cmd/proton-bridge
+    Pop-Location
+}
+
 Write-Host "Copying shared geo, scanner, and MHR assets..."
 $AppAssets = Join-Path $RootDir "app\src\main\assets"
 Copy-Item (Join-Path $AppAssets "geo\*") $AssetsOut -Force -ErrorAction SilentlyContinue

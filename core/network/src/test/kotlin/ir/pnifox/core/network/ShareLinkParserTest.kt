@@ -174,4 +174,28 @@ class ShareLinkParserTest {
         assertEquals("SB-Node", fromSb[0].name)
         assertEquals("sb.sni", fromSb[0].sni)
     }
+
+    @Test
+    fun parses aether share link round trip() {
+        val aether = ir.pnifox.core.model.AetherSettings(
+            endpointIp = "162.159.198.2",
+            endpointPort = 443,
+            sni = "speed.cloudflare.com",
+            fragmentEnabled = true,
+            psiphonEnabled = true,
+            psiphonExitCountry = "DE",
+        )
+        val uri = ShareLinkParser.encodeAetherShareUri(aether, name = "Irancell-DE-Test")
+        assertTrue(uri.startsWith("aether://"))
+        val parsed = ShareLinkParser.parseBatch(uri)
+        assertEquals(1, parsed.size)
+        val p = parsed.first()
+        assertEquals(ProxyProtocol.AETHER, p.protocol)
+        assertEquals("Irancell-DE-Test", p.name)
+        assertEquals("162.159.198.2", p.address)
+        assertEquals(443, p.port)
+        val decoded = ShareLinkParser.decodeAetherSharePayload(p.rawUri)!!
+        assertEquals("DE", decoded.psiphonExitCountry)
+        assertTrue(decoded.fragmentEnabled)
+    }
 }

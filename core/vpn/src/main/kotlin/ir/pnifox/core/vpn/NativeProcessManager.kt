@@ -84,6 +84,10 @@ class NativeProcessManager @Inject constructor(
     @Volatile var activeSocketProtector: ((Socket) -> Unit)? = null
     @Volatile var activeDatagramProtector: ((java.net.DatagramSocket) -> Unit)? = null
     @Volatile private var officialPsiphonSessionActive = false
+    @Volatile var lastOpenRungSnapshot: ir.pnifox.core.model.OpenRungConnectSnapshot? = null
+        private set
+    @Volatile var lastProtonSnapshot: ir.pnifox.core.model.ProtonConnectSnapshot? = null
+        private set
     private var firefoxPanelPumpJob: Job? = null
 
     fun localDesyncBytesSnapshot(): Pair<Long, Long>? = localDesyncServer?.bytesSnapshot()
@@ -993,6 +997,19 @@ class NativeProcessManager @Inject constructor(
         appSettings: AppSettings,
         localSocksPort: Int = 10820,
     ): ConnectionError? = withContext(Dispatchers.IO) {
+        if (profile.protocol == ProxyProtocol.AETHER) {
+            val shared = ir.pnifox.core.network.ShareLinkParser.decodeAetherSharePayload(profile.rawUri)
+                ?: return@withContext ConnectionError.ProcessExited(exitCode = -1, lastLogLine = "Invalid aether:// share link")
+            val (sharedAether, sharedApp) = shared.applyTo(
+                AetherSettings(localSocksPort = localSocksPort),
+                appSettings,
+            )
+            return@withContext startAetherDaemon(
+                appSettings = sharedApp,
+                aether = sharedAether.copy(localSocksPort = localSocksPort),
+                forceFreshScan = sharedAether.endpointIp.isBlank() && sharedAether.scanForEndpoint,
+            )
+        }
         stopAll()
         if (profile.spoofLocalhost40443 && !profile.rawUri.trimStart().startsWith("{")) {
             val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
@@ -1670,7 +1687,9 @@ class NativeProcessManager @Inject constructor(
         val nativeMasqueEnabled = true
         val turboEnabled = appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()
         val cleanExitEngine = appSettings.pnifoxCoreCleanExitEngine.trim().uppercase()
-        val useOperaCleanExit = operaExe.exists() && cleanExitEngine != "PSIPHON"
+        val reqCountry = appSettings.pnifoxCoreExitCountry.trim().uppercase()
+        val operaSupportsExactCountry = reqCountry in setOf("", "AUTO", "EU", "AM", "AS", "SE", "US", "SG")
+        val useOperaCleanExit = operaExe.exists() && (cleanExitEngine == "OPERA" || (cleanExitEngine != "PSIPHON" && operaSupportsExactCountry))
         if (useOperaCleanExit) {
             cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
         }
@@ -1768,8 +1787,8 @@ class NativeProcessManager @Inject constructor(
 
         val cleanUpstreamArg = cleanUpstreams.joinToString(",")
         onStageUpdate(
-            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v0.7.0...",
-            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v0.7.0...",
+            if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v1.0.1...",
+            if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v1.0.1...",
         )
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
@@ -1806,7 +1825,7 @@ class NativeProcessManager @Inject constructor(
             if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) {
                 add("--strict-clean-socks"); add("127.0.0.1:$cleanLanePort")
             }
-            val enableOperaBridge = appSettings.pnifoxCoreTurboDualExit && operaExe.exists() && !appSettings.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)
+            val enableOperaBridge = appSettings.pnifoxCoreTurboDualExit && useOperaCleanExit
             if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
@@ -1886,6 +1905,534 @@ class NativeProcessManager @Inject constructor(
             }
         }
         coreReadyErr
+    }
+
+    private fun protonStateDir(): File = File(context.filesDir, "proton").apply { mkdirs() }
+
+    suspend fun startProtonDaemon(
+        appSettings: AppSettings = AppSettings(),
+        localSocksPort: Int = 10820,
+        onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? = withContext(Dispatchers.IO) {
+        stopAll()
+        lastProtonSnapshot = null
+        val bridgeBin = File(nativeDir, "libprotonbridge.so")
+        if (!bridgeBin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libprotonbridge.so",
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libprotonbridge.so",
+                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+            )
+        }
+        val warpBin = File(nativeDir, "libpnifoxcore.so")
+        if (!warpBin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libpnifoxcore.so",
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libpnifoxcore.so",
+                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+            )
+        }
+        val sbBin = File(nativeDir, "libpnisingbox.so")
+        if (!sbBin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libpnisingbox.so",
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libpnisingbox.so",
+                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+            )
+        }
+
+        val stateDir = protonStateDir()
+        val cfgFile = File(stateDir, "proton-singbox.json")
+        runCatching { if (cfgFile.exists()) cfgFile.delete() }
+
+        val warpPort = 10862
+        val warpCtrlPort = 19862
+        val warpIdentity = File(stateDir, "warp-masque-id.json")
+
+        // Step 1: Start Hop 1 — WARP MASQUE H3 UDP via libpnifoxcore.so
+        onStageUpdate(
+            "Starting Hop 1: WARP MASQUE UDP tunnel...",
+            "در حال راه‌اندازی لایه اول: تونل WARP MASQUE UDP...",
+        )
+        val warpCmd = listOf(
+            warpBin.absolutePath,
+            "--mode", "proxy",
+            "--bind", "127.0.0.1:$warpPort",
+            "--autopilot=true",
+            "--tls-record-split=true",
+            "--bypass-iran=false",
+            "--native-masque=true",
+            "--masque-transport", "auto",
+            "--stun-preamble=true",
+            "--identity", warpIdentity.absolutePath,
+            "--control-bind", "127.0.0.1:$warpCtrlPort",
+        )
+        val warpProc = runCatching {
+            ProcessBuilder(warpCmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+        }.getOrElse { err ->
+            return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start WARP MASQUE")
+        }
+        secondaryProcess = warpProc
+        secondaryOutputPumpJob?.cancel()
+        secondaryOutputPumpJob = scope.launch {
+            runCatching {
+                val r = warpProc.inputStream.bufferedReader()
+                while (isActive) {
+                    val ln = r.readLine() ?: break
+                    if (ln.isNotBlank()) logs.append("Proton-WARP", LogLevel.INFO, ln)
+                }
+            }
+        }
+
+        val warpDeadline = System.currentTimeMillis() + 25_000L
+        var warpReady = false
+        while (System.currentTimeMillis() < warpDeadline && isProcessAlive(warpProc)) {
+            if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", warpPort), 300) }; true }.getOrDefault(false)) {
+                warpReady = true
+                break
+            }
+            delay(350L)
+        }
+        if (!warpReady) {
+            stopAll()
+            return@withContext ConnectionError.HandshakeTimeout("WARP MASQUE Hop 1 did not become ready on 127.0.0.1:$warpPort")
+        }
+        delay(800L)
+
+        // Step 2: Generate sing-box 1.11 WireGuard-over-WARP config via libprotonbridge.so
+        onStageUpdate(
+            "Selecting Proton WireGuard server...",
+            "در حال انتخاب سرور Proton WireGuard...",
+        )
+        val cmd = buildList {
+            add(bridgeBin.absolutePath)
+            add("connect")
+            add("--state-dir"); add(stateDir.absolutePath)
+            add("--singbox-config"); add(cfgFile.absolutePath)
+            add("--socks-port"); add(localSocksPort.toString())
+            add("--mode"); add("warp-wg")
+            add("--warp-socks-port"); add(warpPort.toString())
+            add("--singbox-schema"); add("v11")
+            val c = appSettings.protonCountry.trim().uppercase()
+            if (c.isNotBlank() && c != "AUTO") {
+                add("--country"); add(c)
+            }
+            val sn = appSettings.protonServerName.trim()
+            if (sn.isNotBlank()) {
+                add("--server"); add(sn)
+            }
+        }
+        val bridgeProc = runCatching {
+            ProcessBuilder(cmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+        }.getOrElse { err ->
+            stopAll()
+            return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to run libprotonbridge.so")
+        }
+        val bridgeOut = runCatching { bridgeProc.inputStream.bufferedReader().readText() }.getOrDefault("")
+        runCatching { bridgeProc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        val jsonLine = bridgeOut.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+        val obj = jsonLine?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+        if (obj == null || obj.optString("status") != "ready" || !cfgFile.exists()) {
+            stopAll()
+            val errMsg = obj?.optString("error").orEmpty().ifBlank { "Please sign in to your free Proton account first." }
+            logs.append("Proton", LogLevel.ERROR, errMsg)
+            return@withContext ConnectionError.ProcessExited(-1, errMsg)
+        }
+
+        val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
+            server = obj.optString("server"),
+            country = obj.optString("country"),
+            city = obj.optString("city"),
+            entryIp = obj.optString("entry_ip"),
+            transport = "warp-wg",
+        )
+        lastProtonSnapshot = snap
+        logs.append("Proton", LogLevel.INFO, "Starting Hop 2: ${snap.displayEndpointLabel()} via WARP UDP")
+
+        // Step 3: Start Hop 2 — sing-box WireGuard UDP 51820 detoured over WARP SOCKS5 UDP
+        onStageUpdate(
+            "Starting Hop 2: Proton WireGuard (${snap.server})...",
+            "راه‌اندازی لایه دوم: Proton WireGuard (${snap.server})...",
+        )
+        launchAndAwaitCoreReady(
+            tag = "Proton-WG",
+            command = listOf(sbBin.absolutePath, "--mode", "singbox", "--config", cfgFile.absolutePath),
+            socksPort = localSocksPort,
+            timeoutMs = 12_000L,
+            verifySocksReply = true,
+        )
+    }
+
+    suspend fun getProtonAccountStatus(): ir.pnifox.core.model.ProtonAccountStatus = withContext(Dispatchers.IO) {
+        val bridgeBin = File(nativeDir, "libprotonbridge.so")
+        if (!bridgeBin.exists()) return@withContext ir.pnifox.core.model.ProtonAccountStatus()
+        runCatching {
+            val stateDir = protonStateDir()
+            val proc = ProcessBuilder(bridgeBin.absolutePath, "status", "--state-dir", stateDir.absolutePath)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+            val text = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(8_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: return@runCatching ir.pnifox.core.model.ProtonAccountStatus()
+            val o = org.json.JSONObject(jsonLine)
+            val ccArr = o.optJSONArray("countries")
+            val countries = buildList {
+                if (ccArr != null) {
+                    for (i in 0 until ccArr.length()) {
+                        val c = ccArr.optString(i)
+                        if (c.isNotBlank()) add(c)
+                    }
+                }
+            }
+            ir.pnifox.core.model.ProtonAccountStatus(
+                loggedIn = o.optBoolean("logged_in", false),
+                username = o.optString("username"),
+                plan = o.optString("plan"),
+                serverCount = o.optInt("server_count", 0),
+                certExpiresAt = o.optString("cert_expires_at"),
+                countries = countries,
+            )
+        }.getOrDefault(ir.pnifox.core.model.ProtonAccountStatus())
+    }
+
+    suspend fun loginProtonAccount(
+        username: String,
+        password: String,
+        totp: String = "",
+    ): Result<ir.pnifox.core.model.ProtonAccountStatus> = withContext(Dispatchers.IO) {
+        val bridgeBin = File(nativeDir, "libprotonbridge.so")
+        if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("libprotonbridge.so not found"))
+        val warpBin = File(nativeDir, "libpnifoxcore.so")
+        val stateDir = protonStateDir()
+        var tempWarp: Process? = null
+        val tempWarpPort = 10864
+        try {
+            var apiProxyArg = ""
+            if (warpBin.exists()) {
+                val idFile = File(stateDir, "warp-masque-id.json")
+                tempWarp = ProcessBuilder(
+                    warpBin.absolutePath,
+                    "--mode", "proxy",
+                    "--bind", "127.0.0.1:$tempWarpPort",
+                    "--autopilot=true",
+                    "--tls-record-split=true",
+                    "--bypass-iran=false",
+                    "--native-masque=true",
+                    "--masque-transport", "auto",
+                    "--stun-preamble=true",
+                    "--identity", idFile.absolutePath,
+                    "--control-bind", "127.0.0.1:19864",
+                ).directory(stateDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .start()
+                val dl = System.currentTimeMillis() + 18_000L
+                while (System.currentTimeMillis() < dl && isProcessAlive(tempWarp)) {
+                    if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", tempWarpPort), 300) }; true }.getOrDefault(false)) {
+                        apiProxyArg = "socks5://127.0.0.1:$tempWarpPort"
+                        delay(700L)
+                        break
+                    }
+                    delay(350L)
+                }
+            }
+            val cmd = buildList {
+                add(bridgeBin.absolutePath)
+                add("login")
+                add("--state-dir"); add(stateDir.absolutePath)
+                add("--username"); add(username.trim())
+                add("--password-env"); add("PROTON_PASS")
+                if (totp.isNotBlank()) {
+                    add("--totp"); add(totp.trim())
+                }
+                if (apiProxyArg.isNotBlank()) {
+                    add("--api-proxy"); add(apiProxyArg)
+                }
+            }
+            val proc = ProcessBuilder(cmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply {
+                    environment()["LD_LIBRARY_PATH"] = nativeDir
+                    environment()["PROTON_PASS"] = password
+                }
+                .start()
+            val text = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(45_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: return@withContext Result.failure(IllegalStateException("No response from Proton login"))
+            val o = org.json.JSONObject(jsonLine)
+            if (o.optString("status") != "ok") {
+                return@withContext Result.failure(IllegalStateException(o.optString("error").ifBlank { "Proton login failed" }))
+            }
+            Result.success(getProtonAccountStatus())
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            runCatching { tempWarp?.destroyForcibly() }
+        }
+    }
+
+    suspend fun fetchProtonServers(country: String = "AUTO"): Result<List<ir.pnifox.core.model.ProtonServerInfo>> = withContext(Dispatchers.IO) {
+        val bridgeBin = File(nativeDir, "libprotonbridge.so")
+        if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("libprotonbridge.so not found"))
+        runCatching {
+            val stateDir = protonStateDir()
+            val cmd = buildList {
+                add(bridgeBin.absolutePath)
+                add("servers")
+                add("--state-dir"); add(stateDir.absolutePath)
+                val c = country.trim().uppercase()
+                if (c.isNotBlank() && c != "AUTO") {
+                    add("--country"); add(c)
+                }
+            }
+            val proc = ProcessBuilder(cmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+            val text = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: error("No JSON output from libprotonbridge.so")
+            val o = org.json.JSONObject(jsonLine)
+            if (o.optString("status") != "ok") {
+                error(o.optString("error").ifBlank { "Failed to load Proton servers" })
+            }
+            val arr = o.optJSONArray("servers") ?: org.json.JSONArray()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optJSONObject(i) ?: continue
+                    add(
+                        ir.pnifox.core.model.ProtonServerInfo(
+                            name = s.optString("name"),
+                            country = s.optString("country"),
+                            city = s.optString("city"),
+                            entryIp = s.optString("entry_ip"),
+                            load = s.optInt("load", 0),
+                            tier = s.optInt("tier", 0),
+                        ),
+                    )
+                }
+            }.sortedWith(compareBy<ir.pnifox.core.model.ProtonServerInfo> { it.load }.thenBy { it.name })
+        }
+    }
+
+    suspend fun logoutProtonAccount(): Result<Unit> = withContext(Dispatchers.IO) {
+        val bridgeBin = File(nativeDir, "libprotonbridge.so")
+        runCatching {
+            val stateDir = protonStateDir()
+            if (bridgeBin.exists()) {
+                val proc = ProcessBuilder(bridgeBin.absolutePath, "logout", "--state-dir", stateDir.absolutePath)
+                    .directory(stateDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .start()
+                proc.waitFor(5_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } else {
+                File(stateDir, "session.json").delete()
+                File(stateDir, "wg_cert.json").delete()
+                File(stateDir, "servers.json").delete()
+            }
+            Unit
+        }
+    }
+
+    suspend fun startOpenRungDaemon(
+        appSettings: AppSettings = AppSettings(),
+        localSocksPort: Int = 10820,
+        onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? = withContext(Dispatchers.IO) {
+        stopAll()
+        lastOpenRungSnapshot = null
+        val bridgeBin = File(nativeDir, "libopenrung.so")
+        if (!bridgeBin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libopenrung.so",
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libopenrung.so",
+                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+            )
+        }
+        val xrayBin = File(nativeDir, "libxray.so")
+        if (!xrayBin.exists()) {
+            return@withContext ConnectionError.MissingBinary(
+                binaryName = "libxray.so",
+                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libxray.so",
+                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+            )
+        }
+
+        val stateDir = File(context.filesDir, "openrung").apply { mkdirs() }
+        val xrayCfgFile = File(stateDir, "openrung-xray.json")
+        runCatching { if (xrayCfgFile.exists()) xrayCfgFile.delete() }
+
+        onStageUpdate(
+            "Discovering signed OpenRung relays...",
+            "در حال یافتن رله‌های فعال OpenRung...",
+        )
+
+        val cmd = buildList {
+            add(bridgeBin.absolutePath)
+            add("connect")
+            add("--state-dir"); add(stateDir.absolutePath)
+            add("--xray-config"); add(xrayCfgFile.absolutePath)
+            add("--socks-port"); add(localSocksPort.toString())
+            val c = appSettings.openRungCountry.trim().uppercase()
+            if (c.isNotBlank() && c != "AUTO") {
+                add("--country"); add(c)
+            }
+            val rid = appSettings.openRungRelayId.trim()
+            if (rid.isNotBlank()) {
+                add("--relay-id"); add(rid)
+            }
+            val tr = when (appSettings.openRungTransportMode.trim().lowercase()) { "reality", "direct" -> "direct"; "wss" -> "wss"; else -> "auto" }
+            add("--mode"); add(tr)
+        }
+        logs.append("OpenRung", LogLevel.INFO, "Running libopenrung.so connect (country=${appSettings.openRungCountry}, transport=${appSettings.openRungTransportMode})")
+
+        val proc = runCatching {
+            ProcessBuilder(cmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+        }.getOrElse { err ->
+            return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to launch libopenrung.so")
+        }
+
+        val reader = proc.inputStream.bufferedReader()
+        var readyJson: org.json.JSONObject? = null
+        var errorMessage: String? = null
+        val deadline = System.currentTimeMillis() + 35_000L
+
+        while (System.currentTimeMillis() < deadline) {
+            val line = runCatching { reader.readLine() }.getOrNull() ?: break
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            logs.append("OpenRung", LogLevel.INFO, trimmed)
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                val obj = runCatching { org.json.JSONObject(trimmed) }.getOrNull()
+                val st = obj?.optString("status").orEmpty()
+                if (st == "ready") {
+                    readyJson = obj
+                    break
+                } else if (st == "error") {
+                    errorMessage = obj?.optString("error").orEmpty().ifBlank { trimmed }
+                    break
+                }
+            }
+        }
+
+        if (readyJson == null) {
+            runCatching { proc.destroyForcibly() }
+            val msg = errorMessage ?: "OpenRung broker discovery timed out or failed"
+            logs.append("OpenRung", LogLevel.ERROR, msg)
+            return@withContext ConnectionError.HandshakeTimeout(msg)
+        }
+
+        val snap = ir.pnifox.core.model.OpenRungConnectSnapshot(
+            relayId = readyJson.optString("relay_label").ifBlank { readyJson.optString("relay_id") },
+            country = readyJson.optString("country_code").ifBlank { readyJson.optString("country") },
+            region = readyJson.optString("region"),
+            city = readyJson.optString("city"),
+            transport = readyJson.optString("transport"),
+            broker = readyJson.optString("broker_url"),
+            latencyMs = readyJson.optInt("latency_ms", -1),
+        )
+        lastOpenRungSnapshot = snap
+        logs.append("OpenRung", LogLevel.INFO, "Selected ${snap.displayEndpointLabel()} via ${snap.broker}")
+
+        if (snap.transport.equals("wss", ignoreCase = true)) {
+            secondaryProcess = proc
+            secondaryOutputPumpJob?.cancel()
+            secondaryOutputPumpJob = scope.launch {
+                runCatching {
+                    while (isActive) {
+                        val ln = reader.readLine() ?: break
+                        if (ln.isNotBlank()) logs.append("OpenRung-WSS", LogLevel.INFO, ln)
+                    }
+                }
+            }
+        } else {
+            runCatching { proc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+        }
+
+        if (!xrayCfgFile.exists() || xrayCfgFile.length() < 32L) {
+            return@withContext ConnectionError.ProcessExited(-1, "openrung-xray.json was not generated")
+        }
+
+        onStageUpdate(
+            "Starting Xray VLESS+REALITY (${snap.relayId})...",
+            "راه‌اندازی تونل Xray VLESS+REALITY (${snap.relayId})...",
+        )
+        val xrayErrFile = File(context.filesDir, "xray-openrung-err.log")
+        startXrayEngine(
+            xrayConfig = xrayCfgFile.readText(Charsets.UTF_8),
+            profileId = "openrung:${snap.relayId}",
+            socksPort = localSocksPort,
+            xrayErrFile = xrayErrFile,
+            logLabel = "OpenRung + Xray started (${snap.displayEndpointLabel()}) on 127.0.0.1:$localSocksPort",
+        )
+    }
+
+    suspend fun fetchOpenRungRelays(country: String = "AUTO"): Result<List<ir.pnifox.core.model.OpenRungRelayInfo>> = withContext(Dispatchers.IO) {
+        val bridgeBin = File(nativeDir, "libopenrung.so")
+        if (!bridgeBin.exists()) {
+            return@withContext Result.failure(IllegalStateException("libopenrung.so not found"))
+        }
+        runCatching {
+            val stateDir = File(context.filesDir, "openrung").apply { mkdirs() }
+            val cmd = buildList {
+                add(bridgeBin.absolutePath)
+                add("list")
+                add("--probe")
+                add("--limit"); add("20")
+                // country filtering applied below on returned list
+            }
+            val proc = ProcessBuilder(cmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+            val output = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(25_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val startIdx = output.indexOf('{'); val endIdx = output.lastIndexOf('}'); val jsonLine = if (startIdx >= 0 && endIdx > startIdx) output.substring(startIdx, endIdx + 1) else null
+                ?: error("No JSON response from libopenrung.so list")
+            val root = org.json.JSONObject(jsonLine)
+            if (root.optString("status") == "error") {
+                error(root.optString("error").ifBlank { "OpenRung list failed" })
+            }
+            val arr = root.optJSONArray("relays") ?: org.json.JSONArray()
+            val list = ArrayList<ir.pnifox.core.model.OpenRungRelayInfo>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(
+                    ir.pnifox.core.model.OpenRungRelayInfo(
+                        id = item.optString("label").ifBlank { item.optString("id") },
+                        country = item.optString("country_code").ifBlank { item.optString("country") },
+                        region = item.optString("region"),
+                        city = item.optString("city"),
+                        latencyMs = item.optInt("latency_ms", -1),
+                        hasReality = item.optBoolean("has_reality", true),
+                        hasWss = item.optBoolean("has_wss", false),
+                    ),
+                )
+            }
+            list.filter { val c = country.trim().uppercase(); c.isBlank() || c == "AUTO" || it.country.equals(c, ignoreCase = true) }.sortedWith(compareBy<ir.pnifox.core.model.OpenRungRelayInfo> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }.thenBy { it.id })
+        }
     }
 
     suspend fun runPnifoxCoreAutopilotOnce(): Result<String> = runPnifoxCoreOneShot(

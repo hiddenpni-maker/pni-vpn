@@ -154,6 +154,10 @@ object ConfigShareExporter {
                 "anytls://${enc(profile.secret)}@$host:$port$q#$tag"
             }
 
+            ProxyProtocol.AETHER -> {
+                val base = profile.rawUri.trim().substringBefore('#')
+                if (base.startsWith("aether://", ignoreCase = true)) "$base#$tag" else "aether://#$tag"
+            }
             ProxyProtocol.MASQUE -> {
                 val params = linkedMapOf<String, String>()
                 if (profile.sni.isNotBlank()) params["sni"] = profile.sni

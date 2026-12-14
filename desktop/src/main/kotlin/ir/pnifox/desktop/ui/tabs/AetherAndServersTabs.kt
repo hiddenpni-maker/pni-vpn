@@ -199,6 +199,7 @@ fun AetherDesktopTab(
                             aether.torEnabled -> dtr("Anonymous Tor Onion Chain", "اتصال امن با شبکه Tor")
                             else -> dtr("Fast Daily Unblock (YouTube, Instagram, Web)", "اتصال سریع روزمره (یوتیوب، اینستاگرام، وب)")
                         }
+                        var shareCopied by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -217,6 +218,49 @@ fun AetherDesktopTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        var aetherShareCopied by remember { mutableStateOf(false) }
+                        var aetherSavedToServers by remember { mutableStateOf(false) }
+                        val aetherClip = LocalClipboardManager.current
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val link = ShareLinkParser.encodeAetherShareUri(aether, app)
+                                    aetherClip.setText(androidx.compose.ui.text.AnnotatedString(link))
+                                    aetherShareCopied = true
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (aetherShareCopied) dtr("Link Copied ✓", "لینک اشتراک کپی شد ✓") else dtr("Copy Aether Link", "کپی لینک اشتراک Aether"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (holder.saveCurrentAetherToServers()) {
+                                        aetherSavedToServers = true
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (aetherSavedToServers) dtr("Saved to Servers ✓", "در سرورها ذخیره شد ✓") else dtr("Save to Servers", "ذخیره در بخش سرورها"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(16.dp))

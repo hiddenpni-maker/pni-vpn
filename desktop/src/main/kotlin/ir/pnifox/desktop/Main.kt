@@ -30,7 +30,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
@@ -104,6 +107,8 @@ import ir.pnifox.desktop.ui.tabs.DnsDesktopTab
 import ir.pnifox.desktop.ui.tabs.GamingDesktopTab
 import ir.pnifox.desktop.ui.tabs.FirefoxVpnDesktopTab
 import ir.pnifox.desktop.ui.tabs.PnifoxCoreDesktopTab
+import ir.pnifox.desktop.ui.tabs.OpenRungDesktopTab
+import ir.pnifox.desktop.ui.tabs.ProtonDesktopTab
 import ir.pnifox.desktop.ui.tabs.MhrDesktopTab
 import ir.pnifox.desktop.ui.tabs.ScannerDesktopTab
 import ir.pnifox.desktop.ui.tabs.ServersDesktopTab
@@ -228,6 +233,9 @@ fun main(args: Array<String>) {
         icon = logoPainter,
         state = mainWindowState,
     ) {
+        LaunchedEffect(Unit) {
+            window.minimumSize = java.awt.Dimension(1100, 720)
+        }
         LaunchedEffect(restoreRequestTick) {
             if (restoreRequestTick > 0) {
                 window.isVisible = true
@@ -256,7 +264,7 @@ fun main(args: Array<String>) {
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxSize().padding(14.dp),
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -426,41 +434,76 @@ fun main(args: Array<String>) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.PNIFOX_CORE || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.PNIFOX_CORE || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN || state.selectedTab == DesktopTab.OPENRUNG || state.selectedTab == DesktopTab.PROTON) {
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
+                                    val topTabScroll = rememberScrollState()
+                                    val topTabScope = androidx.compose.runtime.rememberCoroutineScope()
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                                     ) {
-                                        listOf(
-                                            DesktopTab.AETHER to dtr("Unblock", "رفع فیلتر"),
-                                            DesktopTab.PNIFOX_CORE to dtr("PNIFOX Core", "هسته PNIFOX"),
-                                            DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
-                                            DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
-                                            DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
-                                        ).forEach { (t, lbl) ->
-                                            val sel = state.selectedTab == t
-                                            Surface(
-                                                onClick = { holder.selectTab(t) },
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
-                                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
-                                            ) {
-                                                Text(
-                                                    text = lbl,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                                                )
+                                        Row(
+                                            modifier = Modifier
+                                                .horizontalScroll(topTabScroll)
+                                                .pointerInput(topTabScroll) {
+                                                    awaitPointerEventScope {
+                                                        while (true) {
+                                                            val ev = awaitPointerEvent()
+                                                            if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Scroll) {
+                                                                val delta = ev.changes.firstOrNull()?.scrollDelta ?: androidx.compose.ui.geometry.Offset.Zero
+                                                                val movePx = (delta.y + delta.x) * 48f
+                                                                if (movePx != 0f) {
+                                                                    topTabScope.launch {
+                                                                        topTabScroll.scrollTo((topTabScroll.value + movePx.toInt()).coerceIn(0, topTabScroll.maxValue))
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .padding(4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            listOf(
+                                                DesktopTab.AETHER to dtr("Unblock", "رفع فیلتر"),
+                                                DesktopTab.PNIFOX_CORE to dtr("PNIFOX Core", "هسته PNIFOX"),
+                                                DesktopTab.OPENRUNG to dtr("OpenRung", "OpenRung"),
+                                                DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
+                                                DesktopTab.PROTON to dtr("Proton VPN", "پروتون VPN"),
+                                                DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
+                                                DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
+                                            ).forEach { (t, lbl) ->
+                                                val sel = state.selectedTab == t
+                                                Surface(
+                                                    onClick = { holder.selectTab(t) },
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
+                                                    border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
+                                                ) {
+                                                    Text(
+                                                        text = lbl,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                                    )
+                                                }
                                             }
                                         }
+                                    }
+                                    if (topTabScroll.maxValue > 0) {
+                                        androidx.compose.foundation.HorizontalScrollbar(
+                                            adapter = androidx.compose.foundation.rememberScrollbarAdapter(topTabScroll),
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 10.dp, end = 10.dp),
+                                            style = androidx.compose.foundation.defaultScrollbarStyle().copy(
+                                                thickness = 6.dp,
+                                                unhoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                hoverColor = MaterialTheme.colorScheme.primary,
+                                            ),
+                                        )
                                     }
                                 }
                             } else {
@@ -564,6 +607,8 @@ fun main(args: Array<String>) {
                                     DesktopTab.SERVERS -> ServersDesktopTab(state, holder)
                                     DesktopTab.MHR -> MhrDesktopTab(state, holder)
                                     DesktopTab.FIREFOX_VPN -> FirefoxVpnDesktopTab(state, holder)
+                                    DesktopTab.OPENRUNG -> OpenRungDesktopTab(state, holder)
+                                    DesktopTab.PROTON -> ProtonDesktopTab(state, holder)
                                     DesktopTab.DNS -> DnsDesktopTab(state, holder)
                                     DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
                                     DesktopTab.STATS -> androidx.compose.foundation.lazy.LazyColumn(

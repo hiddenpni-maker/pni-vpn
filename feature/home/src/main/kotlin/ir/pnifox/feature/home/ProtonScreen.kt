@@ -1,0 +1,601 @@
+package ir.pnifox.feature.home
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import ir.pnifox.core.database.PreferencesRepository
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.AppSettings
+import ir.pnifox.core.model.ConnectionMode
+import ir.pnifox.core.model.LogEntry
+import ir.pnifox.core.model.NativeBinaryId
+import ir.pnifox.core.model.ProtonAccountStatus
+import ir.pnifox.core.model.ProtonServerInfo
+import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.ui.CoreLogsModalSheet
+import ir.pnifox.core.ui.FoxConnectionMascot
+import ir.pnifox.core.ui.LiveActivityLogPanel
+import ir.pnifox.core.ui.PnifoxBadgePill
+import ir.pnifox.core.ui.PnifoxCard
+import ir.pnifox.core.ui.PnifoxConnectButton
+import ir.pnifox.core.ui.ResponsiveScreenContainer
+import ir.pnifox.core.ui.TunnelTelemetryRow
+import ir.pnifox.core.ui.responsiveListPadding
+import ir.pnifox.core.ui.tr
+import ir.pnifox.core.vpn.LogRingBuffer
+import ir.pnifox.core.vpn.NativeBinaryRegistry
+import ir.pnifox.core.vpn.NativeProcessManager
+import ir.pnifox.core.vpn.VpnController
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ProtonUiState(
+    val appSettings: AppSettings = AppSettings(),
+    val tunnelState: TunnelState = TunnelState.Disconnected,
+    val coresReady: Boolean = false,
+    val accountStatus: ProtonAccountStatus = ProtonAccountStatus(),
+    val servers: List<ProtonServerInfo> = emptyList(),
+    val isLoggingIn: Boolean = false,
+    val loginError: String = "",
+    val isTestingPing: Boolean = false,
+    val rxSpeedBps: Long = 0L,
+    val txSpeedBps: Long = 0L,
+    val sessionRxBytes: Long = 0L,
+    val sessionTxBytes: Long = 0L,
+    val logs: List<LogEntry> = emptyList(),
+)
+
+private data class ProtonAuxState(
+    val accountStatus: ProtonAccountStatus = ProtonAccountStatus(),
+    val servers: List<ProtonServerInfo> = emptyList(),
+    val isLoggingIn: Boolean = false,
+    val loginError: String = "",
+    val isTestingPing: Boolean = false,
+)
+
+@HiltViewModel
+class ProtonViewModel @Inject constructor(
+    private val prefs: PreferencesRepository,
+    private val vpnController: VpnController,
+    private val processManager: NativeProcessManager,
+    private val binaryRegistry: NativeBinaryRegistry,
+    private val logRingBuffer: LogRingBuffer,
+) : ViewModel() {
+    private val auxFlow = MutableStateFlow(ProtonAuxState())
+
+    private val trafficFlow = combine(
+        vpnController.rxSpeedBps,
+        vpnController.txSpeedBps,
+        vpnController.sessionRxBytes,
+        vpnController.sessionTxBytes,
+    ) { rx, tx, sRx, sTx -> longArrayOf(rx, tx, sRx, sTx) }
+
+    val uiState: StateFlow<ProtonUiState> = combine(
+        prefs.appSettingsFlow,
+        vpnController.tunnelState,
+        trafficFlow,
+        auxFlow,
+        logRingBuffer.logsFlow,
+    ) { app, tunnel, traffic, aux, logList ->
+        val bins = binaryRegistry.inspectAll()
+        val ok = bins.any { it.id == NativeBinaryId.PROTON && it.available } &&
+            bins.any { it.id == NativeBinaryId.PNIFOX_CORE && it.available } &&
+            bins.any { it.id == NativeBinaryId.SING_BOX && it.available }
+        ProtonUiState(
+            appSettings = app,
+            tunnelState = tunnel,
+            coresReady = ok,
+            accountStatus = aux.accountStatus,
+            servers = aux.servers,
+            isLoggingIn = aux.isLoggingIn,
+            loginError = aux.loginError,
+            isTestingPing = aux.isTestingPing,
+            rxSpeedBps = traffic[0],
+            txSpeedBps = traffic[1],
+            sessionRxBytes = traffic[2],
+            sessionTxBytes = traffic[3],
+            logs = logList,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ProtonUiState())
+
+    fun prepareVpnIntent() = vpnController.prepareVpnPermissionIntent()
+
+    fun toggleConnect() {
+        viewModelScope.launch { vpnController.connectOrToggle(ActiveSectionEngine.PROTON) }
+    }
+
+    fun startAfterPermission() {
+        viewModelScope.launch { vpnController.startConnection(ActiveSectionEngine.PROTON) }
+    }
+
+    fun testActivePing() {
+        if (auxFlow.value.isTestingPing) return
+        viewModelScope.launch {
+            auxFlow.update { it.copy(isTestingPing = true) }
+            runCatching { vpnController.refreshActiveRealDelay() }
+            auxFlow.update { it.copy(isTestingPing = false) }
+        }
+    }
+
+    fun refreshStatus() {
+        viewModelScope.launch {
+            val st = processManager.getProtonAccountStatus()
+            auxFlow.update { it.copy(accountStatus = st) }
+            if (st.loggedIn) {
+                val c = uiState.value.appSettings.protonCountry
+                val srvs = processManager.fetchProtonServers(c).getOrDefault(emptyList())
+                auxFlow.update { it.copy(servers = srvs) }
+            } else {
+                auxFlow.update { it.copy(servers = emptyList()) }
+            }
+        }
+    }
+
+    fun login(username: String, password: String, totp: String) {
+        if (auxFlow.value.isLoggingIn) return
+        viewModelScope.launch {
+            auxFlow.update { it.copy(isLoggingIn = true, loginError = "") }
+            val res = processManager.loginProtonAccount(username, password, totp)
+            res.fold(
+                onSuccess = { st ->
+                    val c = uiState.value.appSettings.protonCountry
+                    val srvs = processManager.fetchProtonServers(c).getOrDefault(emptyList())
+                    auxFlow.update { it.copy(isLoggingIn = false, accountStatus = st, servers = srvs, loginError = "") }
+                },
+                onFailure = { err ->
+                    auxFlow.update { it.copy(isLoggingIn = false, loginError = err.message ?: "Login failed") }
+                },
+            )
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            processManager.logoutProtonAccount()
+            auxFlow.update { it.copy(accountStatus = ProtonAccountStatus(), servers = emptyList(), loginError = "") }
+        }
+    }
+
+    fun setCountry(code: String) {
+        val cc = code.trim().uppercase().ifBlank { "NL" }
+        viewModelScope.launch {
+            prefs.updateAppSettings { it.copy(protonCountry = cc, protonServerName = "") }
+            if (auxFlow.value.accountStatus.loggedIn) {
+                val srvs = processManager.fetchProtonServers(cc).getOrDefault(emptyList())
+                auxFlow.update { it.copy(servers = srvs) }
+            }
+        }
+    }
+
+    fun setServerName(name: String) {
+        viewModelScope.launch {
+            prefs.updateAppSettings { it.copy(protonServerName = name.trim()) }
+        }
+    }
+
+    fun exportLogs(): String = logRingBuffer.exportPlainText()
+    fun clearLogs() = logRingBuffer.clear()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ProtonRoute(
+    viewModel: ProtonViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val app = state.appSettings
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var showLogsSheet by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(true) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var totp by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshStatus()
+    }
+
+    val vpnPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) viewModel.startAfterPermission()
+    }
+
+    val isConnected = state.tunnelState is TunnelState.Connected &&
+        (state.tunnelState as TunnelState.Connected).section == ActiveSectionEngine.PROTON
+    val isConnecting = state.tunnelState is TunnelState.Connecting &&
+        (state.tunnelState as TunnelState.Connecting).section == ActiveSectionEngine.PROTON
+
+    fun onConnectTap() {
+        if (isConnected || isConnecting) {
+            viewModel.toggleConnect()
+            return
+        }
+        if (app.connectionMode == ConnectionMode.VPN) {
+            val intent = viewModel.prepareVpnIntent()
+            if (intent != null) {
+                vpnPermLauncher.launch(intent)
+                return
+            }
+        }
+        viewModel.toggleConnect()
+    }
+
+    ResponsiveScreenContainer { metrics ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = responsiveListPadding(metrics),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 1. Hero Connect Card
+            item {
+                PnifoxCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        FoxConnectionMascot(
+                            tunnelState = state.tunnelState,
+                            section = ActiveSectionEngine.PROTON,
+                            onSuggestionClick = { viewModel.toggleConnect() },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        PnifoxConnectButton(
+                            isConnected = isConnected,
+                            isConnecting = isConnecting,
+                            onClick = { onConnectTap() },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PnifoxBadgePill(tr("WARP UDP → Proton WireGuard", "لایه ۲: WARP UDP ← Proton WG"))
+                            PnifoxBadgePill(
+                                text = if (state.coresReady) tr("Cores Ready", "هسته‌ها آماده") else tr("Core Missing", "هسته ناقص"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Live Telemetry
+            if (isConnected || isConnecting) {
+                item {
+                    val connected = (state.tunnelState as? TunnelState.Connected)
+                        ?.takeIf { it.section == ActiveSectionEngine.PROTON }
+                    TunnelTelemetryRow(
+                        rxSpeedBps = state.rxSpeedBps,
+                        txSpeedBps = state.txSpeedBps,
+                        sessionRxBytes = state.sessionRxBytes,
+                        sessionTxBytes = state.sessionTxBytes,
+                        pingMs = connected?.pingMs,
+                        modeLabel = if (app.connectionMode == ConnectionMode.VPN) tr("VPN", "VPN") else tr("Proxy", "پروکسی"),
+                        isConnectedForSection = isConnected,
+                        isTestingPing = state.isTestingPing,
+                        onRetestPing = { viewModel.testActivePing() },
+                        exitIp = connected?.exitIp.orEmpty(),
+                        exitLocation = connected?.exitLocation.orEmpty(),
+                        networkChangeSummary = connected?.networkChangeSummary.orEmpty(),
+                    )
+                }
+            }
+
+            // 3. Step-by-Step Setup Guide Card (FA + EN)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = tr("Step-by-Step Setup Guide", "راهنمای مرحله‌به‌مرحله راه‌اندازی"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            OutlinedButton(onClick = { showGuide = !showGuide }) {
+                                Text(if (showGuide) tr("Hide", "بستن") else tr("Show", "نمایش"))
+                            }
+                        }
+                        if (showGuide) {
+                            Text(
+                                text = tr(
+                                    "1. Create a free Proton account at account.proton.me/signup?plan=free (if blocked in Iran, first connect with WARP/MASQUE or OpenRung in this app, then open the signup page).",
+                                    "۱. یک اکانت رایگان پروتون در سایت account.proton.me/signup?plan=free بسازید (اگر سایت فیلتر بود، اول با WARP/MASQUE یا OpenRung همین برنامه وصل شوید و بعد ثبت‌نام کنید).",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = tr(
+                                    "2. Enter your Proton username & password below (plus 6-digit 2FA code if enabled) and tap Sign In. PNI Fox automatically tunnels login through WARP so it works inside Iran; your WireGuard key stays only on your device.",
+                                    "۲. نام کاربری و رمز اکانت پروتون (و در صورت فعال بودن، کد ۶ رقمی 2FA) را پایین وارد کنید و دکمه ورود را بزنید. برنامه به صورت خودکار لاگین را از طریق WARP انجام می‌دهد تا داخل ایران بدون خطا وارد شوید و کلید WireGuard فقط روی دستگاه خودتان ذخیره می‌شود.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = tr(
+                                    "3. Pick any free country (NL, US, JP, SG, RO, NO, PL, CH, CA, MX) and tap Connect. Traffic uses a fast 2-layer UDP path: WARP MASQUE UDP → Proton WireGuard 51820.",
+                                    "۳. کشور دلخواه را از سرورهای رایگان انتخاب کنید و دکمه اتصال را بزنید. اتصال با روش پرسرعت ۲ لایه UDP (ابتدا WARP MASQUE برای عبور از فیلترینگ و سپس Proton WireGuard 51820 برای آی‌پی تمیز) برقرار می‌شود.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://account.proton.me/signup?plan=free")),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Open Free Proton Signup", "باز کردن صفحه ثبت‌نام رایگان پروتون"))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Account Login / Status Card
+            item {
+                PnifoxCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = tr("Proton Free Account", "اکانت رایگان Proton"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (state.accountStatus.loggedIn) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = tr(
+                                        "Signed in as ${state.accountStatus.username} (${state.accountStatus.serverCount} free servers)",
+                                        "واردشده با اکانت ${state.accountStatus.username} (${state.accountStatus.serverCount} سرور رایگان)",
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (state.accountStatus.certExpiresAt.isNotBlank()) {
+                                Text(
+                                    text = tr("WireGuard cert valid until: ${state.accountStatus.certExpiresAt}", "اعتبار گواهی WireGuard تا: ${state.accountStatus.certExpiresAt}"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { viewModel.refreshStatus() }) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Refresh", "به‌روزرسانی"))
+                                }
+                                OutlinedButton(onClick = { viewModel.logout() }) {
+                                    Text(tr("Sign Out", "خروج از اکانت"))
+                                }
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                label = { Text(tr("Proton Username or Email", "نام کاربری یا ایمیل پروتون")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text(tr("Password", "رمز عبور")) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = totp,
+                                onValueChange = { totp = it },
+                                label = { Text(tr("2FA Code (optional)", "کد تایید دو مرحله‌ای (اختیاری)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (state.loginError.isNotBlank()) {
+                                Text(
+                                    text = state.loginError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.login(username, password, totp) },
+                                enabled = !state.isLoggingIn && username.isNotBlank() && password.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (state.isLoggingIn) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr("Signing in via WARP...", "در حال ورود از طریق WARP..."))
+                                } else {
+                                    Text(tr("Sign In & Fetch Free Servers", "ورود و دریافت سرورهای رایگان"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Country & Server Picker
+            if (state.accountStatus.loggedIn) {
+                item {
+                    PnifoxCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = tr("Country & Server", "انتخاب کشور و سرور"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            val countries = remember(state.accountStatus.countries) {
+                                listOf("AUTO") + state.accountStatus.countries.ifEmpty { listOf("NL", "US", "JP", "SG", "RO", "NO", "PL", "CH", "CA", "MX") }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                countries.forEach { cc ->
+                                    FilterChip(
+                                        selected = app.protonCountry.equals(cc, ignoreCase = true),
+                                        onClick = { viewModel.setCountry(cc) },
+                                        label = { Text(if (cc == "AUTO") tr("Auto", "خودکار") else cc) },
+                                    )
+                                }
+                            }
+                            if (state.servers.isNotEmpty()) {
+                                HorizontalDivider()
+                                state.servers.take(12).forEach { srv ->
+                                    val selected = app.protonServerName.equals(srv.name, ignoreCase = true)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        ir.pnifox.core.ui.PnifoxCountryFlag(locationOrCode = srv.country, width = 22.dp, height = 15.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${srv.name}${if (srv.city.isNotBlank()) " • ${srv.city}" else ""}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "Load: ${srv.load}% • ${srv.entryIp}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { viewModel.setServerName(if (selected) "" else srv.name) },
+                                            label = { Text(if (selected) tr("Pinned", "انتخاب‌شده") else tr("Select", "انتخاب")) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Live Logs Panel
+            item {
+                LiveActivityLogPanel(
+                    tunnelState = state.tunnelState,
+                    section = ActiveSectionEngine.PROTON,
+                    logs = state.logs,
+                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
+                    onExpandAll = { showLogsSheet = true },
+                    cardPadding = metrics.cardPadding,
+                )
+            }
+        }
+    }
+
+    if (showLogsSheet) {
+        CoreLogsModalSheet(
+            logs = state.logs,
+            onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
+            onClear = { viewModel.clearLogs() },
+            onDismiss = { showLogsSheet = false },
+        )
+    }
+}

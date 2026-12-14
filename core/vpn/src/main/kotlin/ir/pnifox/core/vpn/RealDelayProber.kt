@@ -63,6 +63,9 @@ class RealDelayProber @Inject constructor(
         appSettings: AppSettings,
         timeoutMs: Int = 6000,
     ): ProfilePingResult = withContext(Dispatchers.IO) {
+        if (profile.protocol == ProxyProtocol.AETHER) {
+            return@withContext ProfilePingResult.Failed("Connect directly to test Aether config")
+        }
         val isRawJson = profile.rawUri.trimStart().startsWith("{")
         if (!isRawJson && (profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.WIREGUARD || profile.protocol == ProxyProtocol.TUIC || profile.protocol == ProxyProtocol.ANYTLS)) {
             return@withContext measureSingBoxProfileDelay(profile, appSettings, timeoutMs)

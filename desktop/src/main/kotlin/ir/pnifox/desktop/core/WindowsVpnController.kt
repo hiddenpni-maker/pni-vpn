@@ -449,9 +449,38 @@ class WindowsVpnController(
                     }
                     ActiveSectionEngine.SERVER -> {
                         val p = profile!!
-                        bypassIps += p.address
-                        activeEndpointLabel = "${p.address}:${p.port}"
-                        startCustomServer(p, app, internalSocksPort) { lastLogLine = it }
+                        if (p.protocol == ProxyProtocol.AETHER) {
+                            val shared = ir.pnifox.core.network.ShareLinkParser.decodeAetherSharePayload(p.rawUri)
+                            if (shared == null) {
+                                ConnectionError.ProcessExited(exitCode = -1, lastLogLine = "Invalid aether:// share link")
+                            } else {
+                                val (sharedAether, sharedApp) = shared.applyTo(aether, app)
+                                if (sharedAether.endpointIp.isNotBlank()) bypassIps += sharedAether.endpointIp
+                                activeEndpointLabel = p.name.ifBlank { "Aether Share • ${p.transport}" }
+                                startAether(
+                                    app = sharedApp,
+                                    aether = sharedAether,
+                                    coreSocksPort = internalSocksPort,
+                                    onStage = { en, fa ->
+                                        if (_tunnelState.value is TunnelState.Connecting) _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                    },
+                                    onDiscovered = { ip, port ->
+                                        bypassIps += ip
+                                        activeEndpointLabel = "$ip:$port"
+                                    },
+                                    onExitInfo = { exIp, exLoc ->
+                                        discoveredExitIp = exIp
+                                        discoveredExitLoc = exLoc
+                                    },
+                                    onLastLine = { lastLogLine = it },
+                                    forceFreshScan = sharedAether.endpointIp.isBlank() && sharedAether.scanForEndpoint,
+                                )
+                            }
+                        } else {
+                            bypassIps += p.address
+                            activeEndpointLabel = "${p.address}:${p.port}"
+                            startCustomServer(p, app, internalSocksPort) { lastLogLine = it }
+                        }
                     }
                     ActiveSectionEngine.MHR -> {
                         bypassIps += mhr.googleIp
@@ -472,8 +501,33 @@ class WindowsVpnController(
                             },
                         )
                     }
+                    ActiveSectionEngine.PROTON -> {
+                        activeEndpointLabel = "Proton VPN (WARP UDP → WG)"
+                        startProton(
+                            app = app,
+                            socksPort = internalSocksPort,
+                            onStage = { en, fa ->
+                                if (_tunnelState.value is TunnelState.Connecting) {
+                                    _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                }
+                            },
+                        )
+                    }
+                    ActiveSectionEngine.OPENRUNG -> {
+                        activeEndpointLabel = "OpenRung (VLESS Reality)"
+                        startOpenRung(
+                            app = app,
+                            socksPort = internalSocksPort,
+                            onEndpoint = { activeEndpointLabel = it },
+                            onStage = { en, fa ->
+                                if (_tunnelState.value is TunnelState.Connecting) {
+                                    _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                }
+                            },
+                        )
+                    }
                     ActiveSectionEngine.PNIFOX_CORE -> {
-                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v0.7.0 (Native MASQUE 3-Lane)" else "PNIFOX Core v0.7.0 (Auto-Pilot)"
+                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Native MASQUE 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
                         startPnifoxCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
@@ -547,6 +601,8 @@ class WindowsVpnController(
                     )
                     val isFirefoxVpn = section == ActiveSectionEngine.FIREFOX_VPN
                     val isPnifoxCore = section == ActiveSectionEngine.PNIFOX_CORE
+                    val isOpenRung = section == ActiveSectionEngine.OPENRUNG
+                    val isProton = section == ActiveSectionEngine.PROTON
                     val effectiveResolver = if (isFirefoxVpn) "https://1.1.1.1/dns-query" else overrideResolver
                     val gatewayJson = if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         WindowsTunConfigBuilder.buildTunBridgeConfig(
@@ -558,7 +614,7 @@ class WindowsVpnController(
                             dnsChangerOnly = isDnsChangerOnly,
                             overrideResolver = effectiveResolver,
                             secondaryOverrideResolver = secondaryOverrideResolver,
-                            rejectQuic = isFirefoxVpn || isPnifoxCore,
+                            rejectQuic = isFirefoxVpn || isPnifoxCore || isOpenRung || isProton,
                         )
                     } else {
                         WindowsTunConfigBuilder.buildSystemGatewayConfig(
@@ -2144,6 +2200,464 @@ class WindowsVpnController(
         return awaitSocksReady("FirefoxVPN", proc, socksPort, timeoutMs = 15_000L)
     }
 
+    private fun protonStateDir(): File = File(store.dataDir, "proton").apply { mkdirs() }
+
+    private suspend fun startProton(
+        app: AppSettings,
+        socksPort: Int,
+        onStage: (en: String, fa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? {
+        val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
+        if (!bridgeBin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = bridgeBin.name,
+                expectedAbiPath = bridgeBin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+            )
+        }
+        val warpBin = coreLocator.binaryFile("pnifox-core.exe")
+        if (!warpBin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = warpBin.name,
+                expectedAbiPath = warpBin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+            )
+        }
+        val sbBin = coreLocator.binaryFile("sing-box.exe")
+        if (!sbBin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = sbBin.name,
+                expectedAbiPath = sbBin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+            )
+        }
+
+        val stateDir = protonStateDir()
+        val cfgFile = File(store.runtimeDir, "proton-singbox.json")
+        runCatching { if (cfgFile.exists()) cfgFile.delete() }
+
+        val warpPort = 10850
+        val warpCtrlPort = 19850
+        val warpId = File(stateDir, "warp-masque-id.json")
+
+        // Step 1: Hop 1 — WARP MASQUE UDP via pnifox-core
+        onStage("Starting Hop 1: WARP MASQUE UDP...", "راه‌اندازی لایه اول: تونل WARP MASQUE UDP...")
+        val warpProc = runCatching {
+            ProcessBuilder(
+                warpBin.absolutePath,
+                "--mode", "proxy",
+                "--bind", "127.0.0.1:$warpPort",
+                "--autopilot=true",
+                "--tls-record-split=true",
+                "--bypass-iran=false",
+                "--native-masque=true",
+                "--masque-transport", "auto",
+                "--stun-preamble=true",
+                "--identity", warpId.absolutePath,
+                "--control-bind", "127.0.0.1:$warpCtrlPort",
+            ).directory(stateDir).redirectErrorStream(true).start()
+        }.getOrElse { err ->
+            return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${warpBin.name}")
+        }
+        extraDnsttProcesses.add(warpProc)
+        pumpProcessOutput("Proton-WARP", warpProc) {}
+        val warpErr = awaitSocksReady("Proton-WARP", warpProc, warpPort, timeoutMs = 25_000L)
+        if (warpErr != null) return warpErr
+        delay(800L)
+
+        // Step 2: Generate sing-box 1.14 WireGuard-over-WARP config via proton-bridge
+        onStage("Selecting Proton WireGuard server...", "در حال انتخاب سرور Proton WireGuard...")
+        val cmd = buildList {
+            add(bridgeBin.absolutePath)
+            add("connect")
+            add("--state-dir"); add(stateDir.absolutePath)
+            add("--singbox-config"); add(cfgFile.absolutePath)
+            add("--socks-port"); add(socksPort.toString())
+            add("--mode"); add("warp-wg")
+            add("--warp-socks-port"); add(warpPort.toString())
+            add("--singbox-schema"); add("v14")
+            val c = app.protonCountry.trim().uppercase()
+            if (c.isNotBlank() && c != "AUTO") {
+                add("--country"); add(c)
+            }
+            val sn = app.protonServerName.trim()
+            if (sn.isNotBlank()) {
+                add("--server"); add(sn)
+            }
+        }
+        val bridgeProc = runCatching {
+            ProcessBuilder(cmd).directory(stateDir).redirectErrorStream(true).start()
+        }.getOrElse { err ->
+            return ConnectionError.ProcessExited(-1, err.message ?: "Failed to run ${bridgeBin.name}")
+        }
+        val text = runCatching { bridgeProc.inputStream.bufferedReader().readText() }.getOrDefault("")
+        runCatching { bridgeProc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+        val parsed = jsonLine?.let {
+            runCatching {
+                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject
+            }.getOrNull()
+        }
+        fun jStr(k: String) = (parsed?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        if (parsed == null || jStr("status") != "ready" || !cfgFile.exists()) {
+            val errMsg = jStr("error").ifBlank { "Please sign in to your free Proton account first." }
+            logs.append("Proton", LogLevel.ERROR, errMsg)
+            return ConnectionError.ProcessExited(-1, errMsg)
+        }
+
+        val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
+            server = jStr("server"),
+            country = jStr("country"),
+            city = jStr("city"),
+            entryIp = jStr("entry_ip"),
+            transport = "warp-wg",
+        )
+        logs.append("Proton", LogLevel.INFO, "Starting Hop 2: ${snap.displayEndpointLabel()} over WARP UDP")
+
+        // Step 3: Hop 2 — sing-box WireGuard UDP 51820 detoured over WARP SOCKS5 UDP
+        onStage("Starting Hop 2: Proton WireGuard (${snap.server})...", "راه‌اندازی لایه دوم: Proton WireGuard (${snap.server})...")
+        val sbProc = ProcessBuilder(sbBin.absolutePath, "run", "-c", cfgFile.absolutePath)
+            .directory(sbBin.parentFile)
+            .redirectErrorStream(true)
+            .start()
+        coreProcess = sbProc
+        pumpProcessOutput("Proton-WG", sbProc) {}
+        return awaitSocksReady("Proton-WG", sbProc, socksPort, timeoutMs = 12_000L)
+    }
+
+    suspend fun getProtonAccountStatus(): ir.pnifox.core.model.ProtonAccountStatus = withContext(Dispatchers.IO) {
+        val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
+        if (!bridgeBin.exists()) return@withContext ir.pnifox.core.model.ProtonAccountStatus()
+        runCatching {
+            val stateDir = protonStateDir()
+            val proc = ProcessBuilder(bridgeBin.absolutePath, "status", "--state-dir", stateDir.absolutePath)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .start()
+            val text = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(8_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: return@runCatching ir.pnifox.core.model.ProtonAccountStatus()
+            val o = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
+            fun s(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            fun i(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            fun b(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
+            val cc = (o["countries"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { c -> c.isNotBlank() }
+            }.orEmpty()
+            ir.pnifox.core.model.ProtonAccountStatus(
+                loggedIn = b("logged_in"),
+                username = s("username"),
+                plan = s("plan"),
+                serverCount = i("server_count"),
+                certExpiresAt = s("cert_expires_at"),
+                countries = cc,
+            )
+        }.getOrDefault(ir.pnifox.core.model.ProtonAccountStatus())
+    }
+
+    suspend fun loginProtonAccount(
+        username: String,
+        password: String,
+        totp: String = "",
+    ): Result<ir.pnifox.core.model.ProtonAccountStatus> = withContext(Dispatchers.IO) {
+        val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
+        if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("${bridgeBin.name} not found"))
+        val warpBin = coreLocator.binaryFile("pnifox-core.exe")
+        val stateDir = protonStateDir()
+        var tempWarp: Process? = null
+        val tempWarpPort = 10858
+        try {
+            var apiProxyArg = ""
+            if (warpBin.exists()) {
+                val warpId = File(stateDir, "warp-masque-id.json")
+                tempWarp = ProcessBuilder(
+                    warpBin.absolutePath,
+                    "--mode", "proxy",
+                    "--bind", "127.0.0.1:$tempWarpPort",
+                    "--autopilot=true",
+                    "--tls-record-split=true",
+                    "--bypass-iran=false",
+                    "--native-masque=true",
+                    "--masque-transport", "auto",
+                    "--stun-preamble=true",
+                    "--identity", warpId.absolutePath,
+                    "--control-bind", "127.0.0.1:19858",
+                ).directory(stateDir).redirectErrorStream(true).start()
+                val err = awaitSocksReady("Proton-Login-WARP", tempWarp, tempWarpPort, timeoutMs = 18_000L)
+                if (err == null) {
+                    apiProxyArg = "socks5://127.0.0.1:$tempWarpPort"
+                    delay(700L)
+                }
+            }
+            val cmd = buildList {
+                add(bridgeBin.absolutePath)
+                add("login")
+                add("--state-dir"); add(stateDir.absolutePath)
+                add("--username"); add(username.trim())
+                add("--password-env"); add("PROTON_PASS")
+                if (totp.isNotBlank()) {
+                    add("--totp"); add(totp.trim())
+                }
+                if (apiProxyArg.isNotBlank()) {
+                    add("--api-proxy"); add(apiProxyArg)
+                }
+            }
+            val pb = ProcessBuilder(cmd).directory(stateDir).redirectErrorStream(true)
+            pb.environment()["PROTON_PASS"] = password
+            val proc = pb.start()
+            val text = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(45_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: return@withContext Result.failure(IllegalStateException("No response from Proton login"))
+            val o = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
+            val st = (o["status"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            if (st != "ok") {
+                val err = (o["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Proton login failed"
+                return@withContext Result.failure(IllegalStateException(err))
+            }
+            Result.success(getProtonAccountStatus())
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            if (tempWarp != null) killProcessTree(tempWarp)
+        }
+    }
+
+    suspend fun fetchProtonServers(country: String = "AUTO"): Result<List<ir.pnifox.core.model.ProtonServerInfo>> = withContext(Dispatchers.IO) {
+        val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
+        if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("${bridgeBin.name} not found"))
+        runCatching {
+            val stateDir = protonStateDir()
+            val cmd = buildList {
+                add(bridgeBin.absolutePath)
+                add("servers")
+                add("--state-dir"); add(stateDir.absolutePath)
+                val c = country.trim().uppercase()
+                if (c.isNotBlank() && c != "AUTO") {
+                    add("--country"); add(c)
+                }
+            }
+            val proc = ProcessBuilder(cmd).directory(stateDir).redirectErrorStream(true).start()
+            val text = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: error("No JSON output from ${bridgeBin.name}")
+            val o = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
+            val st = (o["status"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            if (st != "ok") {
+                val err = (o["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Failed to load Proton servers"
+                error(err)
+            }
+            val arr = o["servers"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+            arr.mapNotNull { el ->
+                val s = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                fun gs(k: String) = (s[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                fun gi(k: String) = (s[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                ir.pnifox.core.model.ProtonServerInfo(
+                    name = gs("name"),
+                    country = gs("country"),
+                    city = gs("city"),
+                    entryIp = gs("entry_ip"),
+                    load = gi("load"),
+                    tier = gi("tier"),
+                )
+            }.sortedWith(compareBy<ir.pnifox.core.model.ProtonServerInfo> { it.load }.thenBy { it.name })
+        }
+    }
+
+    suspend fun logoutProtonAccount(): Result<Unit> = withContext(Dispatchers.IO) {
+        val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
+        runCatching {
+            val stateDir = protonStateDir()
+            if (bridgeBin.exists()) {
+                val proc = ProcessBuilder(bridgeBin.absolutePath, "logout", "--state-dir", stateDir.absolutePath)
+                    .directory(stateDir)
+                    .redirectErrorStream(true)
+                    .start()
+                proc.waitFor(5_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } else {
+                File(stateDir, "session.json").delete()
+                File(stateDir, "wg_cert.json").delete()
+                File(stateDir, "servers.json").delete()
+            }
+            Unit
+        }
+    }
+
+    private suspend fun startOpenRung(
+        app: AppSettings,
+        socksPort: Int,
+        onEndpoint: (String) -> Unit = {},
+        onStage: (en: String, fa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? {
+        val bridgeBin = coreLocator.binaryFile("openrung-bridge.exe")
+        if (!bridgeBin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = bridgeBin.name,
+                expectedAbiPath = bridgeBin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+            )
+        }
+        val xrayBin = coreLocator.binaryFile("xray.exe")
+        if (!xrayBin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = xrayBin.name,
+                expectedAbiPath = xrayBin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+            )
+        }
+
+        val stateDir = File(store.dataDir, "openrung").apply { mkdirs() }
+        val cfgFile = File(store.runtimeDir, "openrung-xray.json")
+        runCatching { if (cfgFile.exists()) cfgFile.delete() }
+
+        onStage("Discovering signed OpenRung relays...", "در حال یافتن رله‌های فعال OpenRung...")
+        val cmd = buildList {
+            add(bridgeBin.absolutePath)
+            add("connect")
+            add("--state-dir"); add(stateDir.absolutePath)
+            add("--xray-config"); add(cfgFile.absolutePath)
+            add("--socks-port"); add(socksPort.toString())
+            val c = app.openRungCountry.trim().uppercase()
+            if (c.isNotBlank() && c != "AUTO") {
+                add("--country"); add(c)
+            }
+            val rid = app.openRungRelayId.trim()
+            if (rid.isNotBlank()) {
+                add("--relay-id"); add(rid)
+            }
+            val tr = when (app.openRungTransportMode.trim().lowercase()) { "reality", "direct" -> "direct"; "wss" -> "wss"; else -> "auto" }
+            add("--mode"); add(tr)
+        }
+        logs.append("OpenRung", LogLevel.INFO, "Launching ${bridgeBin.name} connect (country=${app.openRungCountry}, transport=${app.openRungTransportMode})")
+
+        val bridgeProc = runCatching {
+            ProcessBuilder(cmd)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .start()
+        }.getOrElse { err ->
+            return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${bridgeBin.name}")
+        }
+
+        val reader = bridgeProc.inputStream.bufferedReader()
+        var readyLine: String? = null
+        var errorMsg: String? = null
+        val deadline = System.currentTimeMillis() + 35_000L
+
+        while (System.currentTimeMillis() < deadline) {
+            val line = runCatching { reader.readLine() }.getOrNull() ?: break
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            logs.append("OpenRung", LogLevel.INFO, trimmed)
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"")) {
+                    readyLine = trimmed
+                    break
+                } else if (trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
+                    errorMsg = trimmed
+                    break
+                }
+            }
+        }
+
+        if (readyLine == null) {
+            killProcessTree(bridgeProc)
+            val msg = errorMsg ?: "OpenRung broker discovery failed or timed out"
+            logs.append("OpenRung", LogLevel.ERROR, msg)
+            return ConnectionError.HandshakeTimeout(msg)
+        }
+
+        fun extractJsonStr(json: String, key: String): String =
+            Regex(""""$key"\s*:\s*"([^"]*)"""").find(json)?.groupValues?.getOrNull(1).orEmpty()
+        fun extractJsonInt(json: String, key: String): Int =
+            Regex(""""$key"\s*:\s*(-?\d+)""").find(json)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+
+        val snap = ir.pnifox.core.model.OpenRungConnectSnapshot(
+            relayId = extractJsonStr(readyLine, "relay_label").ifBlank { extractJsonStr(readyLine, "relay_id") },
+            country = extractJsonStr(readyLine, "country_code").ifBlank { extractJsonStr(readyLine, "country") },
+            region = extractJsonStr(readyLine, "region"),
+            city = extractJsonStr(readyLine, "city"),
+            transport = extractJsonStr(readyLine, "transport"),
+            broker = extractJsonStr(readyLine, "broker_url"),
+            latencyMs = extractJsonInt(readyLine, "latency_ms"),
+        )
+        onEndpoint(snap.displayEndpointLabel())
+        logs.append("OpenRung", LogLevel.INFO, "Selected ${snap.displayEndpointLabel()} via ${snap.broker}")
+
+        if (snap.transport.equals("wss", ignoreCase = true)) {
+            extraDnsttProcesses.add(bridgeProc)
+            pumpProcessOutput("OpenRung-WSS", bridgeProc) {}
+        } else {
+            runCatching { bridgeProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (bridgeProc.isAlive) killProcessTree(bridgeProc)
+        }
+
+        if (!cfgFile.exists() || cfgFile.length() < 32L) {
+            return ConnectionError.ProcessExited(-1, "openrung-xray.json was not written")
+        }
+
+        onStage("Starting Xray VLESS+REALITY (${snap.relayId})...", "راه‌اندازی تونل Xray VLESS+REALITY (${snap.relayId})...")
+        val pb = ProcessBuilder(xrayBin.absolutePath, "run", "-c", cfgFile.absolutePath)
+            .directory(xrayBin.parentFile)
+            .redirectErrorStream(true)
+        pb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+        val xrayProc = pb.start()
+        coreProcess = xrayProc
+        pumpProcessOutput("OpenRung-Xray", xrayProc) {}
+        return awaitSocksReady("OpenRung-Xray", xrayProc, socksPort, timeoutMs = 12_000L)
+    }
+
+    suspend fun fetchOpenRungRelays(country: String = "AUTO"): Result<List<ir.pnifox.core.model.OpenRungRelayInfo>> =
+        withContext(Dispatchers.IO) {
+            val bridgeBin = coreLocator.binaryFile("openrung-bridge.exe")
+            if (!bridgeBin.exists()) {
+                return@withContext Result.failure(IllegalStateException("${bridgeBin.name} not found"))
+            }
+            runCatching {
+                val stateDir = File(store.dataDir, "openrung").apply { mkdirs() }
+                val cmd = buildList {
+                    add(bridgeBin.absolutePath)
+                    add("list")
+                    add("--probe")
+                    add("--limit"); add("20")
+                    // country filtering applied below on returned list
+                }
+                val proc = ProcessBuilder(cmd)
+                    .directory(stateDir)
+                    .redirectErrorStream(true)
+                    .start()
+                val text = proc.inputStream.bufferedReader().readText()
+                proc.waitFor(25_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val startIdx = text.indexOf('{'); val endIdx = text.lastIndexOf('}'); val jsonLine = if (startIdx >= 0 && endIdx > startIdx) text.substring(startIdx, endIdx + 1) else null
+                    ?: error("No JSON output from ${bridgeBin.name}")
+                val parsed = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                    .parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
+                val status = (parsed["status"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                if (status == "error") {
+                    val err = (parsed["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "OpenRung list failed"
+                    error(err)
+                }
+                val arr = parsed["relays"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                arr.mapNotNull { el ->
+                    val o = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                    fun s(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                    fun i(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: -1
+                    fun b(k: String, d: Boolean) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: d
+                    ir.pnifox.core.model.OpenRungRelayInfo(
+                        id = s("label").ifBlank { s("id") },
+                        country = s("country_code").ifBlank { s("country") },
+                        region = s("region"),
+                        city = s("city"),
+                        latencyMs = i("latency_ms"),
+                        hasReality = b("has_reality", true),
+                        hasWss = b("has_wss", false),
+                    )
+                }.filter { val c = country.trim().uppercase(); c.isBlank() || c == "AUTO" || it.country.equals(c, ignoreCase = true) }.filter { val c = country.trim().uppercase(); c.isBlank() || c == "AUTO" || it.country.equals(c, ignoreCase = true) }.sortedWith(compareBy<ir.pnifox.core.model.OpenRungRelayInfo> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }.thenBy { it.id })
+            }
+        }
+
     private suspend fun startPnifoxCore(app: AppSettings, aether: AetherSettings, socksPort: Int): ConnectionError? {
         val bin = coreLocator.binaryFile("pnifox-core.exe")
         if (!bin.exists()) {
@@ -2165,7 +2679,9 @@ class WindowsVpnController(
         val nativeMasqueEnabled = true
         val turboEnabled = app.pnifoxCoreTurboDualExit && aetherBin.exists()
         val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
-        val useOperaCleanExit = operaBin.exists() && cleanExitEngine != "PSIPHON"
+        val reqCountry = app.pnifoxCoreExitCountry.trim().uppercase()
+        val operaSupportsExactCountry = reqCountry in setOf("", "AUTO", "EU", "AM", "AS", "SE", "US", "SG")
+        val useOperaCleanExit = operaBin.exists() && (cleanExitEngine == "OPERA" || (cleanExitEngine != "PSIPHON" && operaSupportsExactCountry))
         if (useOperaCleanExit) {
             cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
         }
@@ -2273,7 +2789,7 @@ class WindowsVpnController(
             if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) {
                 add("--strict-clean-socks"); add("127.0.0.1:$cleanLanePort")
             }
-            val enableOperaBridge = app.pnifoxCoreTurboDualExit && operaBin.exists() && !app.pnifoxCoreCleanExitEngine.equals("PSIPHON", ignoreCase = true)
+            val enableOperaBridge = app.pnifoxCoreTurboDualExit && useOperaCleanExit
             if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
@@ -2468,6 +2984,8 @@ class WindowsVpnController(
             ActiveSectionEngine.MHR -> CoreEngine.MHR
             ActiveSectionEngine.FIREFOX_VPN -> CoreEngine.FIREFOX_VPN
             ActiveSectionEngine.PNIFOX_CORE -> CoreEngine.PNIFOX_CORE
+            ActiveSectionEngine.OPENRUNG -> CoreEngine.OPENRUNG
+            ActiveSectionEngine.PROTON -> CoreEngine.PROTON
             ActiveSectionEngine.DNS -> when (dns.engineType) {
                 DnsEngineType.AUTO_TUNNEL -> CoreEngine.AETHER
                 DnsEngineType.DNS_CHANGER -> CoreEngine.XRAY

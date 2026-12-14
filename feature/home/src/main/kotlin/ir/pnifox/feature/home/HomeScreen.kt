@@ -50,7 +50,9 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
@@ -107,6 +109,7 @@ import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
 import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.LocalAppLanguage
+import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
@@ -429,6 +432,57 @@ fun HomeRoute(
                                         Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(text = rulesBadge, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                var aetherCopied by remember { mutableStateOf(false) }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                    modifier = Modifier.clickable {
+                                        val link = ShareLinkParser.encodeAetherShareUri(state.aetherSettings, state.appSettings)
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(link))
+                                        aetherCopied = true
+                                    },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Rounded.Share, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (aetherCopied) tr("Copied ✓", "کپی شد ✓") else tr("Share Link", "اشتراک لینک"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                var aetherSaved by remember { mutableStateOf(false) }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                                    modifier = Modifier.clickable {
+                                        viewModel.saveCurrentAetherToServers()
+                                        aetherSaved = true
+                                    },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (aetherSaved) tr("Saved ✓", "ذخیره شد ✓") else tr("Save to Servers", "ذخیره در سرورها"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -1527,7 +1581,7 @@ private fun AetherTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = tr("Spatial Unblock Core", "هسته هوشمند رفع فیلتر"),
+                text = tr("Smart Unblock", "ضدتحریم هوشمند"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary,
                 maxLines = 1,
@@ -1540,7 +1594,7 @@ private fun AetherTopBar(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
             modifier = Modifier.clickable(onClick = onOpenTelegram),
         ) {
-            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1550,7 +1604,7 @@ private fun AetherTopBar(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-            modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onOpenGuide),
+            modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onOpenGuide),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Usage Guide", modifier = Modifier.size(19.dp))
@@ -1560,7 +1614,7 @@ private fun AetherTopBar(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-            modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onOpenLogs),
+            modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onOpenLogs),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Code, contentDescription = "Logs", modifier = Modifier.size(19.dp))
@@ -1570,7 +1624,7 @@ private fun AetherTopBar(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-            modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+            modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Settings, contentDescription = "Settings", modifier = Modifier.size(19.dp))

@@ -334,8 +334,8 @@ fun PnifoxCoreRoute(
                                 )
                                 Text(
                                     text = tr(
-                                        "v0.7.0 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
-                                        "نسخه ۰.۶.۲ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
+                                        "v1.0.1 • Turbo 3-Lane (Max Speed + Clean Foreign IP for AI/Sanctions)",
+                                        "نسخه ۱.۰.۱ • توربو ۳-مسیره (حداکثر سرعت + آی‌پی خارجی تمیز ضدتحریم)",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -410,7 +410,7 @@ fun PnifoxCoreRoute(
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
                     pingMs = connected?.pingMs,
-                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v0.7.0 Turbo" else "pnifox-core v0.7.0",
+                    modeLabel = if (state.appSettings.pnifoxCoreTurboDualExit) "pnifox-core v1.0.1 Turbo" else "pnifox-core v1.0.1",
                     isConnectedForSection = connected != null,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = viewModel::testActivePing,
@@ -719,22 +719,55 @@ fun PnifoxCoreRoute(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val isOperaOnly = state.appSettings.pnifoxCoreCleanExitEngine.equals("OPERA", ignoreCase = true)
+                    if (isOperaOnly) {
+                        Text(
+                            text = tr(
+                                "Opera VPN supports 3 regions (Europe/Sweden, Americas/US, Asia/Singapore). Switch engine to Auto or Psiphon Only for exact countries like Germany or France.",
+                                "موتور اپرا فقط ۳ منطقه (اروپا/سوئد، آمریکا، آسیا/سنگاپور) دارد. برای انتخاب کشور دقیق مثل آلمان، فرانسه یا انگلیس، موتور را روی «خودکار» یا «فقط سایفون» بگذارید.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    val regionItems = if (isOperaOnly) {
                         listOf(
-                            "AUTO" to tr("Auto (EU)", "خودکار (EU)"),
-                            "DE" to "🇩🇪 DE",
-                            "NL" to "🇳🇱 NL",
-                            "US" to "🇺🇸 US",
-                            "CA" to "🇨🇦 CA",
-                            "GB" to "🇬🇧 UK",
-                            "FR" to "🇫🇷 FR",
-                            "FI" to "🇫🇮 FI",
-                            "JP" to "🇯🇵 JP",
-                            "SG" to "🇸🇬 SG",
-                        ).forEach { (code, label) ->
+                            Triple("SE", "EU", tr("Europe (Sweden/EU)", "اروپا (سوئد / EU)")),
+                            Triple("US", "US", tr("Americas (US)", "آمریکا (AM)")),
+                            Triple("SG", "SG", tr("Asia (Singapore)", "آسیا — سنگاپور (AS)")),
+                        )
+                    } else {
+                        listOf(
+                            Triple("AUTO", "AUTO", tr("Auto", "خودکار")),
+                            Triple("DE", "DE", tr("Germany", "آلمان")),
+                            Triple("NL", "NL", tr("Netherlands", "هلند")),
+                            Triple("US", "US", tr("United States", "آمریکا")),
+                            Triple("CA", "CA", tr("Canada", "کانادا")),
+                            Triple("GB", "GB", tr("UK", "انگلیس")),
+                            Triple("FR", "FR", tr("France", "فرانسه")),
+                            Triple("FI", "FI", tr("Finland", "فنلاند")),
+                            Triple("JP", "JP", tr("Japan", "ژاپن")),
+                            Triple("SG", "SG", tr("Singapore", "سنگاپور")),
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        regionItems.forEach { (flagCode, code, label) ->
+                            val isSelected = if (isOperaOnly && code == "EU") {
+                                state.appSettings.pnifoxCoreExitCountry.uppercase() in setOf("", "AUTO", "EU", "SE", "DE", "NL", "FR", "GB", "FI")
+                            } else {
+                                state.appSettings.pnifoxCoreExitCountry.equals(code, ignoreCase = true)
+                            }
                             FilterChip(
-                                selected = state.appSettings.pnifoxCoreExitCountry.equals(code, ignoreCase = true),
+                                selected = isSelected,
                                 onClick = { viewModel.updateApp { it.copy(pnifoxCoreExitCountry = code) } },
+                                leadingIcon = {
+                                    ir.pnifox.core.ui.PnifoxCountryFlag(
+                                        locationOrCode = flagCode,
+                                        width = 20.dp,
+                                        height = 14.dp,
+                                    )
+                                },
                                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }

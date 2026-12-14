@@ -284,4 +284,9 @@ data class AppSettings(
     val pnifoxCoreGlobalForeignIp: Boolean = false,
     val pnifoxCoreCleanExitEngine: String = "AUTO",
     val pnifoxCoreExitCountry: String = "AUTO",
+    val openRungCountry: String = "AUTO",
+    val openRungRelayId: String = "",
+    val openRungTransportMode: String = "auto",
+    val protonCountry: String = "NL",
+    val protonServerName: String = "",
 )

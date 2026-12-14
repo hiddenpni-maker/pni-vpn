@@ -1,0 +1,62 @@
+package main
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/openrung/openrung/brokerapi"
+)
+
+func TestDeviceKeyPersistence(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "device.pem")
+	k1, err := loadOrCreateDeviceKey(keyPath)
+	if err != nil {
+		t.Fatalf("create key: %v", err)
+	}
+	k2, err := loadOrCreateDeviceKey(keyPath)
+	if err != nil {
+		t.Fatalf("reload key: %v", err)
+	}
+	if k1.D.Cmp(k2.D) != 0 {
+		t.Fatalf("reloaded key does not match persisted key")
+	}
+}
+
+func TestBuildXrayConfig(t *testing.T) {
+	rel := brokerapi.RelayDescriptor{
+		ID:               "rel-1",
+		Label:            "loyal-ibex",
+		PublicHost:       "203.0.113.10",
+		PublicPort:       443,
+		ClientID:         "11111111-2222-3333-4444-555555555555",
+		RealityPublicKey: "test-pub-key",
+		ShortID:          "abcd1234",
+		ServerName:       "www.example.com",
+		Flow:             brokerapi.FlowVision,
+	}
+	raw, err := buildXrayConfig(rel, "127.0.0.1", 45123, 10820, 10821)
+	if err != nil {
+		t.Fatalf("buildXrayConfig: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	inbounds := parsed["inbounds"].([]any)
+	if len(inbounds) != 2 {
+		t.Fatalf("expected 2 inbounds (socks+http), got %d", len(inbounds))
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"domainStrategy": "AsIs"`) {
+		t.Fatalf("expected domainStrategy AsIs to prevent ISP DNS poisoning bypass")
+	}
+	if strings.Contains(text, "geoip:private") {
+		t.Fatalf("unexpected geoip:private dependency in xray config")
+	}
+	if !strings.Contains(text, "127.0.0.0/8") {
+		t.Fatalf("expected explicit RFC1918 direct rule")
+	}
+}

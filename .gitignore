@@ -23,3 +23,6 @@ release-windows/
 *.session
 *.session-journal
 *.session-wal
+
+pnifox-gateway-cache.json
+core-go/**/*.exe

@@ -169,6 +169,21 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun saveCurrentAetherToServers(customName: String = "") {
+        viewModelScope.launch {
+            val snap = uiState.value
+            val uri = ir.pnifox.core.network.ShareLinkParser.encodeAetherShareUri(
+                snap.aetherSettings,
+                snap.appSettings,
+                customName,
+            )
+            val parsed = ir.pnifox.core.network.ShareLinkParser.parseBatch(uri)
+            if (parsed.isNotEmpty()) {
+                dataRepo.saveProfiles(parsed)
+            }
+        }
+    }
+
     fun selectKeyTarget(target: AetherIdentityTarget) {
         aetherRuntime.value = aetherRuntime.value.copy(selectedKeyTarget = target)
     }

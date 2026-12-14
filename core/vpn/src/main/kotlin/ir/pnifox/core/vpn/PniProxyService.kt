@@ -241,6 +241,17 @@ class PniProxyService : Service() {
                     localSocksPort = 10810,
                     onStageUpdate = onStage,
                 )
+                ActiveSectionEngine.PROTON -> processManager.startProtonDaemon(
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStage,
+                )
+                ActiveSectionEngine.OPENRUNG -> processManager.startOpenRungDaemon(
+                ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStage,
+                )
                 ActiveSectionEngine.PNIFOX_CORE -> processManager.startPnifoxCoreDaemon(
                     appSettings = appSettings,
                     aetherSettings = aetherSettings,
@@ -273,6 +284,7 @@ class PniProxyService : Service() {
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                 ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core (Turbo 3-Lane)" else "PNIFOX Core (Auto-Pilot)"
+                ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
             }
             val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             val dnsLabel = if (section == ActiveSectionEngine.GAMING) {

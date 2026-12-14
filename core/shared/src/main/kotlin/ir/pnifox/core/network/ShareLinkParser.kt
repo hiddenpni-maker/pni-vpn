@@ -1,7 +1,22 @@
 package ir.pnifox.core.network
 
 import ir.pnifox.core.model.ProxyProfile
+import ir.pnifox.core.model.AetherNoizeProfile
+import ir.pnifox.core.model.AetherProtocol
+import ir.pnifox.core.model.AetherScanMode
+import ir.pnifox.core.model.AetherSettings
+import ir.pnifox.core.model.AppSettings
+import ir.pnifox.core.model.ExitDialMode
+import ir.pnifox.core.model.ExitNode
+import ir.pnifox.core.model.IpVersionMode
+import ir.pnifox.core.model.MasqueTransport
+import ir.pnifox.core.model.OneTapPreset
 import ir.pnifox.core.model.ProxyProtocol
+import ir.pnifox.core.model.PsiphonChainMode
+import ir.pnifox.core.model.TlsFingerprint
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import java.net.URLEncoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,6 +49,7 @@ object ShareLinkParser {
         "anytls://",
         "wg://",
         "wireguard://",
+        "aether://",
     )
 
     fun parseBatch(rawInput: String, groupId: String = "manual"): List<ProxyProfile> =
@@ -507,6 +523,7 @@ object ShareLinkParser {
             raw.startsWith("ss://", ignoreCase = true) -> parseShadowsocks(raw, groupId, now)
             raw.startsWith("wg://", ignoreCase = true) ||
                 raw.startsWith("wireguard://", ignoreCase = true) -> parseStandardUri(raw, ProxyProtocol.WIREGUARD, groupId, now)
+            raw.startsWith("aether://", ignoreCase = true) -> parseAetherUri(raw, groupId, now)
             else -> null
         }
     }
@@ -862,5 +879,187 @@ object ShareLinkParser {
         val str = bytes.decodeToString()
         if (str.any { it.code < 0x09 }) return null
         str
+    }.getOrNull()
+
+    private val aetherShareJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    @Serializable
+    data class AetherSharePayload(
+        val v: Int = 1,
+        val protocol: AetherProtocol = AetherProtocol.MASQUE,
+        val masqueTransport: MasqueTransport = MasqueTransport.HTTP2,
+        val endpointIp: String = "",
+        val endpointPort: Int = 443,
+        val sni: String = "",
+        val ipVersion: IpVersionMode = IpVersionMode.V4,
+        val scanMode: AetherScanMode = AetherScanMode.TURBO,
+        val scanForEndpoint: Boolean = true,
+        val noizeProfile: AetherNoizeProfile = AetherNoizeProfile.OFF,
+        val tlsFingerprint: TlsFingerprint = TlsFingerprint.CHROME,
+        val fragmentEnabled: Boolean = false,
+        val fragmentSizeBytes: String = "8-16",
+        val fragmentDelayMs: String = "2-10",
+        val echEnabled: Boolean = false,
+        val echDomain: String = "cloudflare-ech.com",
+        val quicV2Enabled: Boolean = false,
+        val exitDialMode: ExitDialMode = ExitDialMode.FREEDOM,
+        val psiphonEnabled: Boolean = true,
+        val psiphonMode: PsiphonChainMode = PsiphonChainMode.WARP_TO_PSIPHON,
+        val psiphonExitCountry: String = "AUTO",
+        val psiphonCdnFrontingIps: String = "",
+        val psiphonCdnSniHostnames: String = "",
+        val psiphonCdnSets: String = "",
+        val torEnabled: Boolean = false,
+        val activePreset: OneTapPreset = OneTapPreset.WARP_FAST_MASQUE_H2,
+        val exitNode: ExitNode = ExitNode.DEFAULT,
+    ) {
+        private fun cleanField(raw: String, maxLen: Int = 256): String =
+            raw.replace(Regex("[\\r\\n\\t\\u0000]"), "").trim().take(maxLen)
+
+        fun applyTo(baseAether: AetherSettings, baseApp: AppSettings): Pair<AetherSettings, AppSettings> {
+            val cleanIp = cleanField(endpointIp, 128)
+            val cleanSni = cleanField(sni, 128)
+            val cleanFragSize = cleanField(fragmentSizeBytes, 32).ifBlank { "8-16" }
+            val cleanFragDelay = cleanField(fragmentDelayMs, 32).ifBlank { "2-10" }
+            val cleanEchDomain = cleanField(echDomain, 128).ifBlank { "cloudflare-ech.com" }
+            val cleanCountry = cleanField(psiphonExitCountry, 16).uppercase().ifBlank { "AUTO" }
+            val tunedAether = baseAether.copy(
+                protocol = protocol,
+                masqueTransport = masqueTransport,
+                endpointIp = cleanIp,
+                endpointPort = endpointPort.coerceIn(1, 65535),
+                sni = cleanSni,
+                ipVersion = ipVersion,
+                scanMode = scanMode,
+                scanForEndpoint = if (cleanIp.isNotBlank()) false else scanForEndpoint,
+                noizeProfile = noizeProfile,
+                tlsFingerprint = tlsFingerprint,
+                fragmentEnabled = fragmentEnabled,
+                fragmentSizeBytes = cleanFragSize,
+                fragmentDelayMs = cleanFragDelay,
+                echEnabled = echEnabled,
+                echDomain = cleanEchDomain,
+                quicV2Enabled = quicV2Enabled,
+                exitDialMode = exitDialMode,
+                psiphonEnabled = psiphonEnabled,
+                psiphonMode = psiphonMode,
+                psiphonExitCountry = cleanCountry,
+                psiphonCdnFrontingIps = cleanField(psiphonCdnFrontingIps, 512),
+                psiphonCdnSniHostnames = cleanField(psiphonCdnSniHostnames, 512),
+                psiphonCdnSets = cleanField(psiphonCdnSets, 256),
+                torEnabled = torEnabled,
+            )
+            val tunedApp = baseApp.copy(
+                activePreset = activePreset,
+                exitNode = exitNode,
+            )
+            return tunedAether to tunedApp
+        }
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    fun encodeAetherShareUri(
+        aether: AetherSettings,
+        app: AppSettings = AppSettings(),
+        name: String = "",
+    ): String {
+        val payload = AetherSharePayload(
+            protocol = aether.protocol,
+            masqueTransport = aether.masqueTransport,
+            endpointIp = aether.endpointIp.trim(),
+            endpointPort = aether.endpointPort.coerceIn(1, 65535),
+            sni = aether.sni.trim(),
+            ipVersion = aether.ipVersion,
+            scanMode = aether.scanMode,
+            scanForEndpoint = aether.scanForEndpoint,
+            noizeProfile = aether.noizeProfile,
+            tlsFingerprint = aether.tlsFingerprint,
+            fragmentEnabled = aether.fragmentEnabled,
+            fragmentSizeBytes = aether.fragmentSizeBytes,
+            fragmentDelayMs = aether.fragmentDelayMs,
+            echEnabled = aether.echEnabled,
+            echDomain = aether.echDomain,
+            quicV2Enabled = aether.quicV2Enabled,
+            exitDialMode = aether.exitDialMode,
+            psiphonEnabled = aether.psiphonEnabled,
+            psiphonMode = aether.psiphonMode,
+            psiphonExitCountry = aether.psiphonExitCountry,
+            psiphonCdnFrontingIps = aether.psiphonCdnFrontingIps.trim(),
+            psiphonCdnSniHostnames = aether.psiphonCdnSniHostnames.trim(),
+            psiphonCdnSets = aether.psiphonCdnSets.trim(),
+            torEnabled = aether.torEnabled,
+            activePreset = app.activePreset,
+            exitNode = app.exitNode,
+        )
+        val rawJson = aetherShareJson.encodeToString(payload)
+        val b64 = Base64.UrlSafe.encode(rawJson.encodeToByteArray()).trimEnd('=')
+        val autoLabel = name.trim().ifBlank {
+            buildString {
+                append("Aether")
+                when {
+                    payload.psiphonEnabled && payload.psiphonMode == PsiphonChainMode.STANDALONE_CDN -> append(" Akamai")
+                    payload.torEnabled -> append(" Tor")
+                    payload.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE -> append(" DualHop")
+                    else -> append(" ${payload.masqueTransport.name}")
+                }
+                if (payload.psiphonEnabled && payload.psiphonExitCountry.isNotBlank() && payload.psiphonExitCountry != "AUTO") {
+                    append(" ${payload.psiphonExitCountry}")
+                }
+                if (payload.endpointIp.isNotBlank()) {
+                    append(" ${payload.endpointIp}:${payload.endpointPort}")
+                }
+            }
+        }
+        val tag = runCatching { URLEncoder.encode(autoLabel, "UTF-8").replace("+", "%20") }.getOrDefault("Aether")
+        return "aether://$b64#$tag"
+    }
+
+    fun decodeAetherSharePayload(rawUri: String): AetherSharePayload? = runCatching {
+        val trimmed = rawUri.trim()
+        if (!trimmed.startsWith("aether://", ignoreCase = true)) return null
+        val encoded = trimmed.substringAfter("://").substringBefore('#').substringBefore('?').trim()
+        if (encoded.isEmpty() || encoded.length > 4096) return null
+        val decoded = decodeBase64Safe(encoded) ?: return null
+        aetherShareJson.decodeFromString<AetherSharePayload>(decoded)
+    }.getOrNull()
+
+    private fun parseAetherUri(raw: String, groupId: String, now: Long): ProxyProfile? = runCatching {
+        val payload = decodeAetherSharePayload(raw) ?: return null
+        val rawFrag = raw.substringAfter('#', "")
+        val label = if (rawFrag.isNotBlank()) decodeUrl(rawFrag).trim().take(80) else ""
+        val summaryTransport = when {
+            payload.psiphonEnabled && payload.psiphonMode == PsiphonChainMode.STANDALONE_CDN -> "akamai"
+            payload.torEnabled -> "tor"
+            payload.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE -> "warp-wg"
+            else -> "masque-${payload.masqueTransport.name.lowercase()}"
+        }
+        val displayAddr = payload.endpointIp.trim().ifBlank {
+            payload.psiphonCdnFrontingIps.substringBefore(',').trim()
+                .ifBlank { if (payload.psiphonEnabled) "psiphon.${payload.psiphonExitCountry.lowercase()}" else "auto.aether.pnifox" }
+        }
+        val displayName = label.ifBlank {
+            "Aether • $summaryTransport • ${payload.psiphonExitCountry}"
+        }
+        val canonicalRaw = raw.trim()
+        val cfgHash = canonicalRaw.substringBefore('#').hashCode().toUInt().toString(16)
+        ProxyProfile(
+            id = UUID.nameUUIDFromBytes("aether|$groupId|$cfgHash|$displayName".toByteArray()).toString(),
+            groupId = groupId,
+            name = displayName,
+            protocol = ProxyProtocol.AETHER,
+            address = displayAddr,
+            port = payload.endpointPort.coerceIn(1, 65535),
+            secret = "aether-$cfgHash",
+            sni = payload.sni.trim().ifBlank { payload.psiphonCdnSniHostnames.substringBefore(',').trim() },
+            transport = summaryTransport,
+            pathOrServiceName = payload.psiphonExitCountry,
+            tlsFingerprint = payload.tlsFingerprint.name.lowercase(),
+            fragmentEnabled = payload.fragmentEnabled,
+            rawUri = canonicalRaw,
+            updatedAtEpochMs = now,
+        )
     }.getOrNull()
 }

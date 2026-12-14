@@ -17,6 +17,8 @@ enum class ActiveSectionEngine(val titleEn: String, val titleFa: String) {
     MHR("MasterHttpRelay (mhrv-rs)", "رله MHR (مستر رله)"),
     FIREFOX_VPN("Firefox VPN (Mozilla)", "فایرفاکس VPN"),
     PNIFOX_CORE("PNIFOX Core (Auto-Pilot)", "هسته PNIFOX"),
+    OPENRUNG("OpenRung (VLESS Reality)", "موتور OpenRung"),
+    PROTON("Proton VPN (WARP UDP)", "پروتون VPN"),
 }
 
 @Serializable
@@ -49,6 +51,8 @@ enum class CoreEngine(val displayEn: String, val displayFa: String, val binaryNa
     MHR("MasterHttpRelay", "هسته MHR", "libmhrv_rs.so"),
     FIREFOX_VPN("Firefox VPN (Mozilla)", "فایرفاکس VPN (موزیلا)", "libfirefoxvpn.so"),
     PNIFOX_CORE("PNIFOX Core v1.0.1", "هسته اختصاصی PNIFOX", "libpnifoxcore.so"),
+    OPENRUNG("OpenRung Relay", "رله OpenRung", "libopenrung.so"),
+    PROTON("Proton VPN", "پروتون VPN", "libprotonbridge.so"),
     LOCAL_DESYNC("Local DPI Desync", "ضدDPI محلی (بدون سرور)", null),
     SERVERLESS("Serverless Fragment", "بدون سرور", null),
 }
@@ -115,6 +119,7 @@ enum class ProxyProtocol(val scheme: String, val displayName: String) {
     ANYTLS("anytls", "AnyTLS"),
     WIREGUARD("wg", "WireGuard"),
     MASQUE("masque", "MASQUE"),
+    AETHER("aether", "Aether"),
 }
 
 enum class RecoveryAction(val labelEn: String, val labelFa: String) {

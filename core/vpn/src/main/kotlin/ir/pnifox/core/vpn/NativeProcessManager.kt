@@ -2016,7 +2016,7 @@ class NativeProcessManager @Inject constructor(
             add("--socks-port"); add(localSocksPort.toString())
             add("--mode"); add("warp-wg")
             add("--warp-socks-port"); add(warpPort.toString())
-            add("--singbox-schema"); add("v11")
+            add("--singbox-schema"); add("v14")
             val c = appSettings.protonCountry.trim().uppercase()
             if (c.isNotBlank() && c != "AUTO") {
                 add("--country"); add(c)

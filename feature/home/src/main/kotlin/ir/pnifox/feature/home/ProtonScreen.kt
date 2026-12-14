@@ -137,9 +137,9 @@ class ProtonViewModel @Inject constructor(
         logRingBuffer.logsFlow,
     ) { app, tunnel, traffic, aux, logList ->
         val bins = binaryRegistry.inspectAll()
-        val ok = bins.any { it.id == NativeBinaryId.PROTON && it.available } &&
-            bins.any { it.id == NativeBinaryId.PNIFOX_CORE && it.available } &&
-            bins.any { it.id == NativeBinaryId.SING_BOX && it.available }
+        val ok = bins.any { it.binary == NativeBinaryId.PROTON && it.isAvailable } &&
+            bins.any { it.binary == NativeBinaryId.PNIFOX_CORE && it.isAvailable } &&
+            bins.any { it.binary == NativeBinaryId.SING_BOX && it.isAvailable }
         ProtonUiState(
             appSettings = app,
             tunnelState = tunnel,

@@ -176,7 +176,7 @@ class ShareLinkParserTest {
     }
 
     @Test
-    fun parses aether share link round trip() {
+    fun parsesAetherShareLinkRoundTrip() {
         val aether = ir.pnifox.core.model.AetherSettings(
             endpointIp = "162.159.198.2",
             endpointPort = 443,

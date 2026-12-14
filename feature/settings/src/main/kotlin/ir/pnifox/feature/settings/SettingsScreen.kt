@@ -703,7 +703,7 @@ fun SettingsRoute(
                             Text(if (copiedDiag) tr("Copied ✓", "کپی شد ✓") else tr("Copy Report", "کپی گزارش"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
-                            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"))) } },
+                            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/hiddenpni-maker/pnifox/issues/new/choose"))) } },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                         ) {

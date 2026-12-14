@@ -6,8 +6,8 @@ Thank you for helping improve **pnifox**! Contributions—bug fixes, protocol im
 
 1. Fork the repository on GitHub and clone your fork:
    ```bash
-   git clone https://github.com/hiddenpni-maker/pni-vpn.git
-   cd pni-vpn
+   git clone https://github.com/hiddenpni-maker/pnifox.git
+   cd pnifox
    ```
 2. Install **JDK 17** and **Android SDK (API 35)** (`ANDROID_HOME` set, or use Android Studio).
 3. *(Optional for Windows binaries / Go cores)*:

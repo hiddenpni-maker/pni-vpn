@@ -363,7 +363,7 @@ class AppUpdateChecker {
     }
 
     companion object {
-        const val DEFAULT_REPO = "hiddenpni-maker/pni-vpn"
+        const val DEFAULT_REPO = "hiddenpni-maker/pnifox"
 
         fun selectBestApkAsset(
             apkAssets: List<Triple<String, String, Long>>,

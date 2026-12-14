@@ -4,5 +4,5 @@ contact_links:
     url: https://t.me/otaqe_pni
     about: Announcements, updates, and community discussion for pnifox
   - name: "🔐 Security Policy"
-    url: https://github.com/hiddenpni-maker/pni-vpn/blob/main/SECURITY.md
+    url: https://github.com/hiddenpni-maker/pnifox/blob/main/SECURITY.md
     about: Please read how to responsibly report security vulnerabilities

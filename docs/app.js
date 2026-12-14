@@ -1,5 +1,5 @@
 (() => {
-  const REPO = "hiddenpni-maker/pni-vpn";
+  const REPO = "hiddenpni-maker/pnifox";
   const FALLBACK_TAG = "v2.9.27";
 
   // 1. Living animated cyber-network constellation canvas

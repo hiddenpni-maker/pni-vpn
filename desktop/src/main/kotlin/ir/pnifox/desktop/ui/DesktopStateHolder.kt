@@ -1943,7 +1943,7 @@ class DesktopStateHolder {
     }
 
     fun openGitHubIssues() {
-        val url = "https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"
+        val url = "https://github.com/hiddenpni-maker/pnifox/issues/new/choose"
         WindowsSecurityHelper.openExternalUrl(url).onFailure { err ->
             setBanner("Open GitHub Issues failed: ${err.message}")
         }

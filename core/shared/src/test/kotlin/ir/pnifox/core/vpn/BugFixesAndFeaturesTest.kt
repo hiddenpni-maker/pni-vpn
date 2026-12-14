@@ -32,7 +32,7 @@ class BugFixesAndFeaturesTest {
               "tag_name": "v9.9.9",
               "name": "PNI v9.9.9",
               "body": "## What's New\n- Improved stability",
-              "html_url": "https://github.com/hiddenpni-maker/pni-vpn/releases/tag/v9.9.9",
+              "html_url": "https://github.com/hiddenpni-maker/pnifox/releases/tag/v9.9.9",
               "published_at": "2026-12-01T10:00:00Z",
               "assets": [
                 {"name": "PNI-arm64-v8a.apk", "browser_download_url": "https://example.invalid/arm64.apk", "size": 100},

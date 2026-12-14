@@ -15,27 +15,27 @@
 <a href="#features-fa"><strong>🇮🇷 معرفی فارسی</strong></a> •
 <a href="#features-en"><strong>🇬🇧 English Guide</strong></a> •
 <a href="#architecture"><strong>🏗️ معماری</strong></a> •
-<a href="https://hiddenpni-maker.github.io/pni-vpn/"><strong>🌐 وب‌سایت راهنما</strong></a> •
-<a href="https://github.com/hiddenpni-maker/pni-vpn/issues/new/choose"><strong>🐛 گزارش باگ</strong></a> •
+<a href="https://hiddenpni-maker.github.io/pnifox/"><strong>🌐 وب‌سایت راهنما</strong></a> •
+<a href="https://github.com/hiddenpni-maker/pnifox/issues/new/choose"><strong>🐛 گزارش باگ</strong></a> •
 <a href="https://t.me/otaqe_pni"><strong>📢 تلگرام @otaqe_pni</strong></a> •
 <a href="#donate"><strong>💛 حمایت مالی / Donate</strong></a>
 </p>
 
 <p>
-<a href="https://github.com/hiddenpni-maker/pni-vpn/actions/workflows/build-pni.yml">
-  <img alt="Build &amp; Release pnifox (Android + Windows + Linux)" src="https://github.com/hiddenpni-maker/pni-vpn/actions/workflows/build-pni.yml/badge.svg" />
+<a href="https://github.com/hiddenpni-maker/pnifox/actions/workflows/build-pni.yml">
+  <img alt="Build &amp; Release pnifox (Android + Windows + Linux)" src="https://github.com/hiddenpni-maker/pnifox/actions/workflows/build-pni.yml/badge.svg" />
 </a>
-<a href="https://github.com/hiddenpni-maker/pni-vpn/releases/latest">
-  <img alt="Latest Release" src="https://img.shields.io/github/v/release/hiddenpni-maker/pni-vpn?style=flat-square&color=10b981&label=Release" />
+<a href="https://github.com/hiddenpni-maker/pnifox/releases/latest">
+  <img alt="Latest Release" src="https://img.shields.io/github/v/release/hiddenpni-maker/pnifox?style=flat-square&color=10b981&label=Release" />
 </a>
-<a href="https://github.com/hiddenpni-maker/pni-vpn/releases">
-  <img alt="Total Downloads" src="https://img.shields.io/github/downloads/hiddenpni-maker/pni-vpn/total?style=flat-square&color=278CFF&label=Downloads" />
+<a href="https://github.com/hiddenpni-maker/pnifox/releases">
+  <img alt="Total Downloads" src="https://img.shields.io/github/downloads/hiddenpni-maker/pnifox/total?style=flat-square&color=278CFF&label=Downloads" />
 </a>
-<a href="https://github.com/hiddenpni-maker/pni-vpn/stargazers">
-  <img alt="GitHub Stars" src="https://img.shields.io/github/stars/hiddenpni-maker/pni-vpn?style=flat-square&color=eab308" />
+<a href="https://github.com/hiddenpni-maker/pnifox/stargazers">
+  <img alt="GitHub Stars" src="https://img.shields.io/github/stars/hiddenpni-maker/pnifox?style=flat-square&color=eab308" />
 </a>
 <a href="LICENSE">
-  <img alt="License: GPL-3.0" src="https://img.shields.io/github/license/hiddenpni-maker/pni-vpn?style=flat-square&color=6366f1" />
+  <img alt="License: GPL-3.0" src="https://img.shields.io/github/license/hiddenpni-maker/pnifox?style=flat-square&color=6366f1" />
 </a>
 </p>
 
@@ -86,21 +86,21 @@
 
 | پلتفرم / Platform | معماری / Variant | فایل ریلیز / Release Asset | لینک دانلود مستقیم / Direct Download |
 | :--- | :--- | :--- | :--- |
-| **Android (پیشنهادی)** | `arm64-v8a` (گوشی‌های مدرن ۶۴ بیتی) | `pnifox-arm64-v8a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-arm64-v8a.apk) |
-| **Android (۳۲ بیتی)** | `armeabi-v7a` (گوشی‌های قدیمی‌تر) | `pnifox-armeabi-v7a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-armeabi-v7a.apk) |
-| **Android (همه‌کاره)** | `universal` (تمام معماری‌ها) | `pnifox-universal.apk` | [**⬇️ دانلود Universal**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-universal.apk) |
-| **Android (شبیه‌ساز / x64)** | `x86_64` | `pnifox-x86_64.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-x86_64.apk) |
-| **Windows 10 / 11 (نصاب)** | `x64 Installer` | `pnifox-windows-x64-setup.exe` | [**⬇️ دانلود نصاب EXE**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-windows-x64-setup.exe) |
-| **Windows 10 / 11 (پرتابل)** | `x64 Portable` | `pnifox-windows-x64-portable.zip` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-windows-x64-portable.zip) |
-| **Linux x64 (نصاب)** | `Debian / Ubuntu (.deb)` | `pnifox-linux-x64.deb` | [**⬇️ دانلود بسته DEB**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-linux-x64.deb) |
-| **Linux x64 (پرتابل)** | `x64 Portable (.tar.gz)` | `pnifox-linux-x64-portable.tar.gz` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/pnifox-linux-x64-portable.tar.gz) |
+| **Android (پیشنهادی)** | `arm64-v8a` (گوشی‌های مدرن ۶۴ بیتی) | `pnifox-arm64-v8a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-arm64-v8a.apk) |
+| **Android (۳۲ بیتی)** | `armeabi-v7a` (گوشی‌های قدیمی‌تر) | `pnifox-armeabi-v7a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-armeabi-v7a.apk) |
+| **Android (همه‌کاره)** | `universal` (تمام معماری‌ها) | `pnifox-universal.apk` | [**⬇️ دانلود Universal**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-universal.apk) |
+| **Android (شبیه‌ساز / x64)** | `x86_64` | `pnifox-x86_64.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-x86_64.apk) |
+| **Windows 10 / 11 (نصاب)** | `x64 Installer` | `pnifox-windows-x64-setup.exe` | [**⬇️ دانلود نصاب EXE**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-windows-x64-setup.exe) |
+| **Windows 10 / 11 (پرتابل)** | `x64 Portable` | `pnifox-windows-x64-portable.zip` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-windows-x64-portable.zip) |
+| **Linux x64 (نصاب)** | `Debian / Ubuntu (.deb)` | `pnifox-linux-x64.deb` | [**⬇️ دانلود بسته DEB**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-linux-x64.deb) |
+| **Linux x64 (پرتابل)** | `x64 Portable (.tar.gz)` | `pnifox-linux-x64-portable.tar.gz` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-linux-x64-portable.tar.gz) |
 
 <details>
 <summary><strong>🔐 بررسی صحت فایل‌ها با SHA-256 / Verify Release Checksums</strong></summary>
 
-* Android checksums: [`SHA256SUMS.txt`](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/SHA256SUMS.txt)
-* Windows checksums: [`SHA256SUMS-windows.txt`](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/SHA256SUMS-windows.txt)
-* Linux checksums: [`SHA256SUMS-linux.txt`](https://github.com/hiddenpni-maker/pni-vpn/releases/latest/download/SHA256SUMS-linux.txt)
+* Android checksums: [`SHA256SUMS.txt`](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/SHA256SUMS.txt)
+* Windows checksums: [`SHA256SUMS-windows.txt`](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/SHA256SUMS-windows.txt)
+* Linux checksums: [`SHA256SUMS-linux.txt`](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/SHA256SUMS-linux.txt)
 
 ```powershell
 # Windows PowerShell
@@ -195,7 +195,7 @@ flowchart TB
 <summary><strong>📁 ساختار پوشه‌های مخزن / Repository Layout</strong></summary>
 
 ```text
-pni-vpn/
+pnifox/
 ├── app/                   # Android Jetpack Compose client, QS Tile, deep-link schemes, FileProvider updater
 ├── desktop/               # Windows & Linux Compose Desktop client, WinTUN/Linux TUN, GNOME/KDE & Win SysProxy
 ├── core/

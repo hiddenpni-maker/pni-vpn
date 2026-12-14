@@ -21,7 +21,7 @@ object AndroidInAppUpdater {
     ): Boolean {
         val targetUrl = info.apkDownloadUrl?.takeIf { it.isNotBlank() }
             ?: info.releaseUrl.takeIf { it.isNotBlank() }
-            ?: "https://github.com/hiddenpni-maker/pni-vpn/releases/latest"
+            ?: "https://github.com/hiddenpni-maker/pnifox/releases/latest"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

@@ -1,6 +1,6 @@
-## pnifox v3.1.0 — OpenRung، پروتون VPN دولایه، اشتراک لینک `aether://` و پرچم کشورها
+## pnifox v3.1.1 — OpenRung، پروتون VPN دولایه، اشتراک لینک `aether://` و پرچم کشورها
 
-### تغییرات جدید در نسخه ۳.۱.۰ (فارسی)
+### تغییرات جدید در نسخه ۳.۱.۱ (فارسی)
 - **سرویس OpenRung (بدون نیاز به اکانت):** اتصال فوری و پرسرعت بدون نیاز به ثبت‌نام یا کلید اختصاصی، همراه با پرچم کشورها در دسکتاپ و اندروید.
 - **پروتون VPN دولایه (WARP MASQUE → Proton WireGuard):** تونل ضدتحریم و ضد‌فیلتر با عبور ترافیک WireGuard از بستر MASQUE UDP، انتخاب کشور و سرور روی دسکتاپ و اندروید.
 - **اشتراک‌گذاری و ذخیره تنظیمات Aether (`aether://`):**
@@ -16,7 +16,7 @@
 
 ---
 
-### What's New in v3.1.0 (English)
+### What's New in v3.1.1 (English)
 - **OpenRung (Zero-Account Fast VPN):** One-tap connection with no account or manual key setup required, with full Desktop & Android support.
 - **Proton VPN (Dual-Layer WARP MASQUE → Proton WireGuard):** Censorship-resistant two-layer tunnel with country/server selector on Desktop & Android.
 - **Shareable `aether://` Config Links & "Save to Servers":** One-click copy of active Aether transport/country/fragment settings (never leaking private WARP keys) and one-click save into the Servers tab on both Desktop & Android.

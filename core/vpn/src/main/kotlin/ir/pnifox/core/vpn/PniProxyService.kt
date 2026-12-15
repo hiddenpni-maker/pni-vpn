@@ -290,7 +290,7 @@ class PniProxyService : Service() {
             val dnsLabel = if (section == ActiveSectionEngine.GAMING) {
                 IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)
             } else {
-                appSettings.localDns.ifBlank { "1.1.1.1" }
+                appSettings.effectiveDnsFor(section)
             }
             val bindPrefix = if (appSettings.allowLan && section != ActiveSectionEngine.FIREFOX_VPN) "0.0.0.0:$effectiveSocksPort (LAN)" else "127.0.0.1:$effectiveSocksPort"
             val netSummary = "Proxy $bindPrefix • DNS $dnsLabel" + if (appSettings.bypassIranEnabled) " • IR Bypass" else ""

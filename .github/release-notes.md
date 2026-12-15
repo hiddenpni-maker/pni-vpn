@@ -1,25 +1,31 @@
-## pnifox v3.1.1 — OpenRung، پروتون VPN دولایه، اشتراک لینک `aether://` و پرچم کشورها
+## pnifox v3.2.0 — Global & Per-Engine DNS, 3-Step MHR Wizard, Real 5-Stage MASQUE-H2 Probe & Smart Error Diagnostics
 
-### تغییرات جدید در نسخه ۳.۱.۱ (فارسی)
-- **سرویس OpenRung (بدون نیاز به اکانت):** اتصال فوری و پرسرعت بدون نیاز به ثبت‌نام یا کلید اختصاصی، همراه با پرچم کشورها در دسکتاپ و اندروید.
-- **پروتون VPN دولایه (WARP MASQUE → Proton WireGuard):** تونل ضدتحریم و ضد‌فیلتر با عبور ترافیک WireGuard از بستر MASQUE UDP، انتخاب کشور و سرور روی دسکتاپ و اندروید.
-- **اشتراک‌گذاری و ذخیره تنظیمات Aether (`aether://`):**
-  - دکمه **«کپی لینک اشتراک Aether»** برای ارسال تنظیمات فعلی (بدون افشای کلید خصوصی WARP) به دیگران.
-  - دکمه **«ذخیره در بخش سرورها»** برای ذخیره مستقیم پروفایل فعلی Aether در تب سرورها و اتصال یک‌کلیکی.
-- **راهنمای گام‌به‌گام فایرفاکس VPN:** افزودن راهنمای تصویری و مرحله‌به‌مرحله دریافت کوکی و اتصال در تب فایرفاکس VPN (دسکتاپ و اندروید).
-- **پرچم وکتوری کشورها و جداسازی لوکیشن Opera / Psiphon:**
-  - جایگزینی کدهای متنی با پرچم‌های وکتوری واقعی (از جمله مکزیک `MX`) در OpenRung، پروتون VPN و هسته PNIFOX.
-  - تفکیک کامل انتخاب منطقه در حالت **Opera** (اروپا، آمریکا، آسیا) از انتخاب دقیق کشور در حالت **Psiphon** در هسته PNIFOX.
-- **بهینه‌سازی رابط کاربری دسکتاپ و اندروید:**
-  - قفل حداقل ابعاد پنجره دسکتاپ (`1100×720`) برای جلوگیری از به‌هم‌ریختگی چیدمان، اسکرول‌بار افقی قابل‌مشاهده و اسکرول با چرخ موس برای نوار ۷ تب بالا و اسکرول منوی کناری.
-  - ترتیب یکپارچه تب‌ها در دسکتاپ و اندروید و رفع کوتاه‌شدن عنوان نوار بالا در اندروید.
+### تغییرات نسخه ۳.۲.۰ (فارسی)
+
+#### تنظیمات DNS سراسری و اختصاصی هر هسته (اندروید و دسکتاپ)
+- **پریست‌های آماده DNS خارجی (IP و DoH):** انتخاب سریع Cloudflare، AdGuard، Google و Quad9 به صورت سراسری برای کل هسته‌ها.
+- **پریست‌های DNS داخلی ایران:** انتخاب یک‌کلیکی شکن، رادار، 403، الکترو و بگذر برای سرویس‌های تحریمی و داخلی.
+- **تنظیم DNS اختصاصی برای هر هسته:** امکان تعیین DNS جداگانه برای هر یک از ۷ هسته (`AETHER`، `PNIFOX Core`، `OpenRung`، `Firefox VPN`، `Proton VPN`، سرورهای شخصی و `MHR`) با تبدیل خودکار DoH به IP تمیز در APIهای صرفاً IP.
+
+#### راه‌اندازی ساده ۳ مرحله‌ای MHR + کلید امن رندوم خودکار
+- **ویزارد ۳ مرحله‌ای MHR (اندروید و دسکتاپ):** کپی کد با یک کلیک، دکمه مستقیم باز کردن `script.google.com` و پیست لینک Web App.
+- **تولید خودکار `AUTH_KEY` رندوم رمزنگاری‌شده:** با هر بار کلیک روی کپی `Code.gs` یا `CodeFull.gs`، یک کلید امن ۲۸ کاراکتری (`pnx_...`) با `SecureRandom` تولید شده، مستقیماً داخل کد تزریق می‌شود و همزمان در تنظیمات برنامه ذخیره می‌گردد.
+
+#### اسکنر واقعی ۵ مرحله‌ای MASQUE-H2 SNI
+- **حذف پینگ‌های فیک DPI:** جایگزینی تست ساده TLS با پروب واقعی ۵ مرحله‌ای شامل `TLS 1.3 + ALPN h2`، ارسال HTTP/2 Client Preface، دریافت `SETTINGS` سرور، اولویت‌دهی به پشتیبانی RFC 8441 (`ENABLE_CONNECT_PROTOCOL`) و دو مرحله `HTTP/2 PING / PING ACK` با فاصله ۱۲۰ میلی‌ثانیه.
+- **اولویت `grok.com` و نمایش شفاف وضعیت:** قرارگیری `grok.com` به عنوان SNI پیش‌فرض و نمایش وضعیت دقیق هر دامنه (`✓` تأیید کامل MASQUE-H2، `⚠ فقط TLS` یا `✕`).
+
+#### تشخیص هوشمند خطای اتصال + کپی گزارش کامل خطا و لاگ
+- **تحلیل خودکار علت قرمز شدن اتصال از روی لاگ واقعی:** هنگام خطا در هر هسته‌ای (اندروید و دسکتاپ)، ۴۵ خط آخر لاگ اتصال تحلیل شده و علت دقیق خطا به همراه مرحله توقف نمایش داده می‌شود.
+- **دکمه «کپی گزارش کامل خطا به همراه لاگ اتصال»:** کپی یک‌کلیکی گزارش ساختاریافته (علت، مرحله خطا، پلتفرم، هسته و لاگ‌های اخیر) برای عیب‌یابی سریع و ارسال به پشتیبانی.
+- **بهبود تجربه کاربری دسکتاپ:** بسته شدن خودکار بنرهای اطلاع‌رسانی پس از ۶ ثانیه به همراه دکمه بستن (`×`).
 
 ---
 
-### What's New in v3.1.1 (English)
-- **OpenRung (Zero-Account Fast VPN):** One-tap connection with no account or manual key setup required, with full Desktop & Android support.
-- **Proton VPN (Dual-Layer WARP MASQUE → Proton WireGuard):** Censorship-resistant two-layer tunnel with country/server selector on Desktop & Android.
-- **Shareable `aether://` Config Links & "Save to Servers":** One-click copy of active Aether transport/country/fragment settings (never leaking private WARP keys) and one-click save into the Servers tab on both Desktop & Android.
-- **Built-in Firefox VPN Setup Guide:** Clear step-by-step instructions directly inside the Firefox VPN tab on Desktop & Android.
-- **Vector Country Flags & Separated Opera/Psiphon Locations:** Real vector flags across OpenRung, Proton VPN, and PNIFOX Core (including `MX`), plus distinct Opera region selection (`EU`/`AM`/`AS`) vs Psiphon country selection.
-- **Desktop & Android UI Polish:** `1100×720` minimum Desktop window size, visible mouse-wheel horizontal scrollbar on the top tab bar, sidebar scrolling, unified 7-tab order, and Android top-bar text fix.
+### What's New in v3.2.0 (English)
+
+- **Global & Per-Engine DNS (Android & Desktop):** One-tap Foreign DoH/IP presets (Cloudflare, AdGuard, Google, Quad9), Domestic Iran presets (Shecan, Radar, 403, Electro, Begzar), and per-engine DNS overrides across all 7 cores with automatic IP fallback for plain-IP-only APIs.
+- **3-Step MHR Quick-Setup Wizard + Cryptographic Auto-Random `AUTH_KEY`:** Copying `Code.gs` or `CodeFull.gs` automatically generates a 28-char `SecureRandom` `pnx_...` key, injects it into the script, and fills `auth_key` in settings, alongside a direct `script.google.com` launcher.
+- **Real 5-Stage MASQUE-H2 E2E SNI Probe:** Replaces plain TLS handshakes with TLS 1.3 + ALPN `h2` + HTTP/2 Preface + server `SETTINGS` + RFC 8441 priority + double `HTTP/2 PING/ACK` (120ms apart) with `grok.com` as default SNI and clear verified (`✓`) vs TLS-only (`⚠`) badges.
+- **Smart Log-Based Error Diagnosis + 1-Tap Copy Full Error Report:** Automatically diagnoses red connection failures from the last 45 log lines on both Android and Desktop, showing the failed stage and a one-tap button to copy the complete diagnostic report + logs.
+- **Desktop UX Polish:** Status notification banners now auto-dismiss cleanly after 6 seconds and include a quick close (`×`) button.

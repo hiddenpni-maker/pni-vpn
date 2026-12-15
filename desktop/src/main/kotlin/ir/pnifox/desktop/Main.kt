@@ -564,7 +564,23 @@ fun main(args: Array<String>) {
                                 padding = 10.dp,
                                 modifier = Modifier.clickable { holder.dismissBanner() },
                             ) {
-                                Text(state.statusBanner.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = state.statusBanner.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(16.dp).clickable { holder.dismissBanner() },
+                                    )
+                                }
                             }
                         }
 

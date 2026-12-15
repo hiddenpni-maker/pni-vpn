@@ -23,9 +23,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class VpnStateHolder @Inject constructor() {
+class VpnStateHolder @Inject constructor(
+    private val logs: LogRingBuffer,
+) {
     private val _tunnelState = MutableStateFlow<TunnelState>(TunnelState.Disconnected)
     val tunnelState: StateFlow<TunnelState> = _tunnelState.asStateFlow()
+
+    @Volatile private var lastStageEn: String = ""
+    @Volatile private var lastStageFa: String = ""
 
     private val _rxSpeedBps = MutableStateFlow(0L)
     val rxSpeedBps: StateFlow<Long> = _rxSpeedBps.asStateFlow()
@@ -40,10 +45,50 @@ class VpnStateHolder @Inject constructor() {
     val sessionTxBytes: StateFlow<Long> = _sessionTxBytes.asStateFlow()
 
     fun updateState(state: TunnelState) {
-        _tunnelState.value = state
-        if (state is TunnelState.Disconnected || state is TunnelState.Error) {
-            _rxSpeedBps.value = 0L
-            _txSpeedBps.value = 0L
+        when (state) {
+            is TunnelState.Connecting -> {
+                if (state.stageLabelEn.isNotBlank()) lastStageEn = state.stageLabelEn
+                if (state.stageLabelFa.isNotBlank()) lastStageFa = state.stageLabelFa
+                _tunnelState.value = state
+            }
+            is TunnelState.Error -> {
+                val recent = logs.exportRecentLines(45)
+                val diagnosed = ConnectionErrorAdvisor.diagnoseFromLogs(
+                    rawError = state.error,
+                    section = state.section,
+                    recentLogs = recent,
+                )
+                val stageFa = state.lastStageLabelFa.ifBlank { lastStageFa }
+                val stageEn = state.lastStageLabelEn.ifBlank { lastStageEn }
+                val report = state.diagnosticReport.ifBlank {
+                    ConnectionErrorAdvisor.buildDiagnosticReport(
+                        section = state.section,
+                        error = diagnosed,
+                        stageLabelFa = stageFa,
+                        stageLabelEn = stageEn,
+                        recentLogs = recent,
+                        platformLabel = "Android (API ${android.os.Build.VERSION.SDK_INT})",
+                    )
+                }
+                _tunnelState.value = state.copy(
+                    error = diagnosed,
+                    lastStageLabelFa = stageFa,
+                    lastStageLabelEn = stageEn,
+                    diagnosticReport = report,
+                )
+                _rxSpeedBps.value = 0L
+                _txSpeedBps.value = 0L
+            }
+            TunnelState.Disconnected -> {
+                _tunnelState.value = state
+                _rxSpeedBps.value = 0L
+                _txSpeedBps.value = 0L
+            }
+            is TunnelState.Connected -> {
+                lastStageEn = ""
+                lastStageFa = ""
+                _tunnelState.value = state
+            }
         }
     }
 

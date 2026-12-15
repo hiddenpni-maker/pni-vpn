@@ -254,6 +254,7 @@ data class AppSettings(
     val chainProxies: Boolean = false,
     val localDns: String = "1.1.1.1",
     val antiSanctionDns: String = "178.22.122.100",
+    val perEngineDnsOverrides: Map<String, String> = emptyMap(),
     val fakeDnsEnabled: Boolean = true,
     val ipv6Enabled: Boolean = false,
     val allowLan: Boolean = false,
@@ -289,4 +290,13 @@ data class AppSettings(
     val openRungTransportMode: String = "auto",
     val protonCountry: String = "NL",
     val protonServerName: String = "",
-)
+) {
+    fun effectiveDnsFor(section: ActiveSectionEngine): String {
+        val override = perEngineDnsOverrides[section.name]?.trim().orEmpty()
+        if (override.isNotEmpty()) return override
+        return localDns.trim().ifBlank { "1.1.1.1" }
+    }
+
+    fun effectiveDnsIpFor(section: ActiveSectionEngine): String =
+        GlobalDnsCatalog.toPlainIp(effectiveDnsFor(section), fallback = "1.1.1.1")
+}

@@ -901,7 +901,7 @@ fun AetherDesktopTab(
                                     value = aether.sni,
                                     onValueChange = { v -> holder.updateAether { it.copy(sni = v) } },
                                     label = { Text("MASQUE SNI (--masque-sni)") },
-                                    placeholder = { Text("chatgpt.com") },
+                                    placeholder = { Text("grok.com") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.3f),
                                 )
@@ -957,7 +957,11 @@ fun AetherDesktopTab(
                                             selected = aether.sni.equals(item.sni, ignoreCase = true),
                                             onClick = { holder.updateAether { it.copy(sni = item.sni) } },
                                             label = {
-                                                val lbl = if (item.reachable) "${item.sni} (${item.latencyMs}ms)" else "${item.sni} ✕"
+                                                val lbl = when {
+                                                    item.reachable -> "${item.sni} ✓ ${item.latencyMs}ms"
+                                                    item.tlsOnlyReachable -> "${item.sni} ⚠ فقط TLS"
+                                                    else -> "${item.sni} ✕"
+                                                }
                                                 Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                             },
                                         )

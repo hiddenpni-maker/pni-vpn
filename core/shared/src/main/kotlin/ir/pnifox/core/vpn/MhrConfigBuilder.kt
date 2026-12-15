@@ -116,4 +116,30 @@ object MhrConfigBuilder {
             MhrSniTestResult(host = host, ok = false, error = ex.message ?: "Parse failure")
         }
     }
+
+    private const val AUTH_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    private val authKeyLineRegex = Regex("""const\s+AUTH_KEY\s*=\s*["'][^"']*["']\s*;?""")
+    private val unsafeKeyCharsRegex = Regex("[\"'\\\\\\r\\n\\t]")
+
+    fun generateRandomAuthKey(length: Int = 24): String {
+        val rnd = java.security.SecureRandom()
+        val safeLen = length.coerceIn(16, 48)
+        return buildString(safeLen + 4) {
+            append("pnx_")
+            repeat(safeLen) {
+                append(AUTH_KEY_ALPHABET[rnd.nextInt(AUTH_KEY_ALPHABET.length)])
+            }
+        }
+    }
+
+    fun injectAuthKeyIntoScript(rawScript: String, authKey: String): String {
+        val cleanKey = authKey.trim().replace(unsafeKeyCharsRegex, "")
+        if (cleanKey.isBlank() || rawScript.isBlank()) return rawScript
+        val replacement = "const AUTH_KEY = \"$cleanKey\";"
+        return if (authKeyLineRegex.containsMatchIn(rawScript)) {
+            authKeyLineRegex.replaceFirst(rawScript, Regex.escapeReplacement(replacement))
+        } else {
+            "$replacement\n$rawScript"
+        }
+    }
 }

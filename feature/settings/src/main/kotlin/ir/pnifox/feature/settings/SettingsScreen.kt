@@ -1,5 +1,6 @@
 package ir.pnifox.feature.settings
 
+import androidx.compose.foundation.horizontalScroll
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -246,9 +247,86 @@ fun SettingsRoute(
                     PnifoxSwitchRow(title = "IPv6 Routing", checked = state.appSettings.ipv6Enabled, onCheckedChange = { c -> viewModel.updateApp { it.copy(ipv6Enabled = c) } })
                     PnifoxSwitchRow(title = "Allow LAN", checked = state.appSettings.allowLan, onCheckedChange = { c -> viewModel.updateApp { it.copy(allowLan = c) } })
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        tr("Global Foreign DNS (All Cores — IP or DoH)", "DNS خارجی سراسری (کل هسته‌ها — IP یا DoH)"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ir.pnifox.core.model.GlobalDnsCatalog.foreignPresets.forEach { preset ->
+                            FilterChip(
+                                selected = state.appSettings.localDns.trim().equals(preset.endpoint, ignoreCase = true),
+                                onClick = { viewModel.updateApp { it.copy(localDns = preset.endpoint) } },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = state.appSettings.localDns, onValueChange = { v -> viewModel.updateApp { it.copy(localDns = v) } }, label = { Text("Local DNS") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = state.appSettings.antiSanctionDns, onValueChange = { v -> viewModel.updateApp { it.copy(antiSanctionDns = v) } }, label = { Text("Anti-Sanction DNS") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(
+                            value = state.appSettings.localDns,
+                            onValueChange = { v -> viewModel.updateApp { it.copy(localDns = v) } },
+                            label = { Text(tr("Foreign DNS (IP / DoH)", "DNS خارجی (IP / DoH)")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = state.appSettings.antiSanctionDns,
+                            onValueChange = { v -> viewModel.updateApp { it.copy(antiSanctionDns = v) } },
+                            label = { Text(tr("Domestic DNS (Iran)", "DNS داخلی (شکن/...)")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ir.pnifox.core.model.GlobalDnsCatalog.domesticPresets.forEach { preset ->
+                            FilterChip(
+                                selected = state.appSettings.antiSanctionDns.trim().equals(preset.endpoint, ignoreCase = true),
+                                onClick = { viewModel.updateApp { it.copy(antiSanctionDns = preset.endpoint) } },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    var expandEngineDns by remember { mutableStateOf(false) }
+                    TextButton(onClick = { expandEngineDns = !expandEngineDns }) {
+                        Text(
+                            tr(
+                                if (expandEngineDns) "Hide Per-Engine DNS Overrides" else "Per-Engine DNS Overrides (${state.appSettings.perEngineDnsOverrides.count { it.value.isNotBlank() }} active)",
+                                if (expandEngineDns) "بستن تنظیم DNS اختصاصی هر هسته" else "تنظیم DNS اختصاصی برای هر هسته (${state.appSettings.perEngineDnsOverrides.count { it.value.isNotBlank() }} فعال)",
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (expandEngineDns) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ir.pnifox.core.model.GlobalDnsCatalog.configurableEngines.forEach { eng ->
+                                val curDns = state.appSettings.perEngineDnsOverrides[eng.name].orEmpty()
+                                OutlinedTextField(
+                                    value = curDns,
+                                    onValueChange = { v ->
+                                        viewModel.updateApp { cur ->
+                                            val next = cur.perEngineDnsOverrides.toMutableMap()
+                                            if (v.isBlank()) next.remove(eng.name) else next[eng.name] = v
+                                            cur.copy(perEngineDnsOverrides = next)
+                                        }
+                                    },
+                                    label = { Text(if (isFa) "DNS اختصاصی ${eng.titleFa}" else "${eng.titleEn} DNS") },
+                                    placeholder = { Text(state.appSettings.localDns.ifBlank { "1.1.1.1" }) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("SOCKS5: 127.0.0.1:${state.aetherSettings.localSocksPort} • HTTP LAN: ${state.appSettings.httpProxyPort} • MTU: ${state.appSettings.mtu}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

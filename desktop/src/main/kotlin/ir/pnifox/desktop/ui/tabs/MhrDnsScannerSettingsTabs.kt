@@ -1,5 +1,8 @@
 package ir.pnifox.desktop.ui.tabs
 
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.rounded.Dns
+import ir.pnifox.core.model.GlobalDnsCatalog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
@@ -429,35 +432,85 @@ fun MhrDesktopTab(
         }
 
         item {
-            DesktopCard {
-                Text(dtr("Setup Guide & Code.gs Copy", "آموزش راه‌اندازی MHR + دریافت کد"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
+            DesktopCard(highlighted = mhr.scriptIds.isEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            dtr("3-Step Easy MHR Setup (Auto Random AUTH_KEY)", "راه‌اندازی آسان MHR در ۳ قدم (تولید خودکار AUTH_KEY)"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            dtr(
+                                "Works even during severe shutdowns. Clicking Copy automatically generates a unique random AUTH_KEY, embeds it in the script, and fills it above!",
+                                "حتی در اختلالات شدید کار می‌کند. با زدن دکمه کپی، یک کلید امن تصادفی ساخته می‌شود، داخل کد قرار می‌گیرد و خودکار در فیلد بالا پر می‌شود!",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (mhr.authKey.isNotBlank()) {
+                        DesktopBadgePill(
+                            text = "KEY: ${mhr.authKey.take(10)}…",
+                            containerColor = Color(0xFF10B981).copy(alpha = 0.16f),
+                            contentColor = Color(0xFF10B981),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = dtr(
-                        "1. If script.google.com is blocked, connect Mode = Direct first.\n2. Visit script.google.com -> New project -> paste Code.gs -> set AUTH_KEY -> Deploy Web app (Access: Anyone).\n3. Paste Deployment ID & AUTH_KEY above -> click 'Install Windows CA Cert' -> Connect!",
-                        "۱. اگر سایت script.google.com باز نمی‌شود، اول با حالت Direct وصل شوید.\n۲. در script.google.com پروژه جدید بسازید و کد Code.gs را جایگزین کنید، AUTH_KEY بگذارید و Web app (دسترسی Anyone) را Deploy کنید.\n۳. ID و AUTH_KEY را بالا وارد کنید، دکمه «نصب گواهی CA ویندوز» را بزنید و متصل شوید!",
+                        "Step 1: Click 'Copy Code.gs (Auto Key)' below — your unique random AUTH_KEY is embedded automatically.\nStep 2: Click 'Open script.google.com' -> New project -> Paste -> Deploy -> New deployment -> Web app -> Who has access: Anyone -> Deploy.\nStep 3: Paste the generated /exec URL into the field above (AUTH_KEY is already filled!) and hit Connect.",
+                        "قدم ۱: روی «کپی Code.gs با کلید رندوم» بزنید — کلید امن یکتا خودکار داخل کد و همین برنامه ست می‌شود.\nقدم ۲: روی «باز کردن script.google.com» بزنید ← New project ← کل کد را پیست کنید ← Deploy ← New deployment ← Web app ← Who has access: Anyone ← Deploy.\nقدم ۳: لینک خروجی (/exec) را در کادر بالا پیست کنید (AUTH_KEY از قبل پر شده!) و وصل شوید.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Spacer(Modifier.height(8.dp))
-                val codeGsCopiedMsg = dtr("Copied Code.gs to clipboard!", "کد Code.gs کپی شد!")
-                val codeFullGsCopiedMsg = dtr("Copied CodeFull.gs to clipboard!", "کد CodeFull.gs کپی شد!")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        clipboard.setText(AnnotatedString(holder.readMhrScript(fullTunnel = false)))
-                        holder.setBanner(codeGsCopiedMsg)
-                    }) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = false)
+                            clipboard.setText(AnnotatedString(code))
+                            holder.setBanner(
+                                if (isFa) "کد Code.gs با کلید رندوم ($key) کپی و ذخیره شد!"
+                                else "Copied Code.gs with fresh random AUTH_KEY ($key)!"
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
                         Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Copy Code.gs")
+                        Text(dtr("Copy Code.gs (Auto Random Key)", "کپی Code.gs با کلید رندوم"))
                     }
-                    OutlinedButton(onClick = {
-                        clipboard.setText(AnnotatedString(holder.readMhrScript(fullTunnel = true)))
-                        holder.setBanner(codeFullGsCopiedMsg)
-                    }) {
+                    OutlinedButton(
+                        onClick = {
+                            val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = true)
+                            clipboard.setText(AnnotatedString(code))
+                            holder.setBanner(
+                                if (isFa) "کد CodeFull.gs با کلید رندوم ($key) کپی و ذخیره شد!"
+                                else "Copied CodeFull.gs with fresh random AUTH_KEY ($key)!"
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
                         Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Copy CodeFull.gs")
+                        Text(dtr("Copy CodeFull.gs (No Cert)", "کپی CodeFull.gs (بدون گواهی)"))
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            runCatching {
+                                if (java.awt.Desktop.isDesktopSupported()) {
+                                    java.awt.Desktop.getDesktop().browse(java.net.URI("https://script.google.com/home/start"))
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(dtr("Open script.google.com", "باز کردن script.google.com"))
                     }
                 }
             }
@@ -1684,6 +1737,149 @@ fun SettingsDesktopTab(
                                     onClick = { holder.updateApp { it.copy(perAppPackages = it.perAppPackages + proc) } },
                                     label = { Text("+ $proc", style = MaterialTheme.typography.labelSmall) },
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3b. Global & Per-Engine DNS Settings (DoH + IP, Domestic + Foreign)
+        item {
+            var expandPerEngineDns by remember { mutableStateOf(false) }
+            DesktopCard(highlighted = true) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Dns, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            dtr("Global & Per-Engine DNS (All Cores)", "تنظیمات DNS سراسری و اختصاصی هر هسته"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            dtr(
+                                "Set global foreign DNS (DoH or IP, e.g. AdGuard / Cloudflare) + domestic Iran DNS (e.g. Shecan), or override per engine.",
+                                "تنظیم DNS خارجی (به‌صورت DoH یا IP مثل AdGuard و کلادفلر) و DNS داخلی (مثل شکن)، با امکان تعیین DNS جداگانه برای هر هسته.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(dtr("Foreign / Tunnel DNS (Global Default)", "DNS خارجی / تونل (پیش‌فرض کل هسته‌ها)"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlobalDnsCatalog.foreignPresets.forEach { preset ->
+                        FilterChip(
+                            selected = app.localDns.trim().equals(preset.endpoint, ignoreCase = true),
+                            onClick = { holder.updateApp { it.copy(localDns = preset.endpoint) } },
+                            label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = app.localDns,
+                        onValueChange = { v -> holder.updateApp { it.copy(localDns = v) } },
+                        label = { Text(dtr("Global Foreign DNS (IP or https:// DoH)", "DNS خارجی سراسری (IP یا لینک https:// DoH)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = app.antiSanctionDns,
+                        onValueChange = { v -> holder.updateApp { it.copy(antiSanctionDns = v) } },
+                        label = { Text(dtr("Domestic / Anti-Sanction DNS (Iran)", "DNS داخلی / ضدتحریم (ایران)")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlobalDnsCatalog.domesticPresets.forEach { preset ->
+                        FilterChip(
+                            selected = app.antiSanctionDns.trim().equals(preset.endpoint, ignoreCase = true),
+                            onClick = { holder.updateApp { it.copy(antiSanctionDns = preset.endpoint) } },
+                            label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expandPerEngineDns = !expandPerEngineDns },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        dtr(
+                            "Per-Engine DNS Overrides (${app.perEngineDnsOverrides.count { it.value.isNotBlank() }} active)",
+                            "تنظیم DNS اختصاصی برای هر هسته (${app.perEngineDnsOverrides.count { it.value.isNotBlank() }} مورد فعال)",
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(if (expandPerEngineDns) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.primary)
+                }
+                if (expandPerEngineDns) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlobalDnsCatalog.configurableEngines.forEach { eng ->
+                            val currentVal = app.perEngineDnsOverrides[eng.name].orEmpty()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (isFa) eng.titleFa else eng.titleEn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.width(140.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                OutlinedTextField(
+                                    value = currentVal,
+                                    onValueChange = { v ->
+                                        holder.updateApp { cur ->
+                                            val next = cur.perEngineDnsOverrides.toMutableMap()
+                                            if (v.isBlank()) next.remove(eng.name) else next[eng.name] = v
+                                            cur.copy(perEngineDnsOverrides = next)
+                                        }
+                                    },
+                                    placeholder = { Text(dtr("Inherit global (${app.localDns.ifBlank { "1.1.1.1" }})", "پیش‌فرض سراسری (${app.localDns.ifBlank { "1.1.1.1" }})")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FilterChip(
+                                    selected = currentVal.contains("adguard", ignoreCase = true),
+                                    onClick = {
+                                        holder.updateApp { cur ->
+                                            cur.copy(perEngineDnsOverrides = cur.perEngineDnsOverrides + (eng.name to "https://dns.adguard-dns.com/dns-query"))
+                                        }
+                                    },
+                                    label = { Text("AdGuard", style = MaterialTheme.typography.labelSmall) },
+                                )
+                                FilterChip(
+                                    selected = currentVal == "https://1.1.1.1/dns-query",
+                                    onClick = {
+                                        holder.updateApp { cur ->
+                                            cur.copy(perEngineDnsOverrides = cur.perEngineDnsOverrides + (eng.name to "https://1.1.1.1/dns-query"))
+                                        }
+                                    },
+                                    label = { Text("CF DoH", style = MaterialTheme.typography.labelSmall) },
+                                )
+                                if (currentVal.isNotBlank()) {
+                                    IconButton(onClick = {
+                                        holder.updateApp { cur ->
+                                            cur.copy(perEngineDnsOverrides = cur.perEngineDnsOverrides - eng.name)
+                                        }
+                                    }) {
+                                        Icon(Icons.Rounded.Close, null, modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
                         }
                     }

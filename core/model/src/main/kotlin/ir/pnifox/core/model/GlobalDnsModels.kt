@@ -1,0 +1,69 @@
+package ir.pnifox.core.model
+
+data class GlobalDnsPreset(
+    val id: String,
+    val labelEn: String,
+    val labelFa: String,
+    val endpoint: String,
+    val fallbackIp: String,
+    val isDomestic: Boolean = false,
+)
+
+object GlobalDnsCatalog {
+    val foreignPresets: List<GlobalDnsPreset> = listOf(
+        GlobalDnsPreset("cf_ip", "Cloudflare (1.1.1.1)", "کلادفلر (1.1.1.1)", "1.1.1.1", "1.1.1.1"),
+        GlobalDnsPreset("cf_doh", "Cloudflare DoH", "کلادفلر DoH", "https://1.1.1.1/dns-query", "1.1.1.1"),
+        GlobalDnsPreset("adguard_ip", "AdGuard AdBlock (IP)", "ادگارد ضدمزاحم (IP)", "94.140.14.14", "94.140.14.14"),
+        GlobalDnsPreset("adguard_doh", "AdGuard DoH", "ادگارد DoH", "https://dns.adguard-dns.com/dns-query", "94.140.14.14"),
+        GlobalDnsPreset("google_ip", "Google (8.8.8.8)", "گوگل (8.8.8.8)", "8.8.8.8", "8.8.8.8"),
+        GlobalDnsPreset("google_doh", "Google DoH", "گوگل DoH", "https://dns.google/dns-query", "8.8.8.8"),
+        GlobalDnsPreset("quad9_ip", "Quad9 (9.9.9.9)", "کواد۹ (9.9.9.9)", "9.9.9.9", "9.9.9.9"),
+        GlobalDnsPreset("quad9_doh", "Quad9 DoH", "کواد۹ DoH", "https://dns.quad9.net/dns-query", "9.9.9.9"),
+    )
+
+    val domesticPresets: List<GlobalDnsPreset> = listOf(
+        GlobalDnsPreset("shecan", "Shecan (178.22.122.100)", "شکن (178.22.122.100)", "178.22.122.100", "178.22.122.100", isDomestic = true),
+        GlobalDnsPreset("radar", "Radar Game (10.202.10.10)", "رادار گیم (10.202.10.10)", "10.202.10.10", "10.202.10.10", isDomestic = true),
+        GlobalDnsPreset("dns403", "403.online (10.202.10.202)", "۴۰۳ آنلاین (10.202.10.202)", "10.202.10.202", "10.202.10.202", isDomestic = true),
+        GlobalDnsPreset("electro", "Electro (78.157.42.100)", "الکترو (78.157.42.100)", "78.157.42.100", "78.157.42.100", isDomestic = true),
+        GlobalDnsPreset("begzar", "Begzar (185.55.226.26)", "بگذر (185.55.226.26)", "185.55.226.26", "185.55.226.26", isDomestic = true),
+    )
+
+    val configurableEngines: List<ActiveSectionEngine> = listOf(
+        ActiveSectionEngine.AETHER,
+        ActiveSectionEngine.PNIFOX_CORE,
+        ActiveSectionEngine.OPENRUNG,
+        ActiveSectionEngine.FIREFOX_VPN,
+        ActiveSectionEngine.PROTON,
+        ActiveSectionEngine.SERVER,
+        ActiveSectionEngine.MHR,
+    )
+
+    private val ipv4Regex = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
+
+    /**
+     * Converts a DoH/DoT/host:port or plain IP into a plain IPv4 literal for cores/APIs
+     * (like Android VpnService.addDnsServer or aether --dns) that only accept IP literals.
+     */
+    fun toPlainIp(raw: String, fallback: String = "1.1.1.1"): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return fallback
+        if (ipv4Regex.matches(trimmed)) return trimmed
+        val lower = trimmed.lowercase()
+        (foreignPresets + domesticPresets).firstOrNull { it.endpoint.equals(trimmed, ignoreCase = true) }?.let {
+            return it.fallbackIp
+        }
+        return when {
+            "adguard" in lower -> "94.140.14.14"
+            "dns.google" in lower || "8.8.8.8" in lower -> "8.8.8.8"
+            "quad9" in lower || "9.9.9.9" in lower -> "9.9.9.9"
+            "cloudflare" in lower || "1.1.1.1" in lower -> "1.1.1.1"
+            "nextdns" in lower -> "45.90.28.0"
+            "shecan" in lower -> "178.22.122.100"
+            else -> {
+                val hostPart = trimmed.substringAfter("://").substringBefore('/').substringBefore(':').trim()
+                if (ipv4Regex.matches(hostPart)) hostPart else fallback
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package ir.pnifox.feature.mhr
 
+import ir.pnifox.core.vpn.MhrConfigBuilder
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
@@ -327,6 +328,19 @@ class MhrViewModel @Inject constructor(
     }
 
     fun exportShareUri(): String = MhrShareCodec.encode(uiState.value.settings)
+
+    fun generateNewAuthKey(): String {
+        val key = ir.pnifox.core.vpn.MhrConfigBuilder.generateRandomAuthKey()
+        updateMhr { it.copy(authKey = key) }
+        return key
+    }
+
+    fun generateAndPrepareCodeGs(fullTunnel: Boolean): Pair<String, String> {
+        val key = generateNewAuthKey()
+        val raw = readCodeGs(fullTunnel)
+        val injected = ir.pnifox.core.vpn.MhrConfigBuilder.injectAuthKeyIntoScript(raw, key)
+        return key to injected
+    }
 
     fun readCodeGs(fullTunnel: Boolean): String = mhrEngineManager.readBundledScript(fullTunnel)
 

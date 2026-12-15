@@ -873,7 +873,20 @@ fun DesktopFoxMascot(
                     }
                 }
             }
-        } else if (errState != null && errState.error.suggestions.isNotEmpty() && onRecoveryAction != null) {
+        } else if (errState != null) {
+            val clipboard = LocalClipboardManager.current
+            var copiedReport by remember(errState) { mutableStateOf(false) }
+            LaunchedEffect(copiedReport) {
+                if (copiedReport) {
+                    kotlinx.coroutines.delay(2500L)
+                    copiedReport = false
+                }
+            }
+            val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
+            val failedStage = if (isFa) errState.lastStageLabelFa else errState.lastStageLabelEn
+            val fullReport = errState.diagnosticReport.ifBlank {
+                "Section: ${errState.section.titleEn}\nError: ${errState.error.titleEn}\nFA: ${errState.error.reasonFa}\nEN: ${errState.error.reasonEn}"
+            }
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = DesktopSpatialTokens.Error.copy(alpha = 0.10f),
@@ -881,24 +894,70 @@ fun DesktopFoxMascot(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = dtr("Quick Recovery Actions:", "پیشنهاد فوری برای رفع مشکل:"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = DesktopSpatialTokens.Error,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        errState.error.suggestions.forEach { action ->
-                            DesktopSecondaryButton(
-                                text = if (LocalDesktopLanguage.current == AppLanguage.PERSIAN) action.labelFa else action.labelEn,
-                                onClick = { onRecoveryAction(action) },
-                                accentTint = DesktopSpatialTokens.Error,
+                        Text(
+                            text = if (isFa) "علت خطا: ${errState.error.titleFa}" else "Diagnosis: ${errState.error.titleEn}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DesktopSpatialTokens.Error,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(fullReport))
+                                copiedReport = true
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (copiedReport) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
                             )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (copiedReport) dtr("Copied ✓", "کپی شد ✓") else dtr("Copy Full Report", "کپی گزارش کامل خطا"),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (failedStage.isNotBlank()) {
+                        Text(
+                            text = if (isFa) "مرحله توقف: $failedStage" else "Failed at stage: $failedStage",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = if (isFa) errState.error.reasonFa else errState.error.reasonEn,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (errState.error.suggestions.isNotEmpty() && onRecoveryAction != null) {
+                        Text(
+                            text = dtr("Quick Recovery Actions:", "پیشنهاد فوری برای رفع مشکل:"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesktopSpatialTokens.Error,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            errState.error.suggestions.forEach { action ->
+                                DesktopSecondaryButton(
+                                    text = if (isFa) action.labelFa else action.labelEn,
+                                    onClick = { onRecoveryAction(action) },
+                                    accentTint = DesktopSpatialTokens.Error,
+                                )
+                            }
                         }
                     }
                 }

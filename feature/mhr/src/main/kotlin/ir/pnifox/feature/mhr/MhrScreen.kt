@@ -689,24 +689,68 @@ fun MhrRoute(
                             steps.forEach { step ->
                                 Text(step, style = MaterialTheme.typography.bodySmall)
                             }
+                            var lastGeneratedKey by remember { mutableStateOf("") }
+                            if (lastGeneratedKey.isNotBlank()) {
+                                Text(
+                                    text = if (isFa) "✓ کلید امن رندوم تولید و داخل کد + برنامه ست شد: $lastGeneratedKey" else "✓ Random AUTH_KEY generated & saved: $lastGeneratedKey",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF10B981),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    val (k, code) = viewModel.generateAndPrepareCodeGs(fullTunnel = false)
+                                    lastGeneratedKey = k
+                                    clipboard.setText(AnnotatedString(code))
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    tr("Copy Code.gs (Auto Random AUTH_KEY)", "کپی Code.gs با کلید رندوم خودکار"),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { clipboard.setText(AnnotatedString(viewModel.readCodeGs(fullTunnel = false))) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy Code.gs", maxLines = 1)
-                                }
                                 OutlinedButton(
-                                    onClick = { clipboard.setText(AnnotatedString(viewModel.readCodeGs(fullTunnel = true))) },
+                                    onClick = {
+                                        val (k, code) = viewModel.generateAndPrepareCodeGs(fullTunnel = true)
+                                        lastGeneratedKey = k
+                                        clipboard.setText(AnnotatedString(code))
+                                    },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy CodeFull.gs", maxLines = 1)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        tr("CodeFull.gs", "CodeFull.gs"),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                }
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://script.google.com/home/start"),
+                                            )
+                                            context.startActivity(intent)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(
+                                        tr("script.google.com", "باز کردن گوگل اسکریپت"),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

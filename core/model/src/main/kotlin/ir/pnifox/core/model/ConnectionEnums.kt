@@ -239,5 +239,8 @@ sealed interface TunnelState {
     data class Error(
         val section: ActiveSectionEngine,
         val error: ConnectionError,
+        val lastStageLabelFa: String = "",
+        val lastStageLabelEn: String = "",
+        val diagnosticReport: String = "",
     ) : TunnelState
 }

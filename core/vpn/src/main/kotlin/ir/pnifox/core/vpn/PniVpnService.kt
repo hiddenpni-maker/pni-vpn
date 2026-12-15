@@ -453,7 +453,7 @@ class PniVpnService : VpnService() {
                 isDnsChangerOnly -> "10.233.233.2"
                 useMapDns -> "10.233.233.2"
                 section == ActiveSectionEngine.GAMING -> cleanGamingDnsIp
-                else -> appSettings.localDns.ifBlank { "1.1.1.1" }
+                else -> appSettings.effectiveDnsIpFor(section)
             }
             val effectiveMtu = if (section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC) {
                 gamingSettings.udpMtu
@@ -561,7 +561,7 @@ class PniVpnService : VpnService() {
             val activeDnsLabel = when {
                 isDnsChangerOnly && section == ActiveSectionEngine.GAMING -> cleanGamingDnsIp
                 isDnsChangerOnly -> dnsSettings.resolverAddress
-                useMapDns -> "MapDNS (10.233.233.2) → ${appSettings.localDns.ifBlank { "1.1.1.1" }}"
+                useMapDns -> "MapDNS (10.233.233.2) → ${appSettings.effectiveDnsFor(section)}"
                 else -> tunDns
             }
             val netChanges = buildString {

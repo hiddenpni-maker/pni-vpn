@@ -377,7 +377,7 @@ object ConfigBuilders {
 
     private fun buildXrayDnsObject(appSettings: AppSettings, hasGeoAssets: Boolean): JsonObject = buildJsonObject {
         putJsonArray("servers") {
-            add(JsonPrimitive(appSettings.localDns.ifBlank { "1.1.1.1" }))
+            add(JsonPrimitive(appSettings.effectiveDnsFor(ir.pnifox.core.model.ActiveSectionEngine.SERVER)))
             if (appSettings.antiSanctionDns.isNotBlank()) {
                 add(JsonPrimitive(appSettings.antiSanctionDns))
             }

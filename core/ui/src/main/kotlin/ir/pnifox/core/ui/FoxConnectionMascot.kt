@@ -1,5 +1,17 @@
 package ir.pnifox.core.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.Icons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -230,6 +242,18 @@ fun FoxConnectionMascot(
 
         AnimatedVisibility(visible = effectiveState is TunnelState.Error) {
             if (effectiveState is TunnelState.Error) {
+                val clipboard = LocalClipboardManager.current
+                var copiedReport by remember(effectiveState) { mutableStateOf(false) }
+                LaunchedEffect(copiedReport) {
+                    if (copiedReport) {
+                        delay(2500L)
+                        copiedReport = false
+                    }
+                }
+                val failedStage = if (isFa) effectiveState.lastStageLabelFa else effectiveState.lastStageLabelEn
+                val fullReport = effectiveState.diagnosticReport.ifBlank {
+                    "Section: ${effectiveState.section.titleEn}\nError: ${effectiveState.error.titleEn}\nFA: ${effectiveState.error.reasonFa}\nEN: ${effectiveState.error.reasonEn}"
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -240,10 +264,51 @@ fun FoxConnectionMascot(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
+                            text = if (isFa) "علت خطا: ${effectiveState.error.titleFa}" else "Diagnosis: ${effectiveState.error.titleEn}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = PnifoxSpatialTokens.Error,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (failedStage.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (isFa) "مرحله توقف: $failedStage" else "Failed at: $failedStage",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
                             text = if (isFa) effectiveState.error.reasonFa else effectiveState.error.reasonEn,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(fullReport))
+                                copiedReport = true
+                            },
+                            shape = RoundedCornerShape(PnifoxRadius.sm),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = if (copiedReport) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (copiedReport) {
+                                    tr("Full error report copied ✓", "گزارش کامل خطا و لاگ‌ها کپی شد ✓")
+                                } else {
+                                    tr("Copy Full Error Report + Logs", "کپی گزارش کامل خطا به همراه لاگ اتصال")
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (effectiveState.error.suggestions.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
                             Text(

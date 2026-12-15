@@ -1,5 +1,6 @@
 package ir.pnifox.desktop.ui
 
+import ir.pnifox.core.vpn.MhrConfigBuilder
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AetherIdentityTarget
 import ir.pnifox.core.model.AetherSettings
@@ -173,7 +174,7 @@ data class DesktopUiState(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.1.1",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.2.0",
 )
 
 private data class RuntimeUiFlags(
@@ -383,8 +384,12 @@ class DesktopStateHolder {
         flags.value = flags.value.copy(selectedTab = tab)
     }
 
+    private var bannerAutoDismissJob: Job? = null
+
     fun dismissBanner() {
-        flags.value = flags.value.copy(statusBanner = null)
+        bannerAutoDismissJob?.cancel()
+        bannerAutoDismissJob = null
+        flags.update { it.copy(statusBanner = null) }
     }
 
     fun applyRecoveryAction(action: ir.pnifox.core.model.RecoveryAction) {
@@ -463,7 +468,16 @@ class DesktopStateHolder {
     }
 
     fun setBanner(msg: String) {
-        flags.value = flags.value.copy(statusBanner = msg)
+        bannerAutoDismissJob?.cancel()
+        flags.update { it.copy(statusBanner = msg) }
+        if (msg.isNotBlank()) {
+            bannerAutoDismissJob = scope.launch {
+                kotlinx.coroutines.delay(6_000L)
+                flags.update { cur ->
+                    if (cur.statusBanner == msg) cur.copy(statusBanner = null) else cur
+                }
+            }
+        }
     }
 
     fun updateApp(transform: (AppSettings) -> AppSettings) = store.updateAppSettings(transform)
@@ -1647,6 +1661,19 @@ class DesktopStateHolder {
                 flags.update { it.copy(isCaActionRunning = false) }
             }
         }
+    }
+
+    fun generateMhrAuthKey(): String {
+        val key = MhrConfigBuilder.generateRandomAuthKey()
+        store.updateMhrSettings { it.copy(authKey = key) }
+        return key
+    }
+
+    fun generateAndCopyMhrScript(fullTunnel: Boolean): Pair<String, String> {
+        val key = generateMhrAuthKey()
+        val raw = readMhrScript(fullTunnel)
+        val injected = MhrConfigBuilder.injectAuthKeyIntoScript(raw, key)
+        return key to injected
     }
 
     fun readMhrScript(fullTunnel: Boolean): String =

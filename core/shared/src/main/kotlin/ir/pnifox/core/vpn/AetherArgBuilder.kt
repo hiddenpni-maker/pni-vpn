@@ -269,7 +269,7 @@ class AetherArgBuilder @Inject constructor() {
 
         if (psiphonStandalone) {
             add("--dns")
-            add(appSettings.localDns.trim().ifBlank { "1.1.1.1" })
+            add(appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.AETHER))
             if (routesFile != null && routesFile.exists()) {
                 add("--routes")
                 add(routesFile.absolutePath)
@@ -427,7 +427,7 @@ class AetherArgBuilder @Inject constructor() {
 
         if (appSettings.localDns.isNotBlank()) {
             add("--dns")
-            add(appSettings.localDns.trim())
+            add(appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.AETHER))
         }
 
         if (routesFile != null && routesFile.exists()) {

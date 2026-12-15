@@ -40,6 +40,13 @@ class LogRingBuffer @Inject constructor() {
         entries.joinToString("\n") { "[${it.timestamp}] ${it.level.name}/${it.tag}: ${it.message}" }
     }
 
+    fun exportRecentLines(limit: Int = 45): List<String> = synchronized(lock) {
+        val takeCount = limit.coerceAtLeast(1)
+        val list = entries.toList()
+        val slice = if (list.size > takeCount) list.subList(list.size - takeCount, list.size) else list
+        slice.map { "[${it.timestamp}] ${it.level.name}/${it.tag}: ${it.message}" }
+    }
+
     fun clear() {
         synchronized(lock) {
             entries.clear()

@@ -370,7 +370,7 @@ class WindowsVpnController(
                                 activeEndpointLabel = if (gaming.preferQuicV2H3) "Gaming QUIC v2 • WARP" else "Gaming MASQUE H2 • WARP"
                                 val gamingDnsIp = IranPresetsCatalog.sanitizeGamingDnsIp(
                                     gaming.selectedDnsIp,
-                                    fallback = app.localDns.ifBlank { "1.1.1.1" },
+                                    fallback = app.effectiveDnsFor(section),
                                 )
                                 val tuned = argBuilder.isolatedWarpAetherSettings(
                                     base = aether,
@@ -559,9 +559,9 @@ class WindowsVpnController(
                 }
 
                 if (err != null) {
-                    disconnectSync(updateState = false)
-                    _tunnelState.value = TunnelState.Error(section, err)
                     logs.append("Controller", LogLevel.ERROR, "Core failed: ${lastLogLine.ifBlank { err.toString() }}")
+                    disconnectSync(updateState = false)
+                    emitTunnelError(section, err)
                     if (!fastScan && !userRequestedDisconnect && app.autoReconnectOnNetworkChange && isRetryableConnectionError(err)) {
                         scheduleAutoRecovery(section, lastLogLine.ifBlank { err.toString() })
                     }
@@ -603,7 +603,13 @@ class WindowsVpnController(
                     val isPnifoxCore = section == ActiveSectionEngine.PNIFOX_CORE
                     val isOpenRung = section == ActiveSectionEngine.OPENRUNG
                     val isProton = section == ActiveSectionEngine.PROTON
-                    val effectiveResolver = if (isFirefoxVpn) "https://1.1.1.1/dns-query" else overrideResolver
+                    val perEngineDns = app.perEngineDnsOverrides[section.name]?.trim()?.ifBlank { null }
+                    val effectiveResolver = when {
+                        overrideResolver != null -> overrideResolver
+                        perEngineDns != null -> perEngineDns
+                        isFirefoxVpn -> if (app.localDns.trim().startsWith("https://", ignoreCase = true)) app.localDns.trim() else "https://1.1.1.1/dns-query"
+                        else -> app.effectiveDnsFor(section)
+                    }
                     val gatewayJson = if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         WindowsTunConfigBuilder.buildTunBridgeConfig(
                             appSettings = app,
@@ -626,7 +632,7 @@ class WindowsVpnController(
                             clashSecret = clashSecret,
                             bypassTargetIps = bypassIps,
                             dnsChangerOnly = isDnsChangerOnly,
-                            overrideResolver = overrideResolver,
+                            overrideResolver = effectiveResolver,
                             secondaryOverrideResolver = secondaryOverrideResolver,
                         )
                     }
@@ -650,7 +656,8 @@ class WindowsVpnController(
                             } else {
                                 "Linux TUN failed to start (run with sudo -E or root privileges). $lastLogLine"
                             }
-                            _tunnelState.value = TunnelState.Error(
+                            logs.append(gwTag, LogLevel.ERROR, tunErrHint)
+                            emitTunnelError(
                                 section,
                                 ConnectionError.ProcessExited(-1, tunErrHint),
                             )
@@ -666,8 +673,9 @@ class WindowsVpnController(
                     } else {
                         val gwErr = awaitSocksReady(gwTag, gwProc, gatewaySocksPort, timeoutMs = 8_000L)
                         if (gwErr != null) {
+                            logs.append(gwTag, LogLevel.ERROR, "Gateway failed: ${gwErr.reasonEn}")
                             disconnectSync(updateState = false)
-                            _tunnelState.value = TunnelState.Error(section, gwErr)
+                            emitTunnelError(section, gwErr)
                             return@withLock
                         }
                         activeHttpGatewayPort = gatewayHttpPort
@@ -686,7 +694,7 @@ class WindowsVpnController(
                 val activeDnsLabel = if (section == ActiveSectionEngine.GAMING) {
                     IranPresetsCatalog.sanitizeGamingDnsIp(persisted.gamingSettings.selectedDnsIp)
                 } else {
-                    app.localDns.ifBlank { "1.1.1.1" }
+                    app.effectiveDnsFor(section)
                 }
                 val modeStr = if (persisted.windowsTunnelMode == WindowsTunnelMode.TUN_WINTUN) (if (WindowsPrivilegeHelper.isWindows()) "Wintun VPN" else "Linux TUN") else "System Proxy"
                 val netSummary = "$modeStr • DNS $activeDnsLabel" + if (app.bypassIranEnabled) " • Bypass IR" else ""
@@ -1033,6 +1041,34 @@ class WindowsVpnController(
                 isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
             )
         }
+    }
+
+    private fun emitTunnelError(section: ActiveSectionEngine, rawError: ConnectionError) {
+        val prev = _tunnelState.value as? TunnelState.Connecting
+        val stageEn = prev?.stageLabelEn.orEmpty()
+        val stageFa = prev?.stageLabelFa.orEmpty()
+        val recentLogs = logs.exportRecentLines(45)
+        val diagnosed = ir.pnifox.core.vpn.ConnectionErrorAdvisor.diagnoseFromLogs(
+            rawError = rawError,
+            section = section,
+            recentLogs = recentLogs,
+        )
+        val osName = System.getProperty("os.name") ?: "Desktop"
+        val report = ir.pnifox.core.vpn.ConnectionErrorAdvisor.buildDiagnosticReport(
+            section = section,
+            error = diagnosed,
+            stageLabelFa = stageFa,
+            stageLabelEn = stageEn,
+            recentLogs = recentLogs,
+            platformLabel = "Desktop ($osName)",
+        )
+        _tunnelState.value = TunnelState.Error(
+            section = section,
+            error = diagnosed,
+            lastStageLabelFa = stageFa,
+            lastStageLabelEn = stageEn,
+            diagnosticReport = report,
+        )
     }
 
     private fun loadWindowsAkamaiCidrs(): List<String> = runCatching {

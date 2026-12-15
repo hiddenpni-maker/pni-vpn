@@ -1401,7 +1401,11 @@ fun HomeRoute(
                                                     selected = state.aetherSettings.sni.equals(item.sni, ignoreCase = true),
                                                     onClick = { viewModel.updateAether { it.copy(sni = item.sni) } },
                                                     label = {
-                                                        val tag = if (item.reachable) "${item.sni} (${item.latencyMs}ms)" else "${item.sni} ✕"
+                                                        val tag = when {
+                                                            item.reachable -> "${item.sni} ✓ ${item.latencyMs}ms"
+                                                            item.tlsOnlyReachable -> "${item.sni} ⚠ فقط TLS"
+                                                            else -> "${item.sni} ✕"
+                                                        }
                                                         Text(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                                     },
                                                 )

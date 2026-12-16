@@ -27,7 +27,8 @@ import (
 	"github.com/openrung/openrung/wsscore"
 )
 
-const bridgeVersion = "1.0.2"
+const bridgeVersion = "1.0.3"
+const defaultDirectPoolSize = 5
 
 type relaySummary struct {
 	ID          string `json:"id"`
@@ -55,13 +56,15 @@ type connectOutput struct {
 	Country        string `json:"country"`
 	CountryCode    string `json:"country_code"`
 	NodeClass      string `json:"node_class"`
-	Address        string `json:"address"`
-	Port           int    `json:"port"`
-	ServerName     string `json:"server_name"`
-	LatencyMs      int    `json:"latency_ms"`
-	LeaseExpiresAt string `json:"lease_expires_at,omitempty"`
-	XrayConfigPath string `json:"xray_config_path,omitempty"`
-	Note           string `json:"note"`
+	Address        string   `json:"address"`
+	Port           int      `json:"port"`
+	PoolAddresses  []string `json:"pool_addresses,omitempty"`
+	PoolSize       int      `json:"pool_size,omitempty"`
+	ServerName     string   `json:"server_name"`
+	LatencyMs      int      `json:"latency_ms"`
+	LeaseExpiresAt string   `json:"lease_expires_at,omitempty"`
+	XrayConfigPath string   `json:"xray_config_path,omitempty"`
+	Note           string   `json:"note"`
 }
 
 func main() {
@@ -129,6 +132,8 @@ func discoverBroker(ctx context.Context, client *brokerapi.Client, brokerOverrid
 func runList(args []string) error {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	limit := fs.Int("limit", 20, "maximum relays to fetch")
+	country := fs.String("country", "", "optional ISO-2 country code filter (e.g. US, DE, JP)")
+	stateDir := fs.String("state-dir", "", "directory for persistent anonymous device key")
 	probe := fs.Bool("probe", true, "probe TCP latency for top relays")
 	brokerOverride := fs.String("broker", "", "optional broker URL override")
 	timeoutSec := fs.Int("timeout", 30, "overall discovery timeout in seconds")
@@ -136,11 +141,19 @@ func runList(args []string) error {
 		return err
 	}
 
+	reqLimit := *limit
+	if reqLimit < 1 {
+		reqLimit = 1
+	}
+	if reqLimit > 20 {
+		reqLimit = 20
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*timeoutSec)*time.Second)
 	defer cancel()
 
 	client := newBrokerClient()
-	fetch, _, err := discoverBroker(ctx, client, *brokerOverride, *limit)
+	fetch, candidates, err := discoverBroker(ctx, client, *brokerOverride, reqLimit)
 	if err != nil {
 		return fmt.Errorf("broker discovery failed: %w", err)
 	}
@@ -150,8 +163,78 @@ func runList(args []string) error {
 		return fmt.Errorf("decode relay list: %w", err)
 	}
 
-	summaries := make([]relaySummary, len(decoded.Relays))
-	for i, r := range decoded.Relays {
+	relaysToUse := decoded.Relays
+	cc := strings.ToUpper(strings.TrimSpace(*country))
+	if cc != "" && cc != "AUTO" {
+		relaysToUse = filterRelays(decoded.Relays, "", cc)
+		if len(relaysToUse) < 2 {
+			dir := *stateDir
+			if dir == "" {
+				if cfgDir, err := os.UserConfigDir(); err == nil {
+					dir = filepath.Join(cfgDir, "pnifox", "openrung")
+				} else {
+					dir = os.TempDir()
+				}
+			}
+			if privKey, kErr := loadOrCreateDeviceKey(filepath.Join(dir, "openrung_device_key.pem")); kErr == nil {
+				authURLs := []string{fetch.BrokerURL}
+				for _, u := range candidates.URLs {
+					if u != fetch.BrokerURL {
+						authURLs = append(authURLs, u)
+					}
+				}
+				for _, u := range authURLs {
+					trySNI := true
+					if u == fetch.BrokerURL && !brokerapi.EndpointUnboundBrokerFront(u) {
+						trySNI = fetch.AzureSNI
+					}
+					authCtx := brokerapi.WithAzureSNI(ctx, trySNI)
+					cCtx, cCancel := context.WithTimeout(authCtx, 10*time.Second)
+					challenge, cErr := client.RequestUserChallenge(cCtx, u)
+					cCancel()
+					if cErr != nil {
+						continue
+					}
+					authReq, sErr := brokerapi.SignUserAuth(privKey, challenge.Challenge)
+					if sErr != nil {
+						break
+					}
+					aCtx, aCancel := context.WithTimeout(authCtx, 10*time.Second)
+					aResp, aErr := client.AuthenticateUser(aCtx, u, authReq)
+					aCancel()
+					if aErr != nil {
+						continue
+					}
+					rCtx, rCancel := context.WithTimeout(authCtx, 10*time.Second)
+					accResp, accErr := client.RequestAccess(rCtx, u, brokerapi.AccessRequest{
+						Limit:       5,
+						Country:     cc,
+						AccessToken: aResp.AccessToken,
+					})
+					rCancel()
+					if accErr == nil && len(accResp.Relays) > 0 {
+						seen := map[string]bool{}
+						var merged []brokerapi.RelayDescriptor
+						for _, r := range relaysToUse {
+							seen[r.ID] = true
+							merged = append(merged, r)
+						}
+						for _, r := range filterRelays(accResp.Relays, "", cc) {
+							if !seen[r.ID] {
+								seen[r.ID] = true
+								merged = append(merged, r)
+							}
+						}
+						relaysToUse = merged
+						break
+					}
+				}
+			}
+		}
+	}
+
+	summaries := make([]relaySummary, len(relaysToUse))
+	for i, r := range relaysToUse {
 		label := r.Label
 		if label == "" {
 			label = r.ID
@@ -168,8 +251,8 @@ func runList(args []string) error {
 		}
 	}
 
-	if *probe && len(decoded.Relays) > 0 {
-		maxProbe := len(decoded.Relays)
+	if *probe && len(relaysToUse) > 0 {
+		maxProbe := len(relaysToUse)
 		if maxProbe > 16 {
 			maxProbe = 16
 		}
@@ -178,10 +261,10 @@ func runList(args []string) error {
 			wg.Add(1)
 			go func(idx int, rel brokerapi.RelayDescriptor) {
 				defer wg.Done()
-				if ms := probeTCP(rel.PublicHost, rel.PublicPort, 2*time.Second); ms >= 0 {
+				if ms := probeTCP(rel.PublicHost, rel.PublicPort, 3*time.Second); ms >= 0 {
 					summaries[idx].LatencyMs = ms
 				}
-			}(i, decoded.Relays[i])
+			}(i, relaysToUse[i])
 		}
 		wg.Wait()
 
@@ -322,10 +405,15 @@ func runConnect(args []string) error {
 				continue
 			}
 			rCtx, rCancel := context.WithTimeout(authCtx, 12*time.Second)
+			reqRelayID := strings.TrimSpace(*relayID)
+			reqCountry := strings.ToUpper(strings.TrimSpace(*country))
+			if reqRelayID != "" {
+				reqCountry = ""
+			}
 			accResp, accErr := client.RequestAccess(rCtx, u, brokerapi.AccessRequest{
-				Limit:       12,
-				RelayID:     strings.TrimSpace(*relayID),
-				Country:     strings.ToUpper(strings.TrimSpace(*country)),
+				Limit:       5,
+				RelayID:     reqRelayID,
+				Country:     reqCountry,
 				AccessToken: aResp.AccessToken,
 			})
 			rCancel()
@@ -333,7 +421,11 @@ func runConnect(args []string) error {
 				lastAuthErr = accErr
 				continue
 			}
-			relays = accResp.Relays
+			relays = filterRelays(accResp.Relays, *relayID, *country)
+			if len(relays) == 0 && strings.TrimSpace(*country) != "" {
+				lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", strings.ToUpper(strings.TrimSpace(*country)))
+				continue
+			}
 			brokerURL = u
 			useAzureSNI = trySNI
 			clientIdentityID = aResp.UserID
@@ -357,15 +449,35 @@ func runConnect(args []string) error {
 	transport := "direct"
 	targetHost := ""
 	targetPort := 0
+	var directTargets []xrayTarget
+	var poolAddresses []string
 	var wssClient *wsscore.Client
 
 	if normalizedMode == "auto" || normalizedMode == "direct" {
-		if rel, ms, ok := pickFastestDirectRelay(relays); ok {
-			chosen = rel
-			chosenLatency = ms
+		poolLimit := defaultDirectPoolSize
+		if strings.TrimSpace(*relayID) != "" {
+			poolLimit = 1
+		}
+		if picked, ok := pickTopDirectRelays(relays, poolLimit); ok {
+			chosen = picked[0].relay
+			chosenLatency = picked[0].ms
 			transport = "direct"
-			targetHost = rel.PublicHost
-			targetPort = rel.PublicPort
+			targetHost = chosen.PublicHost
+			targetPort = chosen.PublicPort
+			seenIPs := make(map[string]struct{})
+			for _, p := range picked {
+				directTargets = append(directTargets, xrayTarget{
+					relay: p.relay,
+					host:  p.relay.PublicHost,
+					port:  p.relay.PublicPort,
+				})
+				for _, ip := range resolveIPv4Strings(p.relay.PublicHost) {
+					if _, dup := seenIPs[ip]; !dup {
+						seenIPs[ip] = struct{}{}
+						poolAddresses = append(poolAddresses, ip)
+					}
+				}
+			}
 		} else if normalizedMode == "direct" {
 			return errors.New("no OpenRung relay reachable via direct TCP")
 		}
@@ -426,7 +538,11 @@ func runConnect(args []string) error {
 	}
 
 	if *xrayConfigPath != "" {
-		cfgBytes, err := buildXrayConfig(chosen, targetHost, targetPort, *socksPort, *httpPort)
+		targets := directTargets
+		if len(targets) == 0 {
+			targets = []xrayTarget{{relay: chosen, host: targetHost, port: targetPort}}
+		}
+		cfgBytes, err := buildXrayConfigPool(targets, *socksPort, *httpPort)
 		if err != nil {
 			if wssClient != nil {
 				_ = wssClient.Close()
@@ -462,6 +578,8 @@ func runConnect(args []string) error {
 		NodeClass:      chosen.NodeClass,
 		Address:        targetHost,
 		Port:           targetPort,
+		PoolAddresses:  poolAddresses,
+		PoolSize:       len(directTargets),
 		ServerName:     chosen.ServerName,
 		LatencyMs:      chosenLatency,
 		LeaseExpiresAt: leaseExpiresAt,
@@ -486,43 +604,89 @@ func runConnect(args []string) error {
 	return nil
 }
 
-func pickFastestDirectRelay(relays []brokerapi.RelayDescriptor) (brokerapi.RelayDescriptor, int, bool) {
-	type result struct {
-		idx int
-		ms  int
+type probedRelay struct {
+	relay brokerapi.RelayDescriptor
+	ms    int
+}
+
+type xrayTarget struct {
+	relay brokerapi.RelayDescriptor
+	host  string
+	port  int
+}
+
+func pickTopDirectRelays(relays []brokerapi.RelayDescriptor, maxPool int) ([]probedRelay, bool) {
+	if maxPool <= 0 {
+		maxPool = 1
 	}
 	maxCheck := len(relays)
-	if maxCheck > 10 {
-		maxCheck = 10
+	if maxCheck > 12 {
+		maxCheck = 12
 	}
-	ch := make(chan result, maxCheck)
+	ch := make(chan probedRelay, maxCheck)
 	var wg sync.WaitGroup
 	for i := 0; i < maxCheck; i++ {
 		wg.Add(1)
-		go func(idx int, r brokerapi.RelayDescriptor) {
+		go func(r brokerapi.RelayDescriptor) {
 			defer wg.Done()
-			if ms := probeTCP(r.PublicHost, r.PublicPort, 2500*time.Millisecond); ms >= 0 {
-				ch <- result{idx: idx, ms: ms}
+			if ms := probeTCP(r.PublicHost, r.PublicPort, 4000*time.Millisecond); ms >= 0 {
+				ch <- probedRelay{relay: r, ms: ms}
 			}
-		}(i, relays[i])
+		}(relays[i])
 	}
 	go func() {
 		wg.Wait()
 		close(ch)
 	}()
 
-	bestIdx := -1
-	bestMs := 1 << 30
+	var reachable []probedRelay
 	for res := range ch {
-		if res.ms < bestMs {
-			bestMs = res.ms
-			bestIdx = res.idx
-		}
+		reachable = append(reachable, res)
 	}
-	if bestIdx < 0 {
+	if len(reachable) == 0 {
+		return nil, false
+	}
+	sort.SliceStable(reachable, func(i, j int) bool {
+		return reachable[i].ms < reachable[j].ms
+	})
+	if len(reachable) > maxPool {
+		reachable = reachable[:maxPool]
+	}
+	return reachable, true
+}
+
+func pickFastestDirectRelay(relays []brokerapi.RelayDescriptor) (brokerapi.RelayDescriptor, int, bool) {
+	picked, ok := pickTopDirectRelays(relays, 1)
+	if !ok || len(picked) == 0 {
 		return brokerapi.RelayDescriptor{}, -1, false
 	}
-	return relays[bestIdx], bestMs, true
+	return picked[0].relay, picked[0].ms, true
+}
+
+func resolveIPv4Strings(host string) []string {
+	clean := strings.TrimSpace(host)
+	if clean == "" {
+		return nil
+	}
+	if ip := net.ParseIP(clean); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return []string{v4.String()}
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", clean)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ip := range ips {
+		if v4 := ip.To4(); v4 != nil {
+			out = append(out, v4.String())
+		}
+	}
+	return out
 }
 
 func probeTCP(host string, port int, timeout time.Duration) int {
@@ -569,9 +733,12 @@ func randomHex(n int) string {
 }
 
 func buildXrayConfig(relay brokerapi.RelayDescriptor, targetHost string, targetPort, socksPort, httpPort int) ([]byte, error) {
-	flow := relay.Flow
-	if flow == "" {
-		flow = brokerapi.FlowVision
+	return buildXrayConfigPool([]xrayTarget{{relay: relay, host: targetHost, port: targetPort}}, socksPort, httpPort)
+}
+
+func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte, error) {
+	if len(targets) == 0 {
+		return nil, errors.New("at least one OpenRung relay target is required")
 	}
 	inbounds := []map[string]any{
 		{
@@ -603,57 +770,102 @@ func buildXrayConfig(relay brokerapi.RelayDescriptor, targetHost string, targetP
 		})
 	}
 
-	cfg := map[string]any{
-		"log": map[string]any{
-			"loglevel": "warning",
-		},
-		"inbounds": inbounds,
-		"outbounds": []map[string]any{
-			{
-				"tag":      "openrung-out",
-				"protocol": "vless",
-				"settings": map[string]any{
-					"vnext": []map[string]any{
-						{
-							"address": targetHost,
-							"port":    targetPort,
-							"users": []map[string]any{
-								{
-									"id":         relay.ClientID,
-									"encryption": "none",
-									"flow":       flow,
-								},
+	outbounds := make([]map[string]any, 0, len(targets)+1)
+	for idx, t := range targets {
+		flow := t.relay.Flow
+		if flow == "" {
+			flow = brokerapi.FlowVision
+		}
+		tag := "openrung-out"
+		if len(targets) > 1 {
+			tag = fmt.Sprintf("openrung-out-%d", idx)
+		}
+		outbounds = append(outbounds, map[string]any{
+			"tag":      tag,
+			"protocol": "vless",
+			"settings": map[string]any{
+				"vnext": []map[string]any{
+					{
+						"address": t.host,
+						"port":    t.port,
+						"users": []map[string]any{
+							{
+								"id":         t.relay.ClientID,
+								"encryption": "none",
+								"flow":       flow,
 							},
 						},
 					},
 				},
-				"streamSettings": map[string]any{
-					"network":  "tcp",
-					"security": "reality",
-					"realitySettings": map[string]any{
-						"serverName":  relay.ServerName,
-						"fingerprint": "chrome",
-						"publicKey":   relay.RealityPublicKey,
-						"shortId":     relay.ShortID,
-						"spiderX":     "/",
-					},
+			},
+			"streamSettings": map[string]any{
+				"network":  "tcp",
+				"security": "reality",
+				"realitySettings": map[string]any{
+					"serverName":  t.relay.ServerName,
+					"fingerprint": "chrome",
+					"publicKey":   t.relay.RealityPublicKey,
+					"shortId":     t.relay.ShortID,
+					"spiderX":     "/",
 				},
 			},
+		})
+	}
+	outbounds = append(outbounds, map[string]any{
+		"tag":      "direct",
+		"protocol": "freedom",
+	})
+
+	rules := []map[string]any{
+		{
+			"type":        "field",
+			"ip":          []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"},
+			"outboundTag": "direct",
+		},
+	}
+	routing := map[string]any{
+		"domainStrategy": "AsIs",
+	}
+	if len(targets) > 1 {
+		routing["balancers"] = []map[string]any{
 			{
-				"tag":      "direct",
-				"protocol": "freedom",
+				"tag":      "openrung-pool",
+				"selector": []string{"openrung-out-"},
+				"strategy": map[string]any{
+					"type": "leastPing",
+				},
 			},
+		}
+		rules = append(rules, map[string]any{
+			"type":        "field",
+			"network":     "tcp,udp",
+			"balancerTag": "openrung-pool",
+		})
+	}
+	routing["rules"] = rules
+
+	cfg := map[string]any{
+		"log": map[string]any{
+			"loglevel": "warning",
 		},
-		"routing": map[string]any{
-			"domainStrategy": "AsIs",
-			"rules": []map[string]any{
-				{
-					"type":        "field",
-					"ip":          []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"},
-					"outboundTag": "direct",
+		"policy": map[string]any{
+			"levels": map[string]any{
+				"0": map[string]any{
+					"bufferSize": 32,
 				},
 			},
 		},
+		"inbounds":  inbounds,
+		"outbounds": outbounds,
+		"routing":   routing,
+	}
+	if len(targets) > 1 {
+		cfg["observatory"] = map[string]any{
+			"subjectSelector":   []string{"openrung-out-"},
+			"probeURL":          "https://www.gstatic.com/generate_204",
+			"probeInterval":     "20s",
+			"enableConcurrency": true,
+		}
 	}
 	return json.MarshalIndent(cfg, "", "  ")
 }

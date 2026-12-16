@@ -197,7 +197,7 @@ object WindowsTunConfigBuilder {
         )
         val root = buildJsonObject {
             putJsonObject("log") {
-                put("level", "info")
+                put("level", "warn")
             }
             putJsonObject("experimental") {
                 putJsonObject("clash_api") {
@@ -352,7 +352,19 @@ object WindowsTunConfigBuilder {
                 val u = clean.removePrefix("tls://").substringBefore('/')
                 Triple("tls", u.substringBefore(':'), u.substringAfter(':', "").toIntOrNull() ?: 853)
             }
-            else -> Triple(if (detourTag != null) "tcp" else "udp", clean.substringBefore(':'), clean.substringAfter(':', "").toIntOrNull() ?: 53)
+            else -> {
+                val rawHost = clean.substringBefore(':')
+                val rawPort = clean.substringAfter(':', "").toIntOrNull() ?: 53
+                // OpenRung & many volunteer relays block outbound port 53 (both UDP & TCP).
+                // Auto-upgrade IP-literal DoH resolvers (1.1.1.1 / 8.8.8.8 / 9.9.9.9) to HTTPS/443
+                // when routed through socks-out so DNS never times out on port 53.
+                if (detourTag != null && rawPort == 53 && rawHost in setOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9")) {
+                    dohPath = "/dns-query"
+                    Triple("https", rawHost, 443)
+                } else {
+                    Triple(if (detourTag != null) "tcp" else "udp", rawHost, rawPort)
+                }
+            }
         }
         return buildJsonObject {
             put("tag", "dns-remote")
@@ -386,6 +398,8 @@ object WindowsTunConfigBuilder {
             "psiphon-tunnel-core.exe",
             "firefox-vpn-core.exe",
             "pnifox-core.exe",
+            "openrung-bridge.exe",
+            "proton-bridge.exe",
             "opera-proxy.exe",
             "lyrebird.exe",
             "pnifox.exe",
@@ -400,6 +414,8 @@ object WindowsTunConfigBuilder {
             "psiphon-tunnel-core",
             "firefox-vpn-core",
             "pnifox-core",
+            "openrung-bridge",
+            "proton-bridge",
             "opera-proxy",
             "lyrebird",
             "pnifox",
@@ -415,6 +431,20 @@ object WindowsTunConfigBuilder {
             rules += buildJsonObject { put("protocol", "dns"); put("action", "hijack-dns") }
             if (rejectQuic) {
                 rules += buildJsonObject { put("protocol", "quic"); put("action", "reject") }
+                rules += buildJsonObject {
+                    putJsonArray("ip_cidr") {
+                        add(JsonPrimitive("8.8.8.8/32"))
+                        add(JsonPrimitive("8.8.4.4/32"))
+                        add(JsonPrimitive("1.1.1.1/32"))
+                        add(JsonPrimitive("1.0.0.1/32"))
+                        add(JsonPrimitive("9.9.9.9/32"))
+                    }
+                    putJsonArray("port") {
+                        add(JsonPrimitive(443))
+                        add(JsonPrimitive(853))
+                    }
+                    put("action", "reject")
+                }
             }
             // When IPv6 tunneling is disabled, reject public IPv6 inside TUN so it never leaks direct
             // and apps immediately fall back to tunneled IPv4.

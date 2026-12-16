@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -82,6 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -188,6 +190,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var vpnController: VpnController
 
     private var updateDownloadJob: Job? = null
+    private var qsTileJumpNonce by mutableIntStateOf(0)
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -197,6 +200,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         handleIncomingShareIntent(intent)
+        if (savedInstanceState == null) {
+            handleQsTilePreferencesIntent(intent)
+        }
         requestNotificationPermissionIfNeeded()
 
         setContent {
@@ -274,8 +280,18 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     view.announceForAccessibility(msg)
                 }
+                val qsTileTargetSection: ActiveSectionEngine? = loadedSettings?.let { settings ->
+                    when (val st = currentTunnelState) {
+                        is TunnelState.Connected -> st.section
+                        is TunnelState.Connecting -> st.section
+                        is TunnelState.Error -> st.section
+                        TunnelState.Disconnected -> settings.activeSection
+                    }
+                }
                 PnifoxRootScreen(
                     language = appSettings.language,
+                    qsTileJumpNonce = qsTileJumpNonce,
+                    qsTileTargetSection = qsTileTargetSection,
                     availableUpdate = availableUpdate,
                     dlState = dlState,
                     onOpenTelegram = { openTelegramAndMarkJoined(appSettings.telegramUrl) },
@@ -379,7 +395,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingShareIntent(intent)
+        handleQsTilePreferencesIntent(intent)
+    }
+
+    private fun handleQsTilePreferencesIntent(intent: Intent?) {
+        if (intent?.action == TileService.ACTION_QS_TILE_PREFERENCES) {
+            qsTileJumpNonce += 1
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -415,6 +439,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PnifoxRootScreen(
     language: AppLanguage,
+    qsTileJumpNonce: Int,
+    qsTileTargetSection: ActiveSectionEngine?,
     availableUpdate: AppUpdateInfo?,
     dlState: UpdateDownloadState,
     onOpenTelegram: () -> Unit,
@@ -474,6 +500,14 @@ private fun PnifoxRootScreen(
             }
             ActiveSectionEngine.SERVER -> navigateToTab(BottomTab.SERVERS)
             ActiveSectionEngine.DNS -> navigateToTab(BottomTab.DNS)
+        }
+    }
+
+    var lastHandledQsNonce by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(qsTileJumpNonce, qsTileTargetSection) {
+        if (qsTileJumpNonce > lastHandledQsNonce && qsTileTargetSection != null) {
+            lastHandledQsNonce = qsTileJumpNonce
+            navigateBySection(qsTileTargetSection)
         }
     }
 

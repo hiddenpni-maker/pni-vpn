@@ -502,10 +502,22 @@ class WindowsVpnController(
                         )
                     }
                     ActiveSectionEngine.PROTON -> {
-                        activeEndpointLabel = "Proton VPN (WARP UDP → WG)"
+                        activeEndpointLabel = when (app.protonTransportMode.trim().lowercase()) {
+                            "warp-wg" -> "Proton VPN (WARP UDP → WG)"
+                            "stealth-openrung" -> "Proton VPN (Stealth via OpenRung)"
+                            else -> "Proton VPN (Stealth TLS 443)"
+                        }
                         startProton(
                             app = app,
                             socksPort = internalSocksPort,
+                            onBypassIps = { ips ->
+                                ips.forEach { ip ->
+                                    val clean = ip.trim()
+                                    if (clean.isNotBlank() && !clean.startsWith("127.") && clean !in bypassIps) {
+                                        bypassIps += clean
+                                    }
+                                }
+                            },
                             onStage = { en, fa ->
                                 if (_tunnelState.value is TunnelState.Connecting) {
                                     _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
@@ -519,6 +531,14 @@ class WindowsVpnController(
                             app = app,
                             socksPort = internalSocksPort,
                             onEndpoint = { activeEndpointLabel = it },
+                            onRelayIps = { ips ->
+                                ips.forEach { ip ->
+                                    val clean = ip.trim()
+                                    if (clean.isNotBlank() && clean !in bypassIps) {
+                                        bypassIps += clean
+                                    }
+                                }
+                            },
                             onStage = { en, fa ->
                                 if (_tunnelState.value is TunnelState.Connecting) {
                                     _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
@@ -610,9 +630,14 @@ class WindowsVpnController(
                         isFirefoxVpn -> if (app.localDns.trim().startsWith("https://", ignoreCase = true)) app.localDns.trim() else "https://1.1.1.1/dns-query"
                         else -> app.effectiveDnsFor(section)
                     }
+                    val effectiveTunApp = if (section == ActiveSectionEngine.PROTON) {
+                        app.copy(mtu = app.mtu.coerceAtMost(1280))
+                    } else {
+                        app
+                    }
                     val gatewayJson = if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         WindowsTunConfigBuilder.buildTunBridgeConfig(
-                            appSettings = app,
+                            appSettings = effectiveTunApp,
                             socksPort = internalSocksPort,
                             clashApiPort = clashPort,
                             clashSecret = clashSecret,
@@ -707,7 +732,7 @@ class WindowsVpnController(
                     pingMs = profile?.lastPingMs,
                     connectedAtEpochMs = System.currentTimeMillis(),
                     exitIp = discoveredExitIp,
-                    exitLocation = discoveredExitLoc,
+                    exitLocation = discoveredExitLoc.ifBlank { ir.pnifox.core.model.CountryFlagHelper.extractCountryCode(activeEndpointLabel).orEmpty() },
                     activeDnsSummary = activeDnsLabel,
                     networkChangeSummary = netSummary,
                 )
@@ -730,7 +755,7 @@ class WindowsVpnController(
                 if (exitPair != null) {
                     val cur = _tunnelState.value
                     if (cur is TunnelState.Connected) {
-                        _tunnelState.value = cur.copy(exitIp = exitPair.first, exitLocation = exitPair.second)
+                        _tunnelState.value = cur.copy(exitIp = exitPair.first, exitLocation = exitPair.second.ifBlank { cur.exitLocation })
                         logs.append("ExitIP", LogLevel.INFO, "Connected Exit IP: ${exitPair.first} (${exitPair.second})")
                     }
                 }
@@ -2241,6 +2266,7 @@ class WindowsVpnController(
     private suspend fun startProton(
         app: AppSettings,
         socksPort: Int,
+        onBypassIps: (List<String>) -> Unit = {},
         onStage: (en: String, fa: String) -> Unit = { _, _ -> },
     ): ConnectionError? {
         val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
@@ -2248,14 +2274,6 @@ class WindowsVpnController(
             return ConnectionError.MissingBinary(
                 binaryName = bridgeBin.name,
                 expectedAbiPath = bridgeBin.absolutePath,
-                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
-            )
-        }
-        val warpBin = coreLocator.binaryFile("pnifox-core.exe")
-        if (!warpBin.exists()) {
-            return ConnectionError.MissingBinary(
-                binaryName = warpBin.name,
-                expectedAbiPath = warpBin.absolutePath,
                 buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
             )
         }
@@ -2268,49 +2286,150 @@ class WindowsVpnController(
             )
         }
 
+        val mode = when (app.protonTransportMode.trim().lowercase()) {
+            "warp-wg" -> "warp-wg"
+            "stealth" -> "stealth"
+            else -> "stealth-openrung"
+        }
+
         val stateDir = protonStateDir()
         val cfgFile = File(store.runtimeDir, "proton-singbox.json")
         runCatching { if (cfgFile.exists()) cfgFile.delete() }
 
         val warpPort = 10850
         val warpCtrlPort = 19850
-        val warpId = File(stateDir, "warp-masque-id.json")
+        var dialProxyUrl = ""
 
-        // Step 1: Hop 1 — WARP MASQUE UDP via pnifox-core
-        onStage("Starting Hop 1: WARP MASQUE UDP...", "راه‌اندازی لایه اول: تونل WARP MASQUE UDP...")
-        val warpProc = runCatching {
-            ProcessBuilder(
-                warpBin.absolutePath,
-                "--mode", "proxy",
-                "--bind", "127.0.0.1:$warpPort",
-                "--autopilot=true",
-                "--tls-record-split=true",
-                "--bypass-iran=false",
-                "--native-masque=true",
-                "--masque-transport", "auto",
-                "--stun-preamble=true",
-                "--identity", warpId.absolutePath,
-                "--control-bind", "127.0.0.1:$warpCtrlPort",
-            ).directory(stateDir).redirectErrorStream(true).start()
-        }.getOrElse { err ->
-            return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${warpBin.name}")
+        if (mode == "warp-wg") {
+            val warpBin = coreLocator.binaryFile("pnifox-core.exe")
+            if (!warpBin.exists()) {
+                return ConnectionError.MissingBinary(
+                    binaryName = warpBin.name,
+                    expectedAbiPath = warpBin.absolutePath,
+                    buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+                )
+            }
+            val warpId = File(stateDir, "warp-masque-id.json")
+            onStage("Starting Hop 1: WARP MASQUE UDP...", "راه‌اندازی لایه اول: تونل WARP MASQUE UDP...")
+            val warpProc = runCatching {
+                ProcessBuilder(
+                    warpBin.absolutePath,
+                    "--mode", "proxy",
+                    "--bind", "127.0.0.1:$warpPort",
+                    "--autopilot=true",
+                    "--tls-record-split=true",
+                    "--bypass-iran=false",
+                    "--native-masque=true",
+                    "--masque-transport", "auto",
+                    "--stun-preamble=true",
+                    "--identity", warpId.absolutePath,
+                    "--control-bind", "127.0.0.1:$warpCtrlPort",
+                ).directory(stateDir).redirectErrorStream(true).start()
+            }.getOrElse { err ->
+                return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${warpBin.name}")
+            }
+            extraDnsttProcesses.add(warpProc)
+            pumpProcessOutput("Proton-WARP", warpProc) {}
+            val warpErr = awaitSocksReady("Proton-WARP", warpProc, warpPort, timeoutMs = 25_000L)
+            if (warpErr != null) return warpErr
+            delay(800L)
+        } else if (mode == "stealth-openrung") {
+            val openRungBin = coreLocator.binaryFile("openrung-bridge.exe")
+            val xrayBin = coreLocator.binaryFile("xray.exe")
+            if (!openRungBin.exists() || !xrayBin.exists()) {
+                return ConnectionError.MissingBinary(
+                    binaryName = if (!openRungBin.exists()) openRungBin.name else xrayBin.name,
+                    expectedAbiPath = if (!openRungBin.exists()) openRungBin.absolutePath else xrayBin.absolutePath,
+                    buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+                )
+            }
+            val openRungPort = 10852
+            val orStateDir = File(store.dataDir, "openrung").apply { mkdirs() }
+            val orCfgFile = File(store.runtimeDir, "proton-openrung-xray.json")
+            runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
+            onStage("Starting Hop 1: OpenRung relay for Proton Stealth...", "راه‌اندازی لایه اول: رله OpenRung برای Proton Stealth...")
+            val orCmd = listOf(
+                openRungBin.absolutePath,
+                "connect",
+                "--state-dir", orStateDir.absolutePath,
+                "--xray-config", orCfgFile.absolutePath,
+                "--socks-port", openRungPort.toString(),
+                "--mode", "auto",
+            )
+            val orProc = runCatching {
+                ProcessBuilder(orCmd).directory(orStateDir).redirectErrorStream(true).start()
+            }.getOrElse { err ->
+                return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${openRungBin.name}")
+            }
+            val orReader = orProc.inputStream.bufferedReader()
+            var orReadyLine: String? = null
+            val orDeadline = System.currentTimeMillis() + 30_000L
+            while (System.currentTimeMillis() < orDeadline) {
+                val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                val t = ln.trim()
+                if (t.isEmpty()) continue
+                logs.append("Proton-OpenRung", LogLevel.INFO, t)
+                if (t.startsWith("{") && t.endsWith("}")) {
+                    if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                        orReadyLine = t
+                        break
+                    } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        break
+                    }
+                }
+            }
+            if (orReadyLine == null || !orCfgFile.exists()) {
+                killProcessTree(orProc)
+                return ConnectionError.HandshakeTimeout("OpenRung Hop 1 failed for Proton Stealth")
+            }
+            val orIps = linkedSetOf<String>()
+            Regex(""""address"\s*:\s*"([^"]+)"""").find(orReadyLine)?.groupValues?.getOrNull(1)?.trim()?.let {
+                if (it.isNotBlank() && !it.startsWith("127.")) orIps += it
+            }
+            Regex(""""pool_addresses"\s*:\s*\[([^\]]*)\]""").find(orReadyLine)?.groupValues?.getOrNull(1)?.let { body ->
+                Regex(""""([^"]+)"""").findAll(body).forEach { m ->
+                    val ip = m.groupValues[1].trim()
+                    if (ip.isNotBlank() && !ip.startsWith("127.")) orIps += ip
+                }
+            }
+            if (orIps.isNotEmpty()) onBypassIps(orIps.toList())
+            if (orReadyLine.contains("\"transport\":\"wss\"", ignoreCase = true)) {
+                extraDnsttProcesses.add(orProc)
+                pumpProcessOutput("Proton-OpenRung-WSS", orProc) {}
+            } else {
+                runCatching { orProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                if (orProc.isAlive) killProcessTree(orProc)
+            }
+            val orXrayPb = ProcessBuilder(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)
+                .directory(xrayBin.parentFile)
+                .redirectErrorStream(true)
+            orXrayPb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+            val orXrayProc = orXrayPb.start()
+            extraDnsttProcesses.add(orXrayProc)
+            pumpProcessOutput("Proton-OpenRung-Xray", orXrayProc) {}
+            val orErr = awaitSocksReady("Proton-OpenRung-Xray", orXrayProc, openRungPort, timeoutMs = 12_000L)
+            if (orErr != null) return orErr
+            dialProxyUrl = "socks5://127.0.0.1:$openRungPort"
         }
-        extraDnsttProcesses.add(warpProc)
-        pumpProcessOutput("Proton-WARP", warpProc) {}
-        val warpErr = awaitSocksReady("Proton-WARP", warpProc, warpPort, timeoutMs = 25_000L)
-        if (warpErr != null) return warpErr
-        delay(800L)
 
-        // Step 2: Generate sing-box 1.14 WireGuard-over-WARP config via proton-bridge
-        onStage("Selecting Proton WireGuard server...", "در حال انتخاب سرور Proton WireGuard...")
+        val bridgeMode = if (mode == "warp-wg") "warp-wg" else "stealth"
+        onStage(
+            if (bridgeMode == "stealth") "Racing Proton Stealth TLS 443 servers..." else "Selecting Proton WireGuard server...",
+            if (bridgeMode == "stealth") "در حال اتصال مستقیم به Proton Stealth (TLS 443)..." else "در حال انتخاب سرور Proton WireGuard...",
+        )
         val cmd = buildList {
             add(bridgeBin.absolutePath)
             add("connect")
             add("--state-dir"); add(stateDir.absolutePath)
             add("--singbox-config"); add(cfgFile.absolutePath)
             add("--socks-port"); add(socksPort.toString())
-            add("--mode"); add("warp-wg")
-            add("--warp-socks-port"); add(warpPort.toString())
+            add("--mode"); add(bridgeMode)
+            if (bridgeMode == "warp-wg") {
+                add("--warp-socks-port"); add(warpPort.toString())
+            }
+            if (dialProxyUrl.isNotBlank()) {
+                add("--dial-proxy"); add(dialProxyUrl)
+            }
             add("--singbox-schema"); add("v14")
             val c = app.protonCountry.trim().uppercase()
             if (c.isNotBlank() && c != "AUTO") {
@@ -2326,9 +2445,26 @@ class WindowsVpnController(
         }.getOrElse { err ->
             return ConnectionError.ProcessExited(-1, err.message ?: "Failed to run ${bridgeBin.name}")
         }
-        val text = runCatching { bridgeProc.inputStream.bufferedReader().readText() }.getOrDefault("")
-        runCatching { bridgeProc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
-        val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+
+        // IMPORTANT: In stealth mode, proton-bridge stays alive serving UDP<->TLS443,
+        // so we must read line-by-line until the ready/error JSON line instead of readText().
+        val reader = bridgeProc.inputStream.bufferedReader()
+        var jsonLine: String? = null
+        val deadline = System.currentTimeMillis() + 30_000L
+        while (System.currentTimeMillis() < deadline) {
+            val line = runCatching { reader.readLine() }.getOrNull() ?: break
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            logs.append("Proton", LogLevel.INFO, trimmed)
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                jsonLine = trimmed
+                if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"") ||
+                    trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
+                    break
+                }
+            }
+        }
+
         val parsed = jsonLine?.let {
             runCatching {
                 kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject
@@ -2336,22 +2472,35 @@ class WindowsVpnController(
         }
         fun jStr(k: String) = (parsed?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
         if (parsed == null || jStr("status") != "ready" || !cfgFile.exists()) {
-            val errMsg = jStr("error").ifBlank { "Please sign in to your free Proton account first." }
+            killProcessTree(bridgeProc)
+            val errMsg = jStr("error").ifBlank { "Proton connection failed. Check your account or try Stealth via OpenRung." }
             logs.append("Proton", LogLevel.ERROR, errMsg)
             return ConnectionError.ProcessExited(-1, errMsg)
+        }
+
+        val entryIp = jStr("entry_ip").trim()
+        if (bridgeMode == "stealth") {
+            extraDnsttProcesses.add(bridgeProc)
+            pumpProcessOutput("Proton-Stealth", bridgeProc) {}
+            if (dialProxyUrl.isBlank() && entryIp.isNotBlank() && !entryIp.startsWith("127.")) {
+                onBypassIps(listOf(entryIp))
+                logs.append("Proton", LogLevel.INFO, "Bypassing Proton Stealth IP $entryIp in WinTUN")
+            }
+        } else {
+            runCatching { bridgeProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (bridgeProc.isAlive) killProcessTree(bridgeProc)
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
             server = jStr("server"),
             country = jStr("country"),
             city = jStr("city"),
-            entryIp = jStr("entry_ip"),
-            transport = "warp-wg",
+            entryIp = entryIp,
+            transport = mode,
         )
-        logs.append("Proton", LogLevel.INFO, "Starting Hop 2: ${snap.displayEndpointLabel()} over WARP UDP")
+        logs.append("Proton", LogLevel.INFO, "Starting Proton WireGuard: ${snap.displayEndpointLabel()} (mode=$mode)")
 
-        // Step 3: Hop 2 — sing-box WireGuard UDP 51820 detoured over WARP SOCKS5 UDP
-        onStage("Starting Hop 2: Proton WireGuard (${snap.server})...", "راه‌اندازی لایه دوم: Proton WireGuard (${snap.server})...")
+        onStage("Starting Proton WireGuard (${snap.server})...", "راه‌اندازی Proton WireGuard (${snap.server})...")
         val sbProc = ProcessBuilder(sbBin.absolutePath, "run", "-c", cfgFile.absolutePath)
             .directory(sbBin.parentFile)
             .redirectErrorStream(true)
@@ -2525,6 +2674,7 @@ class WindowsVpnController(
         app: AppSettings,
         socksPort: Int,
         onEndpoint: (String) -> Unit = {},
+        onRelayIps: (List<String>) -> Unit = {},
         onStage: (en: String, fa: String) -> Unit = { _, _ -> },
     ): ConnectionError? {
         val bridgeBin = coreLocator.binaryFile("openrung-bridge.exe")
@@ -2609,6 +2759,23 @@ class WindowsVpnController(
             Regex(""""$key"\s*:\s*"([^"]*)"""").find(json)?.groupValues?.getOrNull(1).orEmpty()
         fun extractJsonInt(json: String, key: String): Int =
             Regex(""""$key"\s*:\s*(-?\d+)""").find(json)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+        fun extractJsonStrArray(json: String, key: String): List<String> {
+            val body = Regex(""""$key"\s*:\s*\[([^\]]*)\]""").find(json)?.groupValues?.getOrNull(1).orEmpty()
+            return Regex(""""([^"]+)"""").findAll(body).map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.toList()
+        }
+
+        val relayIps = linkedSetOf<String>()
+        val primaryAddr = extractJsonStr(readyLine, "address").trim()
+        if (primaryAddr.isNotBlank() && !primaryAddr.startsWith("127.")) {
+            relayIps += primaryAddr
+        }
+        extractJsonStrArray(readyLine, "pool_addresses").forEach { ip ->
+            if (!ip.startsWith("127.")) relayIps += ip
+        }
+        if (relayIps.isNotEmpty()) {
+            onRelayIps(relayIps.toList())
+            logs.append("OpenRung", LogLevel.INFO, "Bypassing ${relayIps.size} OpenRung relay IP(s) in WinTUN: ${relayIps.joinToString(", ")}")
+        }
 
         val snap = ir.pnifox.core.model.OpenRungConnectSnapshot(
             relayId = extractJsonStr(readyLine, "relay_label").ifBlank { extractJsonStr(readyLine, "relay_id") },
@@ -2653,12 +2820,16 @@ class WindowsVpnController(
             }
             runCatching {
                 val stateDir = File(store.dataDir, "openrung").apply { mkdirs() }
+                val reqCountry = country.trim().uppercase()
                 val cmd = buildList {
                     add(bridgeBin.absolutePath)
                     add("list")
                     add("--probe")
                     add("--limit"); add("20")
-                    // country filtering applied below on returned list
+                    add("--state-dir"); add(stateDir.absolutePath)
+                    if (reqCountry.isNotBlank() && reqCountry != "AUTO") {
+                        add("--country"); add(reqCountry)
+                    }
                 }
                 val proc = ProcessBuilder(cmd)
                     .directory(stateDir)

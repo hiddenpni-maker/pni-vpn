@@ -174,7 +174,7 @@ data class DesktopUiState(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.2.0",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.2.1",
 )
 
 private data class RuntimeUiFlags(
@@ -2631,6 +2631,15 @@ class DesktopStateHolder {
 
     fun setProtonServerName(name: String) {
         store.updateAppSettings { it.copy(protonServerName = name.trim()) }
+    }
+
+    fun setProtonTransportMode(mode: String) {
+        val clean = when (mode.trim().lowercase()) {
+            "warp-wg" -> "warp-wg"
+            "stealth-openrung" -> "stealth-openrung"
+            else -> "stealth"
+        }
+        store.updateAppSettings { it.copy(protonTransportMode = clean) }
     }
 
     fun setOpenRungCountry(code: String) {

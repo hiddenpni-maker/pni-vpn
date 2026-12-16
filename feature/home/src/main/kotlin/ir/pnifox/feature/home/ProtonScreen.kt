@@ -232,6 +232,17 @@ class ProtonViewModel @Inject constructor(
         }
     }
 
+    fun setTransportMode(mode: String) {
+        val clean = when (mode.trim().lowercase()) {
+            "warp-wg" -> "warp-wg"
+            "stealth-openrung" -> "stealth-openrung"
+            else -> "stealth"
+        }
+        viewModelScope.launch {
+            prefs.updateAppSettings { it.copy(protonTransportMode = clean) }
+        }
+    }
+
     fun exportLogs(): String = logRingBuffer.exportPlainText()
     fun clearLogs() = logRingBuffer.clear()
 }
@@ -518,11 +529,29 @@ fun ProtonRoute(
                             ) {
                                 Icon(Icons.Rounded.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    text = tr("Country & Server", "انتخاب کشور و سرور"),
+                                    text = tr("Transport Mode, Country & Server", "روش اتصال، کشور و سرور"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                            val pMode = app.protonTransportMode.trim().lowercase()
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    Triple("stealth-openrung", "Stealth via OpenRung", "Stealth OpenRung"),
+                                    Triple("stealth", "Stealth Direct (No WARP)", "Stealth Direct"),
+                                    Triple("warp-wg", "WARP UDP -> WG", "WARP -> WG"),
+                                ).forEach { (id, en, fa) ->
+                                    FilterChip(
+                                        selected = pMode == id || (id == "stealth-openrung" && pMode !in setOf("warp-wg", "stealth")),
+                                        onClick = { viewModel.setTransportMode(id) },
+                                        label = { Text(tr(en, fa), maxLines = 1) },
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
                             val countries = remember(state.accountStatus.countries) {
                                 listOf("AUTO") + state.accountStatus.countries.ifEmpty { listOf("NL", "US", "JP", "SG", "RO", "NO", "PL", "CH", "CA", "MX") }
                             }

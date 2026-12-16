@@ -64,8 +64,15 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
         state.tunnelState.section == ActiveSectionEngine.PROTON
     val bridgeReady = state.binaries.firstOrNull { it.name.startsWith("proton-bridge") }?.available == true
     val warpReady = state.binaries.firstOrNull { it.name.startsWith("pnifox-core") }?.available == true
+    val openRungReady = state.binaries.firstOrNull { it.name.startsWith("openrung-bridge") }?.available == true
+    val xrayReady = state.binaries.firstOrNull { it.name.startsWith("xray") }?.available == true
     val sbReady = state.binaries.firstOrNull { it.name.startsWith("sing-box") }?.available == true
-    val coresReady = bridgeReady && warpReady && sbReady
+    val protonMode = app.protonTransportMode.trim().lowercase().ifBlank { "stealth-openrung" }
+    val coresReady = bridgeReady && sbReady && when (protonMode) {
+        "warp-wg" -> warpReady
+        "stealth" -> true
+        else -> openRungReady && xrayReady
+    }
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
         !state.persisted.tunPromptDismissed
 
@@ -101,7 +108,12 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            DesktopBadgePill(dtr("Proton VPN • 2-Layer WARP UDP → WG 51820", "پروتون VPN • لایه ۲: WARP UDP ← WG 51820"))
+                            val modeBadge = when (protonMode) {
+                                "warp-wg" -> dtr("Proton VPN • 2-Layer WARP UDP → WG 51820", "پروتون VPN • لایه ۲: WARP UDP ← WG 51820")
+                                "stealth-openrung" -> dtr("Proton VPN • Stealth TLS 443 via OpenRung (No WARP)", "پروتون VPN • Stealth روی OpenRung (بدون WARP)")
+                                else -> dtr("Proton VPN • Direct Stealth TLS 443 (No WARP)", "پروتون VPN • Stealth مستقیم TLS 443 (بدون WARP)")
+                            }
+                            DesktopBadgePill(modeBadge)
                             DesktopBadgePill(
                                 text = if (coresReady) dtr("Cores Ready", "هسته‌ها آماده") else dtr("Core Missing", "فایل هسته ناقص"),
                                 containerColor = if (coresReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,
@@ -295,11 +307,28 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         ) {
                             Icon(Icons.Rounded.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = dtr("Exit Country & Server", "کشور خروجی و سرور"),
+                                text = dtr("Transport Mode, Country & Server", "روش اتصال، کشور خروجی و سرور"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                Triple("stealth-openrung", "Stealth via OpenRung (UDP)", "Stealth روی OpenRung (پیشنهادی • UDP)"),
+                                Triple("stealth", "Stealth Direct (No WARP)", "Stealth مستقیم (بدون WARP)"),
+                                Triple("warp-wg", "WARP UDP → WG", "WARP UDP ← WG"),
+                            ).forEach { (id, en, fa) ->
+                                FilterChip(
+                                    selected = protonMode == id || (id == "stealth-openrung" && protonMode !in setOf("warp-wg", "stealth")),
+                                    onClick = { holder.setProtonTransportMode(id) },
+                                    label = { Text(dtr(en, fa), maxLines = 1) },
+                                )
+                            }
+                        }
+                        HorizontalDivider()
                         val countries = remember(state.protonStatus.countries) {
                             listOf("AUTO") + state.protonStatus.countries.ifEmpty { listOf("NL", "US", "JP", "SG", "RO", "NO", "PL", "CH", "CA", "MX") }
                         }

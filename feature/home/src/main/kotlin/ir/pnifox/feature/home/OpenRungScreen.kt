@@ -347,10 +347,14 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                         val countries = listOf(
                             "AUTO" to tr("Auto (Fastest)", "خودکار (سریع‌ترین)"),
                             "DE" to tr("Germany", "آلمان"),
-                            "NL" to tr("Netherlands", "هلند"),
-                            "FI" to tr("Finland", "فنلاند"),
-                            "FR" to tr("France", "فرانسه"),
                             "US" to tr("United States", "آمریکا"),
+                            "JP" to tr("Japan", "ژاپن"),
+                            "KR" to tr("South Korea", "کره جنوبی"),
+                            "AU" to tr("Australia", "استرالیا"),
+                            "BG" to tr("Bulgaria", "بلغارستان"),
+                            "FI" to tr("Finland", "فنلاند"),
+                            "NL" to tr("Netherlands", "هلند"),
+                            "FR" to tr("France", "فرانسه"),
                             "GB" to tr("UK", "انگلیس"),
                         )
                         FlowRow(

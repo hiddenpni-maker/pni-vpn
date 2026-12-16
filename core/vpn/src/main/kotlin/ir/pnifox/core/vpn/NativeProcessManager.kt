@@ -1924,14 +1924,6 @@ class NativeProcessManager @Inject constructor(
                 buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
             )
         }
-        val warpBin = File(nativeDir, "libpnifoxcore.so")
-        if (!warpBin.exists()) {
-            return@withContext ConnectionError.MissingBinary(
-                binaryName = "libpnifoxcore.so",
-                expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libpnifoxcore.so",
-                buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
-            )
-        }
         val sbBin = File(nativeDir, "libpnisingbox.so")
         if (!sbBin.exists()) {
             return@withContext ConnectionError.MissingBinary(
@@ -1941,72 +1933,190 @@ class NativeProcessManager @Inject constructor(
             )
         }
 
+        val mode = when (appSettings.protonTransportMode.trim().lowercase()) {
+            "warp-wg" -> "warp-wg"
+            "stealth" -> "stealth"
+            else -> "stealth-openrung"
+        }
+
         val stateDir = protonStateDir()
         val cfgFile = File(stateDir, "proton-singbox.json")
         runCatching { if (cfgFile.exists()) cfgFile.delete() }
 
         val warpPort = 10862
         val warpCtrlPort = 19862
-        val warpIdentity = File(stateDir, "warp-masque-id.json")
+        var dialProxyUrl = ""
 
-        // Step 1: Start Hop 1 — WARP MASQUE H3 UDP via libpnifoxcore.so
-        onStageUpdate(
-            "Starting Hop 1: WARP MASQUE UDP tunnel...",
-            "در حال راه‌اندازی لایه اول: تونل WARP MASQUE UDP...",
-        )
-        val warpCmd = listOf(
-            warpBin.absolutePath,
-            "--mode", "proxy",
-            "--bind", "127.0.0.1:$warpPort",
-            "--autopilot=true",
-            "--tls-record-split=true",
-            "--bypass-iran=false",
-            "--native-masque=true",
-            "--masque-transport", "auto",
-            "--stun-preamble=true",
-            "--identity", warpIdentity.absolutePath,
-            "--control-bind", "127.0.0.1:$warpCtrlPort",
-        )
-        val warpProc = runCatching {
-            ProcessBuilder(warpCmd)
-                .directory(stateDir)
-                .redirectErrorStream(true)
-                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
-                .start()
-        }.getOrElse { err ->
-            return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start WARP MASQUE")
-        }
-        secondaryProcess = warpProc
-        secondaryOutputPumpJob?.cancel()
-        secondaryOutputPumpJob = scope.launch {
-            runCatching {
-                val r = warpProc.inputStream.bufferedReader()
-                while (isActive) {
-                    val ln = r.readLine() ?: break
-                    if (ln.isNotBlank()) logs.append("Proton-WARP", LogLevel.INFO, ln)
+        if (mode == "warp-wg") {
+            val warpBin = File(nativeDir, "libpnifoxcore.so")
+            if (!warpBin.exists()) {
+                return@withContext ConnectionError.MissingBinary(
+                    binaryName = "libpnifoxcore.so",
+                    expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libpnifoxcore.so",
+                    buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+                )
+            }
+            val warpIdentity = File(stateDir, "warp-masque-id.json")
+            onStageUpdate(
+                "Starting Hop 1: WARP MASQUE UDP tunnel...",
+                "در حال راه‌اندازی لایه اول: تونل WARP MASQUE UDP...",
+            )
+            val warpCmd = listOf(
+                warpBin.absolutePath,
+                "--mode", "proxy",
+                "--bind", "127.0.0.1:$warpPort",
+                "--autopilot=true",
+                "--tls-record-split=true",
+                "--bypass-iran=false",
+                "--native-masque=true",
+                "--masque-transport", "auto",
+                "--stun-preamble=true",
+                "--identity", warpIdentity.absolutePath,
+                "--control-bind", "127.0.0.1:$warpCtrlPort",
+            )
+            val warpProc = runCatching {
+                ProcessBuilder(warpCmd)
+                    .directory(stateDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .start()
+            }.getOrElse { err ->
+                return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start WARP MASQUE")
+            }
+            secondaryProcess = warpProc
+            secondaryOutputPumpJob?.cancel()
+            secondaryOutputPumpJob = scope.launch {
+                runCatching {
+                    val r = warpProc.inputStream.bufferedReader()
+                    while (isActive) {
+                        val ln = r.readLine() ?: break
+                        if (ln.isNotBlank()) logs.append("Proton-WARP", LogLevel.INFO, ln)
+                    }
                 }
             }
-        }
-
-        val warpDeadline = System.currentTimeMillis() + 25_000L
-        var warpReady = false
-        while (System.currentTimeMillis() < warpDeadline && isProcessAlive(warpProc)) {
-            if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", warpPort), 300) }; true }.getOrDefault(false)) {
-                warpReady = true
-                break
+            val warpDeadline = System.currentTimeMillis() + 25_000L
+            var warpReady = false
+            while (System.currentTimeMillis() < warpDeadline && isProcessAlive(warpProc)) {
+                if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", warpPort), 300) }; true }.getOrDefault(false)) {
+                    warpReady = true
+                    break
+                }
+                delay(350L)
             }
-            delay(350L)
+            if (!warpReady) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout("WARP MASQUE Hop 1 did not become ready on 127.0.0.1:$warpPort")
+            }
+            delay(800L)
+        } else if (mode == "stealth-openrung") {
+            val openRungBin = File(nativeDir, "libopenrung.so")
+            val xrayBin = File(nativeDir, "libxray.so")
+            if (!openRungBin.exists() || !xrayBin.exists()) {
+                return@withContext ConnectionError.MissingBinary(
+                    binaryName = if (!openRungBin.exists()) "libopenrung.so" else "libxray.so",
+                    expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/${if (!openRungBin.exists()) "libopenrung.so" else "libxray.so"}",
+                    buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
+                )
+            }
+            val openRungPort = 10864
+            val orStateDir = File(context.filesDir, "openrung").apply { mkdirs() }
+            val orCfgFile = File(orStateDir, "proton-openrung-xray.json")
+            runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
+            onStageUpdate(
+                "Starting Hop 1: OpenRung relay for Proton Stealth...",
+                "در حال راه‌اندازی لایه اول: رله OpenRung برای Proton Stealth...",
+            )
+            val orProc = runCatching {
+                ProcessBuilder(
+                    listOf(
+                        openRungBin.absolutePath, "connect",
+                        "--state-dir", orStateDir.absolutePath,
+                        "--xray-config", orCfgFile.absolutePath,
+                        "--socks-port", openRungPort.toString(),
+                        "--mode", "auto",
+                    ),
+                ).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
+            }.getOrElse { err ->
+                return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libopenrung.so")
+            }
+            val orReader = orProc.inputStream.bufferedReader()
+            var orReady = false
+            var orWss = false
+            val orDeadline = System.currentTimeMillis() + 30_000L
+            while (System.currentTimeMillis() < orDeadline) {
+                val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                val t = ln.trim()
+                if (t.isEmpty()) continue
+                logs.append("Proton-OpenRung", LogLevel.INFO, t)
+                if (t.startsWith("{") && t.endsWith("}")) {
+                    if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                        orReady = true
+                        orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true)
+                        break
+                    } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        break
+                    }
+                }
+            }
+            if (!orReady || !orCfgFile.exists()) {
+                terminateProcessGracefully(orProc)
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout("OpenRung Hop 1 failed for Proton Stealth")
+            }
+            if (orWss) {
+                extraDnsttProcesses.add(orProc)
+                scope.launch {
+                    runCatching {
+                        while (isActive) {
+                            val ln = orReader.readLine() ?: break
+                            if (ln.isNotBlank()) logs.append("Proton-OpenRung-WSS", LogLevel.INFO, ln)
+                        }
+                    }
+                }
+            } else {
+                runCatching { orProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
+            }
+            val orXrayProc = runCatching {
+                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath))
+                    .directory(orStateDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .start()
+            }.getOrElse { err ->
+                stopAll()
+                return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libxray.so")
+            }
+            extraDnsttProcesses.add(orXrayProc)
+            scope.launch {
+                runCatching {
+                    val xrReader = orXrayProc.inputStream.bufferedReader()
+                    while (isActive) {
+                        val ln = xrReader.readLine() ?: break
+                        if (ln.isNotBlank()) logs.append("Proton-OpenRung-Xray", LogLevel.INFO, ln)
+                    }
+                }
+            }
+            val xrDeadline = System.currentTimeMillis() + 12_000L
+            var xrReady = false
+            while (System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
+                if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", openRungPort), 250) }; true }.getOrDefault(false)) {
+                    xrReady = true
+                    break
+                }
+                delay(250L)
+            }
+            if (!xrReady) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout("OpenRung Xray SOCKS5 did not start on 127.0.0.1:$openRungPort")
+            }
+            dialProxyUrl = "socks5://127.0.0.1:$openRungPort"
         }
-        if (!warpReady) {
-            stopAll()
-            return@withContext ConnectionError.HandshakeTimeout("WARP MASQUE Hop 1 did not become ready on 127.0.0.1:$warpPort")
-        }
-        delay(800L)
 
-        // Step 2: Generate sing-box 1.11 WireGuard-over-WARP config via libprotonbridge.so
+        val bridgeMode = if (mode == "warp-wg") "warp-wg" else "stealth"
         onStageUpdate(
-            "Selecting Proton WireGuard server...",
-            "در حال انتخاب سرور Proton WireGuard...",
+            if (bridgeMode == "stealth") "Racing Proton Stealth TLS 443 servers..." else "Selecting Proton WireGuard server...",
+            if (bridgeMode == "stealth") "در حال اتصال مستقیم به Proton Stealth (TLS 443)..." else "در حال انتخاب سرور Proton WireGuard...",
         )
         val cmd = buildList {
             add(bridgeBin.absolutePath)
@@ -2014,8 +2124,13 @@ class NativeProcessManager @Inject constructor(
             add("--state-dir"); add(stateDir.absolutePath)
             add("--singbox-config"); add(cfgFile.absolutePath)
             add("--socks-port"); add(localSocksPort.toString())
-            add("--mode"); add("warp-wg")
-            add("--warp-socks-port"); add(warpPort.toString())
+            add("--mode"); add(bridgeMode)
+            if (bridgeMode == "warp-wg") {
+                add("--warp-socks-port"); add(warpPort.toString())
+            }
+            if (dialProxyUrl.isNotBlank()) {
+                add("--dial-proxy"); add(dialProxyUrl)
+            }
             add("--singbox-schema"); add("v14")
             val c = appSettings.protonCountry.trim().uppercase()
             if (c.isNotBlank() && c != "AUTO") {
@@ -2036,15 +2151,44 @@ class NativeProcessManager @Inject constructor(
             stopAll()
             return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to run libprotonbridge.so")
         }
-        val bridgeOut = runCatching { bridgeProc.inputStream.bufferedReader().readText() }.getOrDefault("")
-        runCatching { bridgeProc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
-        val jsonLine = bridgeOut.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+
+        val reader = bridgeProc.inputStream.bufferedReader()
+        var jsonLine: String? = null
+        val bDeadline = System.currentTimeMillis() + 30_000L
+        while (System.currentTimeMillis() < bDeadline) {
+            val ln = runCatching { reader.readLine() }.getOrNull() ?: break
+            val t = ln.trim()
+            if (t.isEmpty()) continue
+            logs.append("Proton", LogLevel.INFO, t)
+            if (t.startsWith("{") && t.endsWith("}")) {
+                jsonLine = t
+                if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"") ||
+                    t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                    break
+                }
+            }
+        }
         val obj = jsonLine?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         if (obj == null || obj.optString("status") != "ready" || !cfgFile.exists()) {
+            terminateProcessGracefully(bridgeProc)
             stopAll()
-            val errMsg = obj?.optString("error").orEmpty().ifBlank { "Please sign in to your free Proton account first." }
+            val errMsg = obj?.optString("error").orEmpty().ifBlank { "Proton connection failed. Check account or try Stealth via OpenRung." }
             logs.append("Proton", LogLevel.ERROR, errMsg)
             return@withContext ConnectionError.ProcessExited(-1, errMsg)
+        }
+        if (bridgeMode == "stealth") {
+            extraDnsttProcesses.add(bridgeProc)
+            scope.launch {
+                runCatching {
+                    while (isActive) {
+                        val ln = reader.readLine() ?: break
+                        if (ln.isNotBlank()) logs.append("Proton-Stealth", LogLevel.INFO, ln)
+                    }
+                }
+            }
+        } else {
+            runCatching { bridgeProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            if (isProcessAlive(bridgeProc)) terminateProcessGracefully(bridgeProc)
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
@@ -2052,15 +2196,14 @@ class NativeProcessManager @Inject constructor(
             country = obj.optString("country"),
             city = obj.optString("city"),
             entryIp = obj.optString("entry_ip"),
-            transport = "warp-wg",
+            transport = mode,
         )
         lastProtonSnapshot = snap
-        logs.append("Proton", LogLevel.INFO, "Starting Hop 2: ${snap.displayEndpointLabel()} via WARP UDP")
+        logs.append("Proton", LogLevel.INFO, "Starting Proton WireGuard: ${snap.displayEndpointLabel()} (mode=$mode)")
 
-        // Step 3: Start Hop 2 — sing-box WireGuard UDP 51820 detoured over WARP SOCKS5 UDP
         onStageUpdate(
-            "Starting Hop 2: Proton WireGuard (${snap.server})...",
-            "راه‌اندازی لایه دوم: Proton WireGuard (${snap.server})...",
+            "Starting Proton WireGuard (${snap.server})...",
+            "راه‌اندازی Proton WireGuard (${snap.server})...",
         )
         launchAndAwaitCoreReady(
             tag = "Proton-WG",

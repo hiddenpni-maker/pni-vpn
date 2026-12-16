@@ -403,6 +403,7 @@ fun DesktopTechnicalCopyRow(
     value: String,
     modifier: Modifier = Modifier,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -432,6 +433,9 @@ fun DesktopTechnicalCopyRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (leadingContent != null) {
+                leadingContent()
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
@@ -770,11 +774,14 @@ fun DesktopFoxMascot(
                 }
                 Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = nodeAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isConnected) {
-                        val c = tunnelState as TunnelState.Connected
-                        if (c.exitLocation.isNotBlank()) {
-                            DesktopCountryFlag(locationOrCode = c.exitLocation, width = 22.dp, height = 15.dp)
-                        }
+                    val activeConnForFlag = when {
+                        isConnected -> tunnelState as TunnelState.Connected
+                        otherConnected != null -> otherConnected
+                        else -> null
+                    }
+                    if (activeConnForFlag != null) {
+                        val flagHint = activeConnForFlag.exitLocation.ifBlank { activeConnForFlag.activeEndpoint }
+                        DesktopCountryFlag(locationOrCode = flagHint, width = 22.dp, height = 15.dp)
                     }
                     Text(
                         text = sub,
@@ -1214,6 +1221,9 @@ fun DesktopTelemetryBar(
                             label = dtr("Connected Exit IP", "آی‌پی اتصال خروجی"),
                             value = CountryFlagHelper.formatExitIpPlain(exitIp, exitLocation),
                             valueColor = DesktopSpatialTokens.Success,
+                            leadingContent = {
+                                DesktopCountryFlag(locationOrCode = exitLocation, width = 24.dp, height = 17.dp)
+                            },
                         )
                     }
                 }

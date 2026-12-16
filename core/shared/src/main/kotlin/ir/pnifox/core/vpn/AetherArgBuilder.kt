@@ -330,7 +330,7 @@ class AetherArgBuilder @Inject constructor() {
             }
             if (usesMasque) {
                 add("--startup-secs")
-                add("20")
+                add("30")
             }
         } else {
             val cleanHost = cachedIp.removePrefix("[").removeSuffix("]")
@@ -396,8 +396,12 @@ class AetherArgBuilder @Inject constructor() {
             add(aether.goolNat64Country.trim().uppercase())
         }
 
-        val effectiveNoize = if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2) {
-            "off"
+        val effectiveNoize = if (usesMasque) {
+            when (aether.noizeProfile.cliValue.lowercase()) {
+                "off" -> "off"
+                "aggressive", "gfw" -> "gfw"
+                else -> "firewall"
+            }
         } else {
             aether.noizeProfile.cliValue
         }

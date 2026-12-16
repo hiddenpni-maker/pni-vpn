@@ -530,7 +530,7 @@ fun main(args: Array<String>) {
                                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     ) {
                                         ir.pnifox.desktop.ui.DesktopCountryFlag(
-                                            locationOrCode = headerConnected.exitLocation,
+                                            locationOrCode = headerConnected.exitLocation.ifBlank { headerConnected.activeEndpoint },
                                             width = 20.dp,
                                             height = 14.dp,
                                         )

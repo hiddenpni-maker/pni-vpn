@@ -1,31 +1,26 @@
-## pnifox v3.2.0 — Global & Per-Engine DNS, 3-Step MHR Wizard, Real 5-Stage MASQUE-H2 Probe & Smart Error Diagnostics
+## pnifox v3.2.1 — Proton Stealth via OpenRung, Wi-Fi MTU 1280, OpenRung Auto-Failover & Extra Countries, Global Country Flags & Android QS Tile Jump
 
-### تغییرات نسخه ۳.۲.۰ (فارسی)
+### تغییرات نسخه ۳.۲.۱ (فارسی)
 
-#### تنظیمات DNS سراسری و اختصاصی هر هسته (اندروید و دسکتاپ)
-- **پریست‌های آماده DNS خارجی (IP و DoH):** انتخاب سریع Cloudflare، AdGuard، Google و Quad9 به صورت سراسری برای کل هسته‌ها.
-- **پریست‌های DNS داخلی ایران:** انتخاب یک‌کلیکی شکن، رادار، 403، الکترو و بگذر برای سرویس‌های تحریمی و داخلی.
-- **تنظیم DNS اختصاصی برای هر هسته:** امکان تعیین DNS جداگانه برای هر یک از ۷ هسته (`AETHER`، `PNIFOX Core`، `OpenRung`، `Firefox VPN`، `Proton VPN`، سرورهای شخصی و `MHR`) با تبدیل خودکار DoH به IP تمیز در APIهای صرفاً IP.
+#### بهینه‌سازی کامل Proton VPN (بدون نیاز به WARP، سازگار با وای‌فای و موبایل)
+- **جدا شدن کامل پروتون از WARP:** اضافه شدن ۳ حالت اتصال قابل انتخاب در دسکتاپ و اندروید (`Stealth روی OpenRung`، `Stealth مستقیم TLS 443` و `WARP ← WG`).
+- **پیش‌فرض پایدار برای اینترنت خانگی ایران:** تنظیم خودکار حالت پیش‌فرض پروتون روی **`Stealth via OpenRung`** و **`MTU 1280`** (به‌همراه محدودسازی خودکار MTU روی ۱۲۸۰ در زمان اتصال به پروتون برای جلوگیری از قطعی و کندی روی خطوط PPPoE وای‌فای).
+- **رفع باگ فریز شدن پروتون در اندروید:** تخلیه مداوم بافر خروجی پروسس‌های `libxray.so` و `libopenrung.so` برای جلوگیری از deadlock در اتصالات طولانی.
 
-#### راه‌اندازی ساده ۳ مرحله‌ای MHR + کلید امن رندوم خودکار
-- **ویزارد ۳ مرحله‌ای MHR (اندروید و دسکتاپ):** کپی کد با یک کلیک، دکمه مستقیم باز کردن `script.google.com` و پیست لینک Web App.
-- **تولید خودکار `AUTH_KEY` رندوم رمزنگاری‌شده:** با هر بار کلیک روی کپی `Code.gs` یا `CodeFull.gs`، یک کلید امن ۲۸ کاراکتری (`pnx_...`) با `SecureRandom` تولید شده، مستقیماً داخل کد تزریق می‌شود و همزمان در تنظیمات برنامه ذخیره می‌گردد.
+#### ارتقای OpenRung (سرور آمریکا، اسکن رله‌ها و کشورهای جدید)
+- **جایگزینی خودکار رله‌های کند/قطع (Auto-Failover):** تغییر بالانسر استخر رله‌ها از `roundRobin` به `leastPing` همراه با بررسی سلامت فعال (`observatory`) برای پایداری روی سرویس‌هایی مثل Gemini.
+- **اصلاح اسکن رله‌ها و اضافه شدن کشورهای جدید:** پشتیبانی از فیلتر `--country` در اسکن رله‌ها، رفع تداخل `relay_id` و `country` در بروکر، و اضافه شدن لوکیشن‌های **ژاپن (`JP`)**، **کره جنوبی (`KR`)**، **استرالیا (`AU`)** و **بلغارستان (`BG`)** در دسکتاپ و اندروید.
+- **رفع تایم‌اوت DNS پورت ۵۳ در WinTUN:** ارتقای خودکار DNSهای استاندارد (`1.1.1.1`، `8.8.8.8`، `9.9.9.9`) روی WinTUN به DoH روی پورت `443` و بایپس خودکار پروسس‌های `openrung-bridge` و `proton-bridge`.
 
-#### اسکنر واقعی ۵ مرحله‌ای MASQUE-H2 SNI
-- **حذف پینگ‌های فیک DPI:** جایگزینی تست ساده TLS با پروب واقعی ۵ مرحله‌ای شامل `TLS 1.3 + ALPN h2`، ارسال HTTP/2 Client Preface، دریافت `SETTINGS` سرور، اولویت‌دهی به پشتیبانی RFC 8441 (`ENABLE_CONNECT_PROTOCOL`) و دو مرحله `HTTP/2 PING / PING ACK` با فاصله ۱۲۰ میلی‌ثانیه.
-- **اولویت `grok.com` و نمایش شفاف وضعیت:** قرارگیری `grok.com` به عنوان SNI پیش‌فرض و نمایش وضعیت دقیق هر دامنه (`✓` تأیید کامل MASQUE-H2، `⚠ فقط TLS` یا `✕`).
-
-#### تشخیص هوشمند خطای اتصال + کپی گزارش کامل خطا و لاگ
-- **تحلیل خودکار علت قرمز شدن اتصال از روی لاگ واقعی:** هنگام خطا در هر هسته‌ای (اندروید و دسکتاپ)، ۴۵ خط آخر لاگ اتصال تحلیل شده و علت دقیق خطا به همراه مرحله توقف نمایش داده می‌شود.
-- **دکمه «کپی گزارش کامل خطا به همراه لاگ اتصال»:** کپی یک‌کلیکی گزارش ساختاریافته (علت، مرحله خطا، پلتفرم، هسته و لاگ‌های اخیر) برای عیب‌یابی سریع و ارسال به پشتیبانی.
-- **بهبود تجربه کاربری دسکتاپ:** بسته شدن خودکار بنرهای اطلاع‌رسانی پس از ۶ ثانیه به همراه دکمه بستن (`×`).
+#### نمایش پرچم کشور سراسری و بهبود تایل نوتیفیکیشن‌بار اندروید
+- **نمایش پرچم کشور خروجی در تمام بخش‌ها:** نمایش پرچم کشور متصل‌شده در هدر، وضعیت اتصال، و هنگام جابه‌جایی بین تب‌ها در دسکتاپ و اندروید.
+- **اصلاح نگه‌داشتن تایل Quick Settings در اندروید:** نگه‌داشتن روی تایل نوتیفیکیشن‌بار به‌جای باز کردن صفحه App Info سیستم، مستقیماً PNIFOX را روی آخرین هسته یا بخش فعال باز می‌کند.
 
 ---
 
-### What's New in v3.2.0 (English)
+### What's New in v3.2.1 (English)
 
-- **Global & Per-Engine DNS (Android & Desktop):** One-tap Foreign DoH/IP presets (Cloudflare, AdGuard, Google, Quad9), Domestic Iran presets (Shecan, Radar, 403, Electro, Begzar), and per-engine DNS overrides across all 7 cores with automatic IP fallback for plain-IP-only APIs.
-- **3-Step MHR Quick-Setup Wizard + Cryptographic Auto-Random `AUTH_KEY`:** Copying `Code.gs` or `CodeFull.gs` automatically generates a 28-char `SecureRandom` `pnx_...` key, injects it into the script, and fills `auth_key` in settings, alongside a direct `script.google.com` launcher.
-- **Real 5-Stage MASQUE-H2 E2E SNI Probe:** Replaces plain TLS handshakes with TLS 1.3 + ALPN `h2` + HTTP/2 Preface + server `SETTINGS` + RFC 8441 priority + double `HTTP/2 PING/ACK` (120ms apart) with `grok.com` as default SNI and clear verified (`✓`) vs TLS-only (`⚠`) badges.
-- **Smart Log-Based Error Diagnosis + 1-Tap Copy Full Error Report:** Automatically diagnoses red connection failures from the last 45 log lines on both Android and Desktop, showing the failed stage and a one-tap button to copy the complete diagnostic report + logs.
-- **Desktop UX Polish:** Status notification banners now auto-dismiss cleanly after 6 seconds and include a quick close (`×`) button.
+- **Proton VPN Decoupled from WARP (Desktop & Android):** Added 3 selectable transport modes (`Stealth via OpenRung`, `Stealth Direct TLS 443`, `WARP UDP -> WG`), defaulting to **`Stealth via OpenRung`** with **`MTU 1280`** auto-capping for reliable Iranian home Wi-Fi (PPPoE) & mobile performance, plus fixed an Android stdout pipe deadlock in `libxray.so` / `libopenrung.so`.
+- **OpenRung Polish & Extra Countries:** Switched multi-relay balancing from `roundRobin` to `leastPing` with active HTTPS `observatory` failover, added `--country` support to Scan Relays, fixed broker `limit` / `relay_id` rules, and added **Japan (`JP`)**, **South Korea (`KR`)**, **Australia (`AU`)**, and **Bulgaria (`BG`)** to Desktop & Android UI.
+- **WinTUN DoH Upgrade:** Automatically upgrades standard DNS resolvers (`1.1.1.1`, `8.8.8.8`, `9.9.9.9`) over WinTUN to DoH (`:443`) to eliminate port-53 timeouts on volunteer relays, and bypasses bridge executables.
+- **Global Country Flags & Android QS Tile Long-Press:** Country flags now render consistently across all connected and cross-tab states on Desktop & Android, and long-pressing the Android Quick Settings tile opens PNIFOX directly on the active or last-connected engine instead of system App Info.

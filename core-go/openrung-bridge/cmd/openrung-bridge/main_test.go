@@ -59,4 +59,45 @@ func TestBuildXrayConfig(t *testing.T) {
 	if !strings.Contains(text, "127.0.0.0/8") {
 		t.Fatalf("expected explicit RFC1918 direct rule")
 	}
+	if !strings.Contains(text, `"bufferSize": 32`) {
+		t.Fatalf("expected 32KB BDP bufferSize in policy")
+	}
+}
+
+func TestBuildXrayConfigPoolRoundRobin(t *testing.T) {
+	makeTarget := func(id, ip string) xrayTarget {
+		return xrayTarget{
+			relay: brokerapi.RelayDescriptor{
+				ID:               id,
+				PublicHost:       ip,
+				PublicPort:       443,
+				ClientID:         "11111111-2222-3333-4444-555555555555",
+				RealityPublicKey: "test-pub-key",
+				ShortID:          "abcd1234",
+				ServerName:       "www.example.com",
+				Flow:             brokerapi.FlowVision,
+			},
+			host: ip,
+			port: 443,
+		}
+	}
+	targets := []xrayTarget{
+		makeTarget("r1", "203.0.113.1"),
+		makeTarget("r2", "203.0.113.2"),
+		makeTarget("r3", "203.0.113.3"),
+	}
+	raw, err := buildXrayConfigPool(targets, 10820, 0)
+	if err != nil {
+		t.Fatalf("buildXrayConfigPool: %v", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"type": "leastPing"`) {
+		t.Fatalf("expected roundRobin balancer strategy")
+	}
+	if !strings.Contains(text, `"balancerTag": "openrung-pool"`) {
+		t.Fatalf("expected openrung-pool balancerTag rule")
+	}
+	if !strings.Contains(text, `"openrung-out-2"`) {
+		t.Fatalf("expected pooled outbound tags")
+	}
 }

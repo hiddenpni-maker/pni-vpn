@@ -216,8 +216,11 @@ fun FoxConnectionMascot(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (effectiveState is TunnelState.Connected && effectiveState.exitLocation.isNotBlank()) {
-                        PnifoxCountryFlag(locationOrCode = effectiveState.exitLocation, width = 22.dp, height = 15.dp)
+                    if (effectiveState is TunnelState.Connected) {
+                        val flagHint = effectiveState.exitLocation.ifBlank { effectiveState.activeEndpoint }
+                        if (flagHint.isNotBlank()) {
+                            PnifoxCountryFlag(locationOrCode = flagHint, width = 22.dp, height = 15.dp)
+                        }
                     }
                     Text(
                         text = destinationText,

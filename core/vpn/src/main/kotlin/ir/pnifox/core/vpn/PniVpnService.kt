@@ -455,10 +455,10 @@ class PniVpnService : VpnService() {
                 section == ActiveSectionEngine.GAMING -> cleanGamingDnsIp
                 else -> appSettings.effectiveDnsIpFor(section)
             }
-            val effectiveMtu = if (section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC) {
-                gamingSettings.udpMtu
-            } else {
-                appSettings.mtu
+            val effectiveMtu = when {
+                section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu
+                section == ActiveSectionEngine.PROTON -> appSettings.mtu.coerceAtMost(1280)
+                else -> appSettings.mtu
             }
             val pfd = buildTunInterface(
                 mtu = effectiveMtu,

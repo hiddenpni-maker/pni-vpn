@@ -153,10 +153,14 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     val countries = listOf(
                         "AUTO" to dtr("Auto (Fastest)", "خودکار (سریع‌ترین)"),
                         "DE" to dtr("Germany", "آلمان"),
-                        "NL" to dtr("Netherlands", "هلند"),
-                        "FI" to dtr("Finland", "فنلاند"),
-                        "FR" to dtr("France", "فرانسه"),
                         "US" to dtr("United States", "آمریکا"),
+                        "JP" to dtr("Japan", "ژاپن"),
+                        "KR" to dtr("South Korea", "کره جنوبی"),
+                        "AU" to dtr("Australia", "استرالیا"),
+                        "BG" to dtr("Bulgaria", "بلغارستان"),
+                        "FI" to dtr("Finland", "فنلاند"),
+                        "NL" to dtr("Netherlands", "هلند"),
+                        "FR" to dtr("France", "فرانسه"),
                         "GB" to dtr("UK", "انگلیس"),
                     )
                     FlowRow(

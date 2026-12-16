@@ -259,7 +259,7 @@ data class AppSettings(
     val ipv6Enabled: Boolean = false,
     val allowLan: Boolean = false,
     val httpProxyPort: Int = 10821,
-    val mtu: Int = 1500,
+    val mtu: Int = 1280,
     val perAppProxyEnabled: Boolean = false,
     val perAppWhitelistMode: Boolean = false,
     val perAppPackages: Set<String> = emptySet(),
@@ -290,6 +290,7 @@ data class AppSettings(
     val openRungTransportMode: String = "auto",
     val protonCountry: String = "NL",
     val protonServerName: String = "",
+    val protonTransportMode: String = "stealth-openrung",
 ) {
     fun effectiveDnsFor(section: ActiveSectionEngine): String {
         val override = perEngineDnsOverrides[section.name]?.trim().orEmpty()

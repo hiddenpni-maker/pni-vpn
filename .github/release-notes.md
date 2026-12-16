@@ -1,26 +1,20 @@
-## pnifox v3.2.1 — Proton Stealth via OpenRung, Wi-Fi MTU 1280, OpenRung Auto-Failover & Extra Countries, Global Country Flags & Android QS Tile Jump
+## pnifox v3.2.2 — Proton Login via Active Tunnel/OpenRung & Complete Android Country Flags
 
-### تغییرات نسخه ۳.۲.۱ (فارسی)
+### تغییرات نسخه ۳.۲.۲ (فارسی)
 
-#### بهینه‌سازی کامل Proton VPN (بدون نیاز به WARP، سازگار با وای‌فای و موبایل)
-- **جدا شدن کامل پروتون از WARP:** اضافه شدن ۳ حالت اتصال قابل انتخاب در دسکتاپ و اندروید (`Stealth روی OpenRung`، `Stealth مستقیم TLS 443` و `WARP ← WG`).
-- **پیش‌فرض پایدار برای اینترنت خانگی ایران:** تنظیم خودکار حالت پیش‌فرض پروتون روی **`Stealth via OpenRung`** و **`MTU 1280`** (به‌همراه محدودسازی خودکار MTU روی ۱۲۸۰ در زمان اتصال به پروتون برای جلوگیری از قطعی و کندی روی خطوط PPPoE وای‌فای).
-- **رفع باگ فریز شدن پروتون در اندروید:** تخلیه مداوم بافر خروجی پروسس‌های `libxray.so` و `libopenrung.so` برای جلوگیری از deadlock در اتصالات طولانی.
+#### رفع کامل مشکل لاگین اکانت Proton در ایران (اندروید و دسکتاپ)
+- **استفاده خودکار از تونل فعال برای لاگین:** اگر به هر بخشی از PNIFOX (`OpenRung`، `Unblock`، `PNIFOX Core`، `Firefox VPN`، سرور شخصی یا `MHR`) متصل باشید، لاگین حساب پروتون به‌صورت خودکار از پورت SOCKS5 همان تونل فعال عبور می‌کند و دیگر به فیلتر شدن `vpn-api.proton.me` یا قطعی WARP نمی‌خورد.
+- **رله موقت OpenRung بدون نیاز به اتصال قبلی:** اگر هنوز به هیچ هسته‌ای وصل نشده باشید، هنگام لاگین به‌طور خودکار یک رله موقت OpenRung (و در صورت نیاز فالبک WARP) بالا می‌آید تا لاگین بدون خطا انجام شود.
 
-#### ارتقای OpenRung (سرور آمریکا، اسکن رله‌ها و کشورهای جدید)
-- **جایگزینی خودکار رله‌های کند/قطع (Auto-Failover):** تغییر بالانسر استخر رله‌ها از `roundRobin` به `leastPing` همراه با بررسی سلامت فعال (`observatory`) برای پایداری روی سرویس‌هایی مثل Gemini.
-- **اصلاح اسکن رله‌ها و اضافه شدن کشورهای جدید:** پشتیبانی از فیلتر `--country` در اسکن رله‌ها، رفع تداخل `relay_id` و `country` در بروکر، و اضافه شدن لوکیشن‌های **ژاپن (`JP`)**، **کره جنوبی (`KR`)**، **استرالیا (`AU`)** و **بلغارستان (`BG`)** در دسکتاپ و اندروید.
-- **رفع تایم‌اوت DNS پورت ۵۳ در WinTUN:** ارتقای خودکار DNSهای استاندارد (`1.1.1.1`، `8.8.8.8`، `9.9.9.9`) روی WinTUN به DoH روی پورت `443` و بایپس خودکار پروسس‌های `openrung-bridge` و `proton-bridge`.
+#### تکمیل پرچم وکتور کشورها در اندروید
+- **چیپ‌های انتخاب کشور در تب Proton:** جایگزینی کدهای دوحرفی خالی (`NL`، `US`، `JP`، `SG`، `RO`، `NO`، `PL`، `CH`، `CA`، `MX`...) با **پرچم وکتور + نام فارسی/انگلیسی کشور**.
+- **لیست رله‌های OpenRung:** اضافه شدن پرچم وکتور کشور کنار هر رله در `Signed Relay Explorer`.
 
-#### نمایش پرچم کشور سراسری و بهبود تایل نوتیفیکیشن‌بار اندروید
-- **نمایش پرچم کشور خروجی در تمام بخش‌ها:** نمایش پرچم کشور متصل‌شده در هدر، وضعیت اتصال، و هنگام جابه‌جایی بین تب‌ها در دسکتاپ و اندروید.
-- **اصلاح نگه‌داشتن تایل Quick Settings در اندروید:** نگه‌داشتن روی تایل نوتیفیکیشن‌بار به‌جای باز کردن صفحه App Info سیستم، مستقیماً PNIFOX را روی آخرین هسته یا بخش فعال باز می‌کند.
+*(شامل تمام قابلیت‌های نسخه ۳.۲.۱: پیش‌فرض `Stealth via OpenRung` و `MTU 1280`، رفع deadlock اندروید، بالانسر `leastPing + observatory` و کشورهای `JP/KR/AU/BG` در OpenRung، ارتقای DoH در WinTUN، پرچم سراسری و اصلاح نگه‌داشتن تایل نوتیفیکیشن‌بار اندروید.)*
 
 ---
 
-### What's New in v3.2.1 (English)
+### What's New in v3.2.2 (English)
 
-- **Proton VPN Decoupled from WARP (Desktop & Android):** Added 3 selectable transport modes (`Stealth via OpenRung`, `Stealth Direct TLS 443`, `WARP UDP -> WG`), defaulting to **`Stealth via OpenRung`** with **`MTU 1280`** auto-capping for reliable Iranian home Wi-Fi (PPPoE) & mobile performance, plus fixed an Android stdout pipe deadlock in `libxray.so` / `libopenrung.so`.
-- **OpenRung Polish & Extra Countries:** Switched multi-relay balancing from `roundRobin` to `leastPing` with active HTTPS `observatory` failover, added `--country` support to Scan Relays, fixed broker `limit` / `relay_id` rules, and added **Japan (`JP`)**, **South Korea (`KR`)**, **Australia (`AU`)**, and **Bulgaria (`BG`)** to Desktop & Android UI.
-- **WinTUN DoH Upgrade:** Automatically upgrades standard DNS resolvers (`1.1.1.1`, `8.8.8.8`, `9.9.9.9`) over WinTUN to DoH (`:443`) to eliminate port-53 timeouts on volunteer relays, and bypasses bridge executables.
-- **Global Country Flags & Android QS Tile Long-Press:** Country flags now render consistently across all connected and cross-tab states on Desktop & Android, and long-pressing the Android Quick Settings tile opens PNIFOX directly on the active or last-connected engine instead of system App Info.
+- **Proton Login via Active Tunnel / OpenRung (Desktop & Android):** `loginProtonAccount` now routes through any currently connected PNIFOX tunnel's local SOCKS5 proxy first (OpenRung, Unblock, PNIFOX Core, Firefox VPN, Servers, MHR), and automatically spins up a temporary OpenRung relay (with WARP fallback) when disconnected — eliminating Iran login blocks.
+- **Complete Android Vector Country Flags:** Replaced bare 2-letter country codes on Android Proton country chips with crisp vector flags + localized country names, and added vector country flags to every scanned relay row in OpenRung's Signed Relay Explorer.

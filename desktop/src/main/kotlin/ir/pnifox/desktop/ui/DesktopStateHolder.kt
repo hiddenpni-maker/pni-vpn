@@ -174,7 +174,7 @@ data class DesktopUiState(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.2.1",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.2.2",
 )
 
 private data class RuntimeUiFlags(

@@ -2253,16 +2253,123 @@ class NativeProcessManager @Inject constructor(
         username: String,
         password: String,
         totp: String = "",
+        activeSocksPort: Int = 0,
     ): Result<ir.pnifox.core.model.ProtonAccountStatus> = withContext(Dispatchers.IO) {
         val bridgeBin = File(nativeDir, "libprotonbridge.so")
         if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("libprotonbridge.so not found"))
+        val openRungBin = File(nativeDir, "libopenrung.so")
+        val xrayBin = File(nativeDir, "libxray.so")
         val warpBin = File(nativeDir, "libpnifoxcore.so")
         val stateDir = protonStateDir()
+        var tempOrBridge: Process? = null
+        var tempOrXray: Process? = null
         var tempWarp: Process? = null
+        val tempOrPort = 10865
         val tempWarpPort = 10864
         try {
             var apiProxyArg = ""
-            if (warpBin.exists()) {
+
+            // Priority 1: Reuse already-connected PNIFOX tunnel (OpenRung, Unblock, Firefox, PNIFOX Core, Servers, MHR)
+            if (activeSocksPort > 0) {
+                val alive = runCatching {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", activeSocksPort), 300) }
+                    true
+                }.getOrDefault(false)
+                if (alive) {
+                    apiProxyArg = "socks5://127.0.0.1:$activeSocksPort"
+                    logs.append("Proton", LogLevel.INFO, "Proton login using active tunnel on 127.0.0.1:$activeSocksPort")
+                }
+            }
+
+            // Priority 2: If not connected, spin up a temporary OpenRung relay (works on Iran Wi-Fi even when WARP is blocked)
+            if (apiProxyArg.isBlank() && openRungBin.exists() && xrayBin.exists()) {
+                val orStateDir = File(context.filesDir, "openrung").apply { mkdirs() }
+                val orCfgFile = File(orStateDir, "proton-login-openrung-xray.json")
+                runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
+                val orProc = runCatching {
+                    ProcessBuilder(
+                        listOf(
+                            openRungBin.absolutePath, "connect",
+                            "--state-dir", orStateDir.absolutePath,
+                            "--xray-config", orCfgFile.absolutePath,
+                            "--socks-port", tempOrPort.toString(),
+                            "--mode", "auto",
+                        ),
+                    ).directory(orStateDir)
+                        .redirectErrorStream(true)
+                        .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                        .start()
+                }.getOrNull()
+                if (orProc != null) {
+                    tempOrBridge = orProc
+                    val orReader = orProc.inputStream.bufferedReader()
+                    var orReady = false
+                    var orWss = false
+                    val orDeadline = System.currentTimeMillis() + 25_000L
+                    while (System.currentTimeMillis() < orDeadline) {
+                        val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                        val t = ln.trim()
+                        if (t.startsWith("{") && t.endsWith("}")) {
+                            if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                                orReady = true
+                                orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true)
+                                break
+                            } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                                break
+                            }
+                        }
+                    }
+                    if (orReady && orCfgFile.exists()) {
+                        if (orWss) {
+                            scope.launch {
+                                runCatching {
+                                    while (isActive) {
+                                        if (orReader.readLine() == null) break
+                                    }
+                                }
+                            }
+                        } else {
+                            runCatching { orProc.waitFor(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                            if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
+                            tempOrBridge = null
+                        }
+                        val xrProc = runCatching {
+                            ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath))
+                                .directory(orStateDir)
+                                .redirectErrorStream(true)
+                                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                                .start()
+                        }.getOrNull()
+                        if (xrProc != null) {
+                            tempOrXray = xrProc
+                            scope.launch {
+                                runCatching {
+                                    val xrReader = xrProc.inputStream.bufferedReader()
+                                    while (isActive) {
+                                        if (xrReader.readLine() == null) break
+                                    }
+                                }
+                            }
+                            val xrDl = System.currentTimeMillis() + 10_000L
+                            while (System.currentTimeMillis() < xrDl && isProcessAlive(xrProc)) {
+                                if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", tempOrPort), 250) }; true }.getOrDefault(false)) {
+                                    apiProxyArg = "socks5://127.0.0.1:$tempOrPort"
+                                    logs.append("Proton", LogLevel.INFO, "Proton login using temporary OpenRung relay on 127.0.0.1:$tempOrPort")
+                                    delay(400L)
+                                    break
+                                }
+                                delay(250L)
+                            }
+                        }
+                    } else {
+                        terminateProcessGracefully(orProc)
+                        tempOrBridge = null
+                    }
+                }
+            }
+
+            // Priority 3: Fallback to temporary WARP MASQUE proxy
+            if (apiProxyArg.isBlank() && warpBin.exists()) {
                 val idFile = File(stateDir, "warp-masque-id.json")
                 tempWarp = ProcessBuilder(
                     warpBin.absolutePath,
@@ -2290,6 +2397,7 @@ class NativeProcessManager @Inject constructor(
                     delay(350L)
                 }
             }
+
             val cmd = buildList {
                 add(bridgeBin.absolutePath)
                 add("login")
@@ -2323,6 +2431,8 @@ class NativeProcessManager @Inject constructor(
         } catch (t: Throwable) {
             Result.failure(t)
         } finally {
+            runCatching { tempOrXray?.destroyForcibly() }
+            runCatching { tempOrBridge?.destroyForcibly() }
             runCatching { tempWarp?.destroyForcibly() }
         }
     }

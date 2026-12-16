@@ -2548,13 +2548,103 @@ class WindowsVpnController(
     ): Result<ir.pnifox.core.model.ProtonAccountStatus> = withContext(Dispatchers.IO) {
         val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
         if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("${bridgeBin.name} not found"))
+        val openRungBin = coreLocator.binaryFile("openrung-bridge.exe")
+        val xrayBin = coreLocator.binaryFile("xray.exe")
         val warpBin = coreLocator.binaryFile("pnifox-core.exe")
         val stateDir = protonStateDir()
+        var tempOrBridge: Process? = null
+        var tempOrXray: Process? = null
         var tempWarp: Process? = null
+        val tempOrPort = 10859
         val tempWarpPort = 10858
         try {
             var apiProxyArg = ""
-            if (warpBin.exists()) {
+
+            // Priority 1: Reuse already-connected PNIFOX tunnel (OpenRung, Unblock, Firefox, PNIFOX Core, Servers, MHR)
+            val connectedState = _tunnelState.value as? TunnelState.Connected
+            if (connectedState != null && connectedState.section != ActiveSectionEngine.DNS) {
+                val candidatePorts = linkedSetOf<Int>()
+                if (connectedState.localSocksPort > 0) candidatePorts += connectedState.localSocksPort
+                val cfgSocks = store.stateFlow.value.aetherSettings.localSocksPort
+                if (cfgSocks > 0) candidatePorts += cfgSocks
+                candidatePorts += 10818
+                for (p in candidatePorts) {
+                    val alive = runCatching {
+                        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", p), 300) }
+                        true
+                    }.getOrDefault(false)
+                    if (alive) {
+                        apiProxyArg = "socks5://127.0.0.1:$p"
+                        logs.append("Proton", LogLevel.INFO, "Proton login using active ${connectedState.section.titleEn} tunnel on 127.0.0.1:$p")
+                        break
+                    }
+                }
+            }
+
+            // Priority 2: If not connected, spin up a temporary OpenRung relay (works on Iran Wi-Fi even when WARP is blocked)
+            if (apiProxyArg.isBlank() && openRungBin.exists() && xrayBin.exists()) {
+                val orStateDir = File(store.dataDir, "openrung").apply { mkdirs() }
+                val orCfgFile = File(store.runtimeDir, "proton-login-openrung-xray.json")
+                runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
+                val orProc = runCatching {
+                    ProcessBuilder(
+                        openRungBin.absolutePath,
+                        "connect",
+                        "--state-dir", orStateDir.absolutePath,
+                        "--xray-config", orCfgFile.absolutePath,
+                        "--socks-port", tempOrPort.toString(),
+                        "--mode", "auto",
+                    ).directory(orStateDir).redirectErrorStream(true).start()
+                }.getOrNull()
+                if (orProc != null) {
+                    tempOrBridge = orProc
+                    val orReader = orProc.inputStream.bufferedReader()
+                    var orReadyLine: String? = null
+                    val orDeadline = System.currentTimeMillis() + 25_000L
+                    while (System.currentTimeMillis() < orDeadline) {
+                        val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                        val t = ln.trim()
+                        if (t.startsWith("{") && t.endsWith("}")) {
+                            if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                                orReadyLine = t
+                                break
+                            } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                                break
+                            }
+                        }
+                    }
+                    if (orReadyLine != null && orCfgFile.exists()) {
+                        if (orReadyLine.contains("\"transport\":\"wss\"", ignoreCase = true)) {
+                            pumpProcessOutput("Proton-Login-OpenRung-WSS", orProc) {}
+                        } else {
+                            runCatching { orProc.waitFor(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                            if (orProc.isAlive) killProcessTree(orProc)
+                            tempOrBridge = null
+                        }
+                        val xrPb = ProcessBuilder(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)
+                            .directory(xrayBin.parentFile)
+                            .redirectErrorStream(true)
+                        xrPb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+                        val xrProc = runCatching { xrPb.start() }.getOrNull()
+                        if (xrProc != null) {
+                            tempOrXray = xrProc
+                            pumpProcessOutput("Proton-Login-OpenRung", xrProc) {}
+                            val xrErr = awaitSocksReady("Proton-Login-OpenRung", xrProc, tempOrPort, timeoutMs = 10_000L)
+                            if (xrErr == null) {
+                                apiProxyArg = "socks5://127.0.0.1:$tempOrPort"
+                                logs.append("Proton", LogLevel.INFO, "Proton login using temporary OpenRung relay on 127.0.0.1:$tempOrPort")
+                                delay(400L)
+                            }
+                        }
+                    } else {
+                        killProcessTree(orProc)
+                        tempOrBridge = null
+                    }
+                }
+            }
+
+            // Priority 3: Fallback to temporary WARP MASQUE proxy
+            if (apiProxyArg.isBlank() && warpBin.exists()) {
                 val warpId = File(stateDir, "warp-masque-id.json")
                 tempWarp = ProcessBuilder(
                     warpBin.absolutePath,
@@ -2575,6 +2665,7 @@ class WindowsVpnController(
                     delay(700L)
                 }
             }
+
             val cmd = buildList {
                 add(bridgeBin.absolutePath)
                 add("login")
@@ -2605,6 +2696,8 @@ class WindowsVpnController(
         } catch (t: Throwable) {
             Result.failure(t)
         } finally {
+            if (tempOrXray != null) killProcessTree(tempOrXray)
+            if (tempOrBridge != null) killProcessTree(tempOrBridge)
             if (tempWarp != null) killProcessTree(tempWarp)
         }
     }

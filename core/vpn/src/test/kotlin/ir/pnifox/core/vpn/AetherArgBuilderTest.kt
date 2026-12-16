@@ -406,7 +406,7 @@ class AetherArgBuilderTest {
             nativeDir = "/data/app/lib/arm64",
             workDir = File("/data/local/aether"),
         )
-        assertEquals("off", h2Args[h2Args.indexOf("--noize") + 1])
+        assertEquals("firewall", h2Args[h2Args.indexOf("--noize") + 1])
         assertTrue(!h2Args.contains("--masque-sni"))
 
         val wiwArgs = builder.buildRunArgs(
